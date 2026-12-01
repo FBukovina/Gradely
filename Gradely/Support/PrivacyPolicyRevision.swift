@@ -29,36 +29,29 @@ struct PrivacyPolicyChange: Identifiable, Hashable, Sendable {
 /// release that does not touch the policy must not re-prompt. Bump it only when
 /// the published policy materially changes, and refresh `changes` when you do.
 enum PrivacyPolicyRevision {
-    /// Revision 3 adds friends' timetables, TŠ Vavruška dance classes, school
-    /// homework, Komens messages and report cards. Revision 2 (effective 15 September 2026) removed
-    /// Bakaláři password upload and documented the Planner, Gradey AI and
-    /// Apple Watch.
-    static let current = 3
+    /// Revision 4 adds Gradey Club, the invite program. Revision 3 (effective
+    /// 5 November 2026) added friends' timetables, TŠ Vavruška dance classes,
+    /// school homework, Komens messages and report cards. Revision 2
+    /// (effective 15 September 2026) removed Bakaláři password upload and
+    /// documented the Planner, Gradey AI and Apple Watch.
+    static let current = 4
 
     /// The date on `Docs/PrivacyPolicy.en.md` and `Docs/PrivacyPolicy.cs.md`,
     /// as published on help.bukovinafilip.com.
     static let effectiveDate: Date = {
         var components = DateComponents()
         components.year = 2026
-        components.month = 11
-        components.day = 5
+        components.month = 12
+        components.day = 1
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Prague") ?? .gmt
-        return calendar.date(from: components) ?? Date(timeIntervalSince1970: 1_793_833_200)
+        return calendar.date(from: components) ?? Date(timeIntervalSince1970: 1_796_079_600)
     }()
 
     /// Ordered most-important first; the sheet renders them in this order.
     static let changes: [PrivacyPolicyChange] = [
-        // Policy section 3.11
-        PrivacyPolicyChange(id: "friends", iconName: "user-group"),
-        // Policy section 3.12
-        PrivacyPolicyChange(id: "dance", iconName: "music-note-01"),
-        // Policy section 3.3
-        PrivacyPolicyChange(id: "homework", iconName: "book-open-01"),
-        // Policy section 3.3
-        PrivacyPolicyChange(id: "messages", iconName: "mail-01"),
-        // Policy section 3.3
-        PrivacyPolicyChange(id: "reportCards", iconName: "graduation-scroll"),
+        // Policy sections 3.13 and 7
+        PrivacyPolicyChange(id: "club", iconName: "crown"),
     ]
 
     /// Effective date in the in-app language, not the device language.

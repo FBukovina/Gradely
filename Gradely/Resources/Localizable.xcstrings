@@ -1,6 +1,93 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "privacy.update.change.club.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey Club počítá každý školní účet jednou"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey Club počítá každej školní účet jednou"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey Club counts each school account once"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey Club counts each school account once"
+          }
+        }
+      }
+    },
+    "privacy.update.change.club.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey si k tomu ukládá jednosměrný otisk školního účtu, ne tvé jméno ani přihlašovací údaje."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey si k tomu ukládá jednosměrnej otisk školního účtu, ne tvoje jméno ani přihlašovací údaje"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For that, Gradey keeps a one-way fingerprint of your school account, not your name or login."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for that, Gradey keeps a one-way fingerprint of ur school account, not ur name or login"
+          }
+        }
+      }
+    },
+    "privacy.update.change.club.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Když použiješ kód od kamaráda, backend Gradey uloží, kdo koho pozval, datum a stav pozvánky a k tomu jednosměrný otisk (SHA-256) tvého propojeného školního účtu, aby se stejný účet nepočítal dvakrát. Kdo tě pozval, vidí jen datum a stav odměny, ne tvé jméno, školu ani Gradey ID. Stránka pozvánky jen přečte kód z adresy a nic neposílá. Vybraná ikona a barva Clubu zůstávají v tomto zařízení. Smazáním Gradey ID se smaže tvůj kód a zmizíš z pozvánek; otisk u použité pozvánky zůstává, aby odměnu nešlo získat znovu."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "když použiješ kód od kámoše, backend Gradey uloží, kdo koho pozval, datum a stav pozvánky a k tomu jednosměrnej otisk (SHA-256) tvýho propojenýho školního účtu, aby se stejnej účet nepočítal dvakrát. kdo tě pozval, vidí jen datum a stav odměny, ne tvoje jméno, školu ani Gradey ID. stránka pozvánky jen přečte kód z adresy a nic neposílá. vybraná ikona a barva clubu zůstávají v tomhle zařízení. smazáním Gradey ID se smaže tvůj kód a zmizíš z pozvánek; otisk u použitý pozvánky zůstává, aby odměnu nešlo farmit znova"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you use a friend's code, Gradey's backend stores who invited whom, the date and the invite's status, plus a one-way fingerprint (SHA-256) of your linked school account so the same account can't count twice. The person who invited you sees only the date and the reward's status, not your name, school or Gradey ID. The invite page only reads the code from its address and sends nothing. The Club icon and colour you pick stay on this device. Deleting your Gradey ID deletes your code and removes you from invites; the fingerprint on a used invite stays so the reward can't be claimed again."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "when u use a friend's code, Gradey's backend stores who invited who, the date and the invite's status, plus a one-way fingerprint (SHA-256) of ur linked school account so the same account can't count twice. whoever invited u only sees the date and the reward's status, not ur name, school or Gradey ID. the invite page just reads the code from its address and sends nothing. the club icon and colour u pick stay on this device. deleting ur Gradey ID deletes ur code and removes u from invites; the fingerprint on a used invite stays so nobody can farm the reward again"
+          }
+        }
+      }
+    },
     "settings.destination.club.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25619,25 +25706,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zásady nově popisují rozvrhy kamarádů, taneční a domácí úkoly ze školy. Než budeš pokračovat, přečti si, co se změnilo."
+            "value" : "Zásady nově popisují Gradey Club. Než budeš pokračovat, přečti si, co se změnilo."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zásady nově popisují rozvrhy kamarádů, taneční a domácí úkoly ze školy. než budeš pokračovat, přečti si, co se změnilo."
+            "value" : "zásady nově popisujou Gradey Club. než budeš pokračovat, přečti si, co se změnilo."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The policy now covers friends' timetables, dance classes and homework from your school. Please read what changed before you continue."
+            "value" : "The policy now covers Gradey Club. Please read what changed before you continue."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "the policy now covers friends' timetables, dance classes and homework from your school. please read what changed before you continue."
+            "value" : "the policy now covers Gradey Club. pls read what changed before u continue."
           }
         }
       }

@@ -10,6 +10,7 @@ import Foundation
     let supportTipProvider: any SupportTipProviding
     let watchSyncService: (any WatchSyncing)?
     let gradeyAuthClient: any GradeyAuthClient
+    let gradeyClubClient: any GradeyClubClient
     let linkedAccountRepository: LinkedAccountRepository
     let linkedWebDeviceRepository: LinkedWebDeviceRepository
     let historyRepository: GradeyHistoryRepository
@@ -30,6 +31,7 @@ import Foundation
         supportTipProvider: any SupportTipProviding = MockSupportTipService(),
         watchSyncService: (any WatchSyncing)? = nil,
         gradeyAuthClient: any GradeyAuthClient = MockGradeyAuthClient(),
+        gradeyClubClient: (any GradeyClubClient)? = nil,
         linkedAccountRepository: LinkedAccountRepository? = nil,
         linkedWebDeviceRepository: LinkedWebDeviceRepository? = nil,
         historyRepository: GradeyHistoryRepository? = nil,
@@ -57,6 +59,7 @@ import Foundation
         self.supportTipProvider = supportTipProvider
         self.watchSyncService = watchSyncService
         self.gradeyAuthClient = gradeyAuthClient
+        self.gradeyClubClient = gradeyClubClient ?? MockGradeyClubClient()
         self.devicePushTokenClient = devicePushTokenClient
         self.notificationSettingsStore = notificationSettingsStore
         self.guestModeStore = guestModeStore
@@ -169,6 +172,7 @@ import Foundation
             supportTipProvider: supportTipProvider,
             watchSyncService: watchSyncService,
             gradeyAuthClient: gradeyAuthClient,
+            gradeyClubClient: SupabaseGradeyClubClient(),
             linkedAccountRepository: linkedAccountRepository,
             linkedWebDeviceRepository: linkedWebDeviceRepository,
             historyRepository: historyRepository,

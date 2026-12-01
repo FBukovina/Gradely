@@ -35,6 +35,9 @@ final class MacSettingsBridge {
     static let shared = MacSettingsBridge()
 
     var makeContent: (() -> AnyView)?
+    /// A page to show when Settings opens, or right away when it's open,
+    /// such as Gradey Club from an invite link. The hub clears it.
+    var requestedDestination: SettingsDestination?
 
     private init() {}
 }

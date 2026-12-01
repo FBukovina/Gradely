@@ -128,6 +128,14 @@ Gradey může volitelně propojit kurz tanečních pro mládež v TŠ Vavruška.
 
 Termíny lekcí, příspěvky z nástěnky a začátky prodeje vstupenek se stahují z vavruska.info a ukládají do mezipaměti v zařízení. Připomínky začátku prodeje vstupenek se plánují přímo v zařízení. Nic z toho se neposílá na backend Gradey. Odpojením kurzu v Nastavení se z vašeho zařízení odstraní kurz, jeho data v mezipaměti i připomínky.
 
+### 3.13 Gradey Club
+
+Gradey Club je program pozvánek. Každé Gradey ID má osobní šestimístný kód a odkaz na pozvánku (gradey-9628e.web.app, služba Firebase Hosting od Googlu). Stránka pozvánky je statická: kód přečte z adresy v prohlížeči a nikam ho neposílá.
+
+Když kód od kamaráda zadáte, backend Gradey uloží, které Gradey ID kód pozvalo a které ho použilo, datum a stav pozvánky. Aby se jeden školní účet započítal jen jednou, uloží také jednosměrný otisk (SHA-256) vašeho propojeného školního účtu, vytvořený z adresy školy a identifikátoru studenta. Z otisku nejde zjistit vaše jméno, škola ani přihlašovací údaje. Kdo vás pozval, vidí jen datum přijetí pozvánky a stav odměny, nikoli vaše jméno, školu ani Gradey ID.
+
+Odměna se připíše za týden, pokud v té době stále máte Gradey ID s propojeným školním účtem. Vybraná ikona a barva Clubu se ukládají jen ve vašem zařízení.
+
 ## 4. Proč údaje zpracováváme
 
 Osobní údaje používáme k poskytování funkcí, o které požádáte, ke správě vašeho účtu, ke stahování školních informací, k doručování oznámení, k podpoře, k rozpoznání nákupů a k ochraně služby.
@@ -173,6 +181,8 @@ Konverzace s AI, záznamy podpory a záznamy o nákupech mohou být v samostatn�
 **Historická hesla do Bakalářů:** Dřívější verze nahrávaly hesla na náš backend. Dne **8. září 2026** jsme z aktivní databáze backendu odstranili pole s hesly a ověřili, že v jejích šifrovaných záznamech poskytovatelů žádné nezůstalo. Zápisy do databáze nyní pole s heslem před uložením odstraňují.
 
 Historické zálohy a protokoly služeb jsou oddělené od aktivní databáze. Mohou uchovávat starší kopie podle plánu uchovávání příslušného systému a případné zákonné povinnosti. Výmaz z 8. září neověřil ani nesmazal každou historickou zálohu, protokol nebo export, a nelze ho proto chápat jako potvrzení, že k tomuto datu byly smazány všechny historické kopie. Informace o konkrétním záznamu, jeho uchovávání nebo žádost o výmaz vyřídíme na **filip@openside.tech**.
+
+**Gradey Club:** Smazáním Gradey ID se smaže váš kód a vaše Gradey ID se odebere ze všech pozvánek. Otisk školního účtu u použité pozvánky zůstává, aby jeden školní účet nemohl odměnu získat opakovaně založením nového Gradey ID; samotný otisk vás neidentifikuje.
 
 Data v zařízení a exporty do Kalendáře jsou oddělené od záznamů na backendu. Odhlášením se vymaže příslušná školní relace a odeberou se přihlášení a rozvrhy kamarádů, osobní data Plánovače ale mohou zůstat. Smazání aplikace nezaručuje odstranění každé položky Klíčenky, cloudového záznamu, kopie v hodinkách nebo exportované události v Kalendáři. Tyto záznamy spravujte v příslušné aplikaci, zařízení nebo službě.
 

@@ -25,6 +25,8 @@ Deno.serve(async (req) => {
       newMarkEvents,
       gradeHistory,
       auditLogs,
+      clubCode,
+      clubReferrals,
     ] = await Promise.all([
       supabase
         .from("profiles")
@@ -74,13 +76,45 @@ Deno.serve(async (req) => {
         user.id,
         "id,user_id,linked_account_id,event_name,metadata,created_at",
       ),
+      supabase
+        .from("club_referral_codes")
+        .select("code,created_at")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      // Your own side of each Gradey Club referral. The friend's Gradey ID
+      // and the school account fingerprint stay out of the export.
+      supabase
+        .from("club_referrals")
+        .select("referrer_id,referee_id,status,created_at,qualifies_at,qualified_at,voided_at")
+        .or(`referrer_id.eq.${user.id},referee_id.eq.${user.id}`)
+        .order("created_at", { ascending: true })
+        .limit(1000),
     ]);
 
     if (profile.error) throw profile.error;
     if (preferences.error) throw preferences.error;
+    if (clubCode.error) throw clubCode.error;
+    if (clubReferrals.error) throw clubReferrals.error;
+
+    const clubReferralRows = (clubReferrals.data ?? []) as {
+      referrer_id: string | null;
+      referee_id: string | null;
+      status: string;
+      created_at: string;
+      qualifies_at: string;
+      qualified_at: string | null;
+      voided_at: string | null;
+    }[];
+    const clubReferral = (row: typeof clubReferralRows[number]) => ({
+      status: row.status,
+      createdAt: row.created_at,
+      qualifiesAt: row.qualifies_at,
+      qualifiedAt: row.qualified_at,
+      voidedAt: row.voided_at,
+    });
 
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       profile: profile.data,
       linkedAccounts,
@@ -90,6 +124,16 @@ Deno.serve(async (req) => {
       newMarkEvents,
       gradeHistoryEvents: gradeHistory,
       accountAuditLogs: auditLogs,
+      gradeyClub: {
+        code: clubCode.data?.code ?? null,
+        codeCreatedAt: clubCode.data?.created_at ?? null,
+        friendsInvited: clubReferralRows
+          .filter((row) => row.referrer_id === user.id)
+          .map(clubReferral),
+        joinedViaInvite: clubReferralRows
+          .filter((row) => row.referee_id === user.id)
+          .map(clubReferral)[0] ?? null,
+      },
     };
 
     return new Response(JSON.stringify(payload, null, 2), {

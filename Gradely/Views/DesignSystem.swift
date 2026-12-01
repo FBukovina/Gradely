@@ -20,6 +20,7 @@ enum GradelyKeyboardType {
 enum GradelyTextInputAutocapitalization {
     case never
     case words
+    case characters
 }
 
 enum GradelyNavigationTitleDisplayMode {
@@ -264,6 +265,7 @@ private extension GradelyTextInputAutocapitalization {
         switch self {
         case .never: .never
         case .words: .words
+        case .characters: .characters
         }
     }
 }
@@ -309,13 +311,24 @@ enum ControlMetrics {
 enum Brand {
     /// Teal brand primary (deep #17A185 light, bright #1AFFBE dark), or
     /// Christmas red (#D4213D light, #FF5A6E dark) — both in the asset catalog.
+    /// A Gradey Club member's accent colour wins over both.
     static var primary: Color {
-        ChristmasSeason.isActive ? christmasPrimary : standardPrimary
+        GradeyClubStore.shared.activeAccent?.primary ?? defaultPrimary
     }
 
     /// Emerald brand secondary (#1DA565 light, #1FF98C dark), or deep
     /// crimson (#9E1030 light, #E8344E dark) — both in the asset catalog.
     static var secondary: Color {
+        GradeyClubStore.shared.activeAccent?.secondary ?? defaultSecondary
+    }
+
+    /// The look without a Club accent: teal, or red at Christmas. The Club
+    /// page shows it as the "Classic" choice.
+    static var defaultPrimary: Color {
+        ChristmasSeason.isActive ? christmasPrimary : standardPrimary
+    }
+
+    static var defaultSecondary: Color {
         ChristmasSeason.isActive ? christmasSecondary : standardSecondary
     }
 
@@ -323,7 +336,8 @@ enum Brand {
     /// teal. Christmas red is too dark for dark ink in light mode, so there
     /// it's white, and a dark red ink in dark mode.
     static var onAccent: Color {
-        ChristmasSeason.isActive ? christmasOnAccent : standardOnAccent
+        if let club = GradeyClubStore.shared.activeAccent { return club.onAccent }
+        return ChristmasSeason.isActive ? christmasOnAccent : standardOnAccent
     }
 
     /// The dark teal ink whatever the season, for surfaces that keep their

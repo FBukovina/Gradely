@@ -47,7 +47,8 @@ struct RecapLogo: View {
     var body: some View {
         VStack(alignment: .leading, spacing: size * 0.08) {
             if showsGradey {
-                Text(verbatim: "Gradey")
+                // Club members' recaps say so.
+                Text(verbatim: GradeyClubStore.shared.isMember ? "Gradey Club" : "Gradey")
                     .font(.gradely(size: size * 0.5, weight: .bold))
                     .opacity(0.7)
             }
@@ -61,6 +62,6 @@ struct RecapLogo: View {
         .dynamicTypeSize(.large)
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "Gradey Recap"))
+        .accessibilityLabel(Text(verbatim: GradeyClubStore.shared.isMember && showsGradey ? "Gradey Club Recap" : "Gradey Recap"))
     }
 }

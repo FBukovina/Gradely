@@ -52,6 +52,8 @@ struct ContentView: View {
     @State private var recapPeriod: RecapPeriod?
     @State private var isAccountHubPresented = false
     @State private var pendingWebPairingPayload: QRPairingPayload?
+    /// The Settings page to open with, e.g. Gradey Club from an invite link.
+    @State private var pendingSettingsDestination: SettingsDestination?
     @State private var siriSubjectID: String?
     @State private var siriSubjectRequestID: UUID?
     @State private var schoolRouteRequestID = UUID()
@@ -73,6 +75,9 @@ struct ContentView: View {
     @State private var refreshCommand: RefreshCommand?
     @State private var isNewPlannerItemPresented = false
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     init(
         environment: AppEnvironment? = nil,
@@ -116,6 +121,7 @@ struct ContentView: View {
         gradeyAIClient = environment.gradeyAIClient
         gradeyAIContextBuilder = environment.gradeyAIContextBuilder
         gradeyAuthClient = environment.gradeyAuthClient
+        GradeyClubStore.shared.configure(client: environment.gradeyClubClient, authClient: environment.gradeyAuthClient)
         linkedAccountRepository = environment.linkedAccountRepository
         linkedWebDeviceRepository = environment.linkedWebDeviceRepository
         historyRepository = environment.historyRepository
@@ -335,6 +341,11 @@ struct ContentView: View {
             await preloadGradeyAIIfNeeded()
         }
         .task { await SeasonalAppIcon.apply() }
+        .modifier(GradeyClubLifecycle(
+            accountID: appViewModel.gradeyAccount?.id,
+            isAccountHubPresented: isAccountHubPresented,
+            onAccountHubClosed: { pendingSettingsDestination = nil }
+        ))
         .onChange(of: christmasOverride) { refreshChristmasSeason() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -397,12 +408,7 @@ struct ContentView: View {
             }
         }
         .onOpenURL { url in
-            if let pairing = QRPairingPayload(url: url) {
-                pendingWebPairingPayload = pairing
-                isAccountHubPresented = true
-                return
-            }
-            Task { await handleOpenURL(url) }
+            receiveURL(url)
         }
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             guard let value = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
@@ -583,8 +589,40 @@ struct ContentView: View {
             initialPairingPayload: pendingWebPairingPayload,
             onConsumedPairingPayload: {
                 pendingWebPairingPayload = nil
-            }
+            },
+            initialDestination: pendingSettingsDestination
         )
+    }
+
+    private func receiveURL(_ url: URL) {
+        if let pairing = QRPairingPayload(url: url) {
+            pendingWebPairingPayload = pairing
+            isAccountHubPresented = true
+            return
+        }
+        if GradeyClub.isClubURL(url) {
+            openClubInvite(url)
+            return
+        }
+        Task { await handleOpenURL(url) }
+    }
+
+    /// `gradey://club/K7MPQ2` from an invite page: keeps the friend's code
+    /// and, once Gradey is set up, opens Gradey Club where it's used. Before
+    /// that, the last setup step uses it.
+    private func openClubInvite(_ url: URL) {
+        if let code = GradeyClub.code(from: url) {
+            GradeyClubStore.shared.rememberInvite(code: code)
+        }
+        guard appViewModel.phase == .signedIn, !shouldShowOnboarding else { return }
+        Task { await GradeyClubStore.shared.refresh(force: true) }
+        #if os(iOS)
+        pendingSettingsDestination = .club
+        isAccountHubPresented = true
+        #elseif os(macOS)
+        MacSettingsBridge.shared.requestedDestination = .club
+        openSettings()
+        #endif
     }
 
     private func handleOpenURL(_ url: URL) async {
@@ -777,4 +815,29 @@ private struct SplashView: View {
             schoolDirectoryProvider: MockSchoolDirectoryProvider(refreshResult: PreviewData.schoolDirectorySchools)
         )
     )
+}
+
+/// Keeps Gradey Club current: loads it when a Gradey ID signs in (and clears
+/// the perks on sign-out), checks again when the app comes back, and forgets
+/// the page Settings was opened at once it closes.
+private struct GradeyClubLifecycle: ViewModifier {
+    let accountID: String?
+    let isAccountHubPresented: Bool
+    let onAccountHubClosed: () -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: accountID) {
+                await GradeyClubStore.shared.refresh(force: true)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task { await GradeyClubStore.shared.refresh() }
+            }
+            .onChange(of: isAccountHubPresented) { _, isPresented in
+                if !isPresented { onAccountHubClosed() }
+            }
+    }
 }

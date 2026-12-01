@@ -16,13 +16,28 @@ enum RecapPalette {
     static let lilac = Color(.sRGB, red: 0.725, green: 0.651, blue: 1.0)
 
     /// A recap's own colour: its tile in the list and its first slide. Never
-    /// sky, which is the slide that follows the first one.
+    /// sky, which is the slide that follows the first one. Gradey Club
+    /// members get the Club colours instead.
     static func tile(for period: RecapPeriod) -> Color {
-        switch period.kind {
+        if GradeyClubStore.shared.isMember {
+            return clubTile(for: period)
+        }
+        return switch period.kind {
         case .month: [teal, lime, rose, amber, lilac][period.number % 5]
         case .quarter: emerald
         case .semester: lilac
         case .calendarYear: amber
+        }
+    }
+
+    /// The Club palette, led by the member's own accent when they picked one.
+    static func clubTile(for period: RecapPeriod) -> Color {
+        let own = GradeyClubStore.shared.activeAccent ?? .gold
+        let others = ClubTheme.allCases.filter { $0 != own }
+        switch period.kind {
+        case .month: return ([own] + others)[period.number % ClubTheme.allCases.count].recapTile
+        case .quarter, .calendarYear: return own.recapTile
+        case .semester: return others[0].recapTile
         }
     }
 

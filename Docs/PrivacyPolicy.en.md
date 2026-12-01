@@ -128,6 +128,14 @@ Gradey can optionally connect a TŠ Vavruška youth dance course. You enter the 
 
 Lesson dates, notice-board posts and ticket-sale dates are downloaded from vavruska.info and cached on your device. Reminders for the start of ticket sales are scheduled locally. None of this is sent to Gradey's backend. Disconnecting the course in Settings removes the course, its cached data and its reminders from your device.
 
+### 3.13 Gradey Club
+
+Gradey Club is an invite program. Every Gradey ID has a personal six-character code and an invite link (gradey-9628e.web.app, served by Google's Firebase Hosting). The invite page is static: it reads the code from the address in the browser and doesn't send it anywhere.
+
+When you enter a friend's code, Gradey's backend stores which Gradey ID the code belongs to, which Gradey ID used it, the date and the invite's status. So that each school account counts only once, it also stores a one-way fingerprint (SHA-256) of your linked school account, made from the school's address and the student identifier. The fingerprint can't reveal your name, school or login. The person who invited you sees only the date you accepted and the reward's status, not your name, school or Gradey ID.
+
+The reward is added a week later if you still have a Gradey ID with a linked school account by then. The Club icon and colour you pick are stored only on your device.
+
 ## 4. Why we process data
 
 We use personal data to provide the features you request, maintain your account, retrieve school information, deliver notifications, provide support, recognise purchases and protect the service.
@@ -173,6 +181,8 @@ AI conversations, support records and purchase records may be held in separate s
 **Historical Bakaláři passwords:** Earlier versions uploaded passwords to our backend. On **8 September 2026**, we removed the password fields from the active backend database and verified that none remained in its encrypted provider records. Database writes now remove password fields before storage.
 
 Historical backups and service logs are separate from the active database. They may retain older copies according to the relevant system's retention schedule and any applicable legal obligation. The 8 September cleanup did not verify or erase every historical backup, log or export, so it must not be understood as confirmation that all historical copies were deleted on that date. Contact **filip@openside.tech** for information about a specific record, its retention or a deletion request.
+
+**Gradey Club:** Deleting your Gradey ID deletes your code and removes your Gradey ID from every invite. The school-account fingerprint on a used invite stays, so one school account can't collect the reward again by creating a new Gradey ID; the fingerprint alone doesn't identify you.
 
 On-device data and Calendar exports are separate from backend records. Signing out clears the relevant school session and removes friends' logins and timetables, but personal Planner data can remain. Deleting the app does not guarantee removal of every Keychain item, cloud record, Watch copy or exported Calendar event. Manage those records through the relevant app, device or service controls.
 

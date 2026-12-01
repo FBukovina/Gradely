@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gradey Club</title>
+<meta name="description" content="Kamarád tě zve do Gradey Clubu. Stáhni Gradey a zadej jeho kód.">
+<meta name="theme-color" content="#0B1210">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gradey">
+<meta property="og:title" content="Pozvánka do Gradey Clubu">
+<meta property="og:description" content="Stáhni Gradey, zadej kód od kamaráda a za týden jste v Clubu oba.">
+<meta property="og:image" content="https://gradey-9628e.web.app/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/apple-touch-icon.png">
+<script>
+  // Safari reads the Smart App Banner only while parsing, so it goes in
+  // here. With Gradey installed, "Open" hands the code to the app.
+  (function () {
+    var match = location.pathname.match(/^\/i\/([^/]+)\/?$/);
+    var code = match ? decodeURIComponent(match[1]).toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+    window.gradeyInviteCode = /^[A-HJ-NP-Z2-9]{6}$/.test(code) ? code : "";
+    var argument = window.gradeyInviteCode ? ", app-argument=gradey://club/" + window.gradeyInviteCode : "";
+    document.write('<meta name="apple-itunes-app" content="app-id=6775929101' + argument + '">');
+  })();
+</script>
+<style>
+  @font-face { font-family: "Space Grotesk"; src: url("/fonts/SpaceGrotesk-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Space Grotesk"; src: url("/fonts/SpaceGrotesk-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+
+  :root {
+    --bg: #0B1210;
+    --surface: #131D1A;
+    --line: #24322E;
+    --text: #F2F7F5;
+    --muted: #A9B7B2;
+    --brand: #1AFFBE;
+    --brand-deep: #17A185;
+    --ink: #041814;
+    --gold: #FFD166;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(60rem 36rem at 10% -10%, rgba(23, 161, 133, 0.35), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.45;
+  }
+  main {
+    max-width: 30rem;
+    margin: 0 auto;
+    padding: calc(2.5rem + env(safe-area-inset-top)) 1rem calc(2rem + env(safe-area-inset-bottom));
+  }
+  .icon {
+    width: 88px;
+    height: 88px;
+    border-radius: 20px;
+    display: block;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  .eyebrow {
+    margin: 1.5rem 0 0.25rem;
+    color: var(--brand);
+    font-weight: 700;
+    font-size: 0.95rem;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(2rem, 9vw, 2.6rem);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+  }
+  .lead { margin: 0.75rem 0 0; color: var(--muted); font-size: 1.05rem; }
+
+  .code {
+    margin-top: 1.75rem;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .code small { display: block; color: var(--muted); font-size: 0.85rem; }
+  .code strong {
+    display: block;
+    font-size: 2.1rem;
+    letter-spacing: 0.18em;
+    font-variant-numeric: tabular-nums;
+  }
+  .copy {
+    flex: none;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.6rem 1rem;
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  .actions { margin-top: 1.25rem; display: grid; gap: 0.75rem; }
+  .button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 54px;
+    padding: 0.8rem 1.25rem;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 1.05rem;
+    text-decoration: none;
+    text-align: center;
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .primary { background: linear-gradient(135deg, var(--brand), #1FF98C); color: var(--ink); }
+  .secondary { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+
+  ol { margin: 2rem 0 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 1rem; }
+  ol li { counter-increment: step; display: grid; grid-template-columns: 2rem 1fr; gap: 0.75rem; color: var(--muted); }
+  ol li::before {
+    content: counter(step);
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+  }
+  ol li b { color: var(--text); }
+
+  .perks { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+  .perks h2 { margin: 0 0 0.5rem; font-size: 1.15rem; }
+  .perks p { margin: 0; color: var(--muted); }
+  .perks .gold { color: var(--gold); }
+
+  footer { margin-top: 2.5rem; color: var(--muted); font-size: 0.85rem; }
+  footer a { color: var(--muted); }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom));
+    transform: translateX(-50%) translateY(1rem);
+    background: var(--text);
+    color: var(--bg);
+    padding: 0.6rem 1rem;
+    border-radius: 999px;
+    font-weight: 700;
+    opacity: 0;
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+  }
+  .toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <img class="icon" src="/club-icon.png" alt="" width="88" height="88">
+  <p class="eyebrow" data-text="eyebrow">Gradey Club</p>
+  <h1 data-text="title">Kamarád tě zve do Gradey Clubu</h1>
+  <p class="lead" data-text="lead">Gradey ti ukáže známky, průměry, rozvrh a absence z Bakalářů tak, jak to má být.</p>
+
+  <section class="code" id="code-box" hidden>
+    <div>
+      <small data-text="codeLabel">Kód od kamaráda</small>
+      <strong id="code"></strong>
+    </div>
+    <button class="copy" type="button" id="copy" data-text="copy">Zkopírovat</button>
+  </section>
+
+  <div class="actions">
+    <a class="button primary" id="download" href="https://apps.apple.com/app/id6775929101" data-text="download">Zkopírovat kód a stáhnout Gradey</a>
+    <a class="button secondary" id="open" href="gradey://club" data-text="open" hidden>Už mám Gradey, otevřít</a>
+  </div>
+
+  <ol>
+    <li><span data-html="step1"><b>Stáhni Gradey</b> z App Storu.</span></li>
+    <li><span data-html="step2"><b>Přihlas se přes Gradey ID</b> a propoj školní účet.</span></li>
+    <li><span data-html="step3"><b>Zadej kód</b> na konci nastavení, nebo v Nastavení → Gradey Club.</span></li>
+  </ol>
+
+  <section class="perks">
+    <h2 data-text="perksTitle">Za týden jste v Clubu oba</h2>
+    <p data-html="perksBody">Club odemyká jiné ikony aplikace, barvy, odznak, přednostní přístup k novinkám a Club styl Recapu. Čím víc kamarádů pozveš, tím víc toho odemkneš, až po <span class="gold">zlatou ikonu</span>.</p>
+  </section>
+
+  <footer>
+    <span data-text="footer">Gradey je neoficiální aplikace, se společností Bakaláři nesouvisí.</span>
+    <a href="https://help.bukovinafilip.com/cs/articles/10-privacy-policy" id="privacy" data-text="privacy">Ochrana osobních údajů</a>
+  </footer>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+  (function () {
+    var english = {
+      title: "A friend invited you to Gradey Club",
+      lead: "Gradey shows your marks, averages, timetable and absences from Bakaláři the way they should look.",
+      codeLabel: "Your friend's code",
+      copy: "Copy",
+      download: "Copy the code and get Gradey",
+      downloadNoCode: "Get Gradey",
+      open: "I have Gradey, open it",
+      step1: "<b>Get Gradey</b> from the App Store.",
+      step2: "<b>Sign in with Gradey ID</b> and link your school account.",
+      step3: "<b>Enter the code</b> at the end of setup, or in Settings → Gradey Club.",
+      perksTitle: "A week later, you're both in the Club",
+      perksBody: "The Club unlocks other app icons, colours, a badge, early access to new features and a Club style for Recap. The more friends you invite, the more you unlock, all the way to the <span class=\"gold\">gold icon</span>.",
+      footer: "Gradey is an unofficial app and isn't affiliated with Bakaláři.",
+      privacy: "Privacy policy",
+      copied: "Code copied",
+      title_: "Gradey Club invite"
+    };
+    var czech = {
+      downloadNoCode: "Stáhnout Gradey",
+      copied: "Kód je zkopírovaný"
+    };
+
+    var params = new URLSearchParams(location.search);
+    var languages = (navigator.languages || [navigator.language || ""]).map(function (l) { return l.toLowerCase(); });
+    var isCzech = params.get("lang") ? params.get("lang") === "cs" : languages.some(function (l) { return l.indexOf("cs") === 0 || l.indexOf("sk") === 0; });
+    var strings = isCzech ? czech : english;
+
+    if (!isCzech) {
+      document.documentElement.lang = "en";
+      document.title = english.title_;
+      document.querySelectorAll("[data-text]").forEach(function (node) {
+        var value = english[node.getAttribute("data-text")];
+        if (value) node.textContent = value;
+      });
+      document.querySelectorAll("[data-html]").forEach(function (node) {
+        var value = english[node.getAttribute("data-html")];
+        if (value) node.innerHTML = value;
+      });
+      document.getElementById("privacy").href = "https://help.bukovinafilip.com/en/articles/10-privacy-policy";
+    }
+
+    var code = window.gradeyInviteCode;
+    var toast = document.getElementById("toast");
+    var download = document.getElementById("download");
+
+    function showToast(text) {
+      toast.textContent = text;
+      toast.classList.add("visible");
+      setTimeout(function () { toast.classList.remove("visible"); }, 1800);
+    }
+
+    function copyCode() {
+      if (!code || !navigator.clipboard) return Promise.resolve(false);
+      return navigator.clipboard.writeText(code).then(function () { return true; }, function () { return false; });
+    }
+
+    if (!code) {
+      download.textContent = strings.downloadNoCode;
+      return;
+    }
+
+    document.getElementById("code").textContent = code;
+    document.getElementById("code-box").hidden = false;
+    var open = document.getElementById("open");
+    open.href = "gradey://club/" + code;
+    open.hidden = false;
+
+    document.getElementById("copy").addEventListener("click", function () {
+      copyCode().then(function (copied) { if (copied) showToast(strings.copied); });
+    });
+
+    download.addEventListener("click", function (event) {
+      event.preventDefault();
+      var target = download.href;
+      copyCode().then(function (copied) {
+        if (copied) showToast(strings.copied);
+        setTimeout(function () { location.href = target; }, copied ? 600 : 0);
+      });
+    });
+  })();
+</script>
+</body>
+</html>

@@ -135,7 +135,8 @@ struct GradeyAIView: View {
             } else {
                 GradeyAIChatScreen(
                     viewModel: viewModel,
-                    hasEarlyAccess: supportViewModel.entitlement.hasEarlyAccess,
+                    // Gradey Club members get early access too.
+                    hasEarlyAccess: supportViewModel.entitlement.hasEarlyAccess || GradeyClubStore.shared.isMember,
                     showsUpgradeCTA: showsSupportUpgradeCTA,
                     onUpgrade: { isSupportPresented = true }
                 )

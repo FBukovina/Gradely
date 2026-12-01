@@ -2,6 +2,7 @@ import SwiftUI
 
 enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
     case account
+    case club
     case linkedDevices
     case connectedServices
     case notifications
@@ -14,6 +15,7 @@ enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
     var title: LocalizedStringKey {
         switch self {
         case .account: "settings.destination.account.title"
+        case .club: "settings.destination.club.title"
         case .linkedDevices: "settings.destination.linkedDevices.title"
         case .connectedServices: "settings.destination.connected.title"
         case .notifications: "settings.destination.notifications.title"
@@ -26,6 +28,7 @@ enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
     var localizedTitle: String {
         switch self {
         case .account: AppL10n.string("settings.destination.account.title")
+        case .club: AppL10n.string("settings.destination.club.title")
         case .linkedDevices: AppL10n.string("settings.destination.linkedDevices.title")
         case .connectedServices: AppL10n.string("settings.destination.connected.title")
         case .notifications: AppL10n.string("settings.destination.notifications.title")
@@ -38,6 +41,7 @@ enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
     var hugeiconName: String {
         switch self {
         case .account: "user"
+        case .club: "crown"
         case .linkedDevices: "laptop-phone-sync"
         case .connectedServices: "link-04"
         case .notifications: "notification-01"
@@ -111,6 +115,7 @@ struct GradeyAccountHubView: View {
     @AppStorage("settings.showMealsTab") private var showMealsTab = true
     @AppStorage(AbsenceSemesterOutlook.settingKey) private var showsAbsenceSemesterAllowance = false
     @Bindable private var languageStore = AppLanguageStore.shared
+    @Bindable private var clubStore = GradeyClubStore.shared
     @AppStorage(GradeyDebugModeStore.storageKey) private var isDebugModeEnabled = false
 
     @State private var viewModel: GradeyAccountHubViewModel
@@ -166,7 +171,8 @@ struct GradeyAccountHubView: View {
         onDebugResetAsNewUser: @escaping () -> Void = {},
         recapStore: RecapStore? = nil,
         initialPairingPayload: QRPairingPayload? = nil,
-        onConsumedPairingPayload: @escaping () -> Void = {}
+        onConsumedPairingPayload: @escaping () -> Void = {},
+        initialDestination: SettingsDestination? = nil
     ) {
         self.account = account
         self.isGuestMode = isGuestMode
@@ -188,8 +194,8 @@ struct GradeyAccountHubView: View {
         self.recapStore = recapStore
         self.initialPairingPayload = initialPairingPayload
         self.onConsumedPairingPayload = onConsumedPairingPayload
-        _selectedDestination = State(initialValue: initialPairingPayload == nil ? .account : .linkedDevices)
-        _isShowingDestination = State(initialValue: initialPairingPayload != nil)
+        _selectedDestination = State(initialValue: initialDestination ?? (initialPairingPayload == nil ? .account : .linkedDevices))
+        _isShowingDestination = State(initialValue: initialDestination != nil || initialPairingPayload != nil)
         let resolvedWebDeviceRepo = linkedWebDeviceRepository ?? LinkedWebDeviceRepository(
             client: MockLinkedWebDeviceClient(),
             authClient: authClient
@@ -450,6 +456,7 @@ struct GradeyAccountHubView: View {
                         .tag(SettingsDestination.account)
                 }
                 Section {
+                    macSidebarRow(.club)
                     macSidebarRow(.linkedDevices)
                     macSidebarRow(.connectedServices)
                     macSidebarRow(.notifications)
@@ -477,6 +484,15 @@ struct GradeyAccountHubView: View {
             }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
+        .onAppear(perform: openRequestedDestination)
+        .onChange(of: MacSettingsBridge.shared.requestedDestination) { openRequestedDestination() }
+    }
+
+    private func openRequestedDestination() {
+        guard let destination = MacSettingsBridge.shared.requestedDestination else { return }
+        MacSettingsBridge.shared.requestedDestination = nil
+        selectedDestination = destination
+        detailPath = []
     }
 
     private var macSelection: Binding<SettingsDestination?> {
@@ -496,9 +512,14 @@ struct GradeyAccountHubView: View {
         HStack(spacing: Spacing.sm) {
             AccountAvatar(name: profileAvatarName, avatarURL: viewModel.account?.avatarURL, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(profileDisplayName)
-                    .font(.gradely(.body).weight(.semibold))
-                    .lineLimit(1)
+                HStack(spacing: Spacing.xs) {
+                    Text(profileDisplayName)
+                        .font(.gradely(.body).weight(.semibold))
+                        .lineLimit(1)
+                    if clubStore.isMember, !isGuestMode {
+                        GradeyClubBadge()
+                    }
+                }
                 Text(profileSubtitle)
                     .font(.gradely(.caption))
                     .foregroundStyle(.secondary)
@@ -597,6 +618,14 @@ struct GradeyAccountHubView: View {
 
                     SettingsOverviewGroup {
                         overviewRow(
+                            .club,
+                            selectedDestination: selectedDestination,
+                            onSelect: onSelect
+                        )
+                    }
+
+                    SettingsOverviewGroup {
+                        overviewRow(
                             .linkedDevices,
                             selectedDestination: selectedDestination,
                             onSelect: onSelect
@@ -686,10 +715,15 @@ struct GradeyAccountHubView: View {
                     )
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(profileDisplayName)
-                            .font(.gradely(.headline))
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: Spacing.sm) {
+                            Text(profileDisplayName)
+                                .font(.gradely(.headline))
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if clubStore.isMember, !isGuestMode {
+                                GradeyClubBadge()
+                            }
+                        }
 
                         Text(profileSubtitle)
                             .font(.gradely(.footnote))
@@ -751,6 +785,22 @@ struct GradeyAccountHubView: View {
         switch destination {
         case .account, .privacyData, .supportAbout:
             return nil
+        case .club:
+            guard !isGuestMode, let status = clubStore.status else {
+                return AppL10n.string("settings.overview.club.invite")
+            }
+            if clubStore.isMember {
+                return String(
+                    format: AppL10n.string("settings.overview.club.member"),
+                    locale: AppLanguageOverride.locale,
+                    clubStore.level,
+                    GradeyClub.levelThresholds.count
+                )
+            }
+            if status.pendingInvites > 0 || status.joinedViaInvite?.status == .pending {
+                return AppL10n.string("settings.overview.club.pending")
+            }
+            return AppL10n.string("settings.overview.club.invite")
         case .linkedDevices:
             guard !isGuestMode else { return nil }
             let count = linkedDevicesViewModel.devices.count
@@ -862,6 +912,15 @@ private extension GradeyAccountHubView {
         switch destination {
         case .account:
             accountDetail
+        case .club:
+            GradeyClubSettingsDetail(
+                store: clubStore,
+                isGuestMode: isGuestMode,
+                onLeaveGuestMode: {
+                    dismiss()
+                    onLeaveGuestMode()
+                }
+            )
         case .linkedDevices:
             LinkedDevicesSettingsDetail(
                 viewModel: linkedDevicesViewModel,

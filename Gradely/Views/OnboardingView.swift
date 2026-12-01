@@ -82,6 +82,10 @@ struct OnboardingView: View {
     @AccessibilityFocusState private var focusedStep: OnboardingStep?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable private var languageStore = AppLanguageStore.shared
+    @Bindable private var clubStore = GradeyClubStore.shared
+    @State private var isClubCodeEntryVisible = false
+    @State private var clubCodeDraft = ""
+    @FocusState private var isClubCodeFieldFocused: Bool
 
     init(
         journey: OnboardingJourney,
@@ -379,6 +383,10 @@ struct OnboardingView: View {
                 warningCard(warning)
             }
 
+            if appViewModel.gradeyAccount != nil, !appViewModel.isGuestMode {
+                clubInviteEntry
+            }
+
             if viewModel.notificationStatus == .denied {
                 secondaryButton("gradey.account.notifications.title") {
                     notificationAuthorizer.openSystemSettings()
@@ -393,6 +401,81 @@ struct OnboardingView: View {
             }
             .disabled(!viewModel.canFinish)
             .accessibilityIdentifier("onboardingFinishButton")
+        }
+    }
+
+    /// A friend's Gradey Club code: used by itself when the invite link
+    /// brought one along, typed in otherwise.
+    @ViewBuilder
+    private var clubInviteEntry: some View {
+        Group {
+            if let joined = clubStore.status?.joinedViaInvite, joined.status != .void {
+                Label {
+                    Text(verbatim: String(
+                        format: AppL10n.string("club.join.pending"),
+                        locale: AppLanguageOverride.locale,
+                        joined.rewardsAt.map { SchoolDateFormatting.shortDate($0) } ?? ""
+                    ))
+                    .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    GradelyIcon("crown", size: 16)
+                        .foregroundStyle(Brand.primary)
+                }
+                .font(.gradely(.subheadline))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("onboardingClubJoined")
+            } else if clubStore.status?.canRedeem ?? true {
+                if isClubCodeEntryVisible {
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        Text("club.join.title")
+                            .font(.gradely(.subheadline).weight(.semibold))
+                        GradeyClubCodeField(code: $clubCodeDraft, isFocused: $isClubCodeFieldFocused) {
+                            redeemClubCode()
+                        }
+                        if let message = clubStore.redeemErrorMessage {
+                            Text(verbatim: message)
+                                .font(.gradely(.caption))
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button {
+                            redeemClubCode()
+                        } label: {
+                            if clubStore.isRedeeming {
+                                ProgressView().frame(maxWidth: .infinity)
+                            } else {
+                                Text("club.join.action")
+                                    .fontWeight(.semibold)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Brand.primary)
+                        .disabled(GradeyClub.extractCode(from: clubCodeDraft) == nil || clubStore.isRedeeming)
+                        .accessibilityIdentifier("onboardingClubRedeemButton")
+                    }
+                } else {
+                    secondaryButton("onboarding.ready.clubCode") {
+                        isClubCodeEntryVisible = true
+                        isClubCodeFieldFocused = true
+                    }
+                    .accessibilityIdentifier("onboardingClubCodeButton")
+                }
+            }
+        }
+        // The school account is linked by now, so a code from an invite
+        // link can go through.
+        .task { await clubStore.refresh(force: true) }
+    }
+
+    private func redeemClubCode() {
+        guard !clubCodeDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        isClubCodeFieldFocused = false
+        Task {
+            if await clubStore.redeem(clubCodeDraft) {
+                clubCodeDraft = ""
+                isClubCodeEntryVisible = false
+            }
         }
     }
 

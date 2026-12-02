@@ -176,7 +176,7 @@ struct MarksRecapRow: View {
     let store: RecapStore
 
     var body: some View {
-        if let latest = store.periods.first {
+        if !PreviewData.hidesRecapEntry, let latest = store.periods.first {
             NavigationLink(value: MarksRoute.recap) {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
                     RecapTileHeader(period: latest)
@@ -205,7 +205,7 @@ struct TodayRecapRow: View {
     @Environment(\.gradeyOpenRecap) private var openRecap
 
     var body: some View {
-        if let period = store.featured {
+        if !PreviewData.hidesRecapEntry, let period = store.featured {
             // The X sits on the tile, not in it: a button inside a button
             // would open the story.
             ZStack(alignment: .topTrailing) {

@@ -11,6 +11,13 @@ extension PreviewData {
         ProcessInfo.processInfo.arguments.contains(showcaseLaunchArgument)
     }
 
+    /// `-uiTestingHideRecapEntry` (mock API only): no Recap tile on Today and
+    /// Marks, so screenshots of those screens show the screen itself.
+    static var hidesRecapEntry: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("-uiTestingMockAPI") && arguments.contains("-uiTestingHideRecapEntry")
+    }
+
     /// Added after the Recap demo's three subjects (Fyzika, Matematika, Dějepis),
     /// all with lower shares, so the Recap stories stay the same.
     static let showcaseAbsencePerSubject = [

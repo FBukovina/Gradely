@@ -71,8 +71,9 @@ p { margin-top: 34px; font-weight: 500; font-size: %(p)dpx; line-height: 1.28; l
 .deck::before { content: ""; display: block; width: 220px; height: 12px; margin: 0 auto; border-radius: 0 0 12px 12px; background: #2a302e; }
 .device.small { left: auto; right: %(small_right)dpx; top: %(small_top)dpx; transform: none; width: %(small_w)dpx; padding: %(small_pad)dpx; border-radius: %(small_radius)dpx; }
 .device.small .screen { border-radius: %(small_inner)dpx; }
-.window { position: absolute; left: 50%%; top: %(top)dpx; transform: translateX(-50%%); width: %(device_w)dpx; }
-.window img { display: block; width: 100%%; filter: drop-shadow(0 50px 110px rgba(0, 0, 0, 0.6)); }
+.window { position: absolute; left: 50%%; top: %(top)dpx; transform: translateX(-50%%); }
+/* A sheet taller than its window (Recap) shrinks to fit instead of running off the canvas. */
+.window img { display: block; width: auto; height: auto; max-width: %(device_w)dpx; max-height: %(win_max_h)dpx; filter: drop-shadow(0 50px 110px rgba(0, 0, 0, 0.6)); }
 """
 
 PHONE = '<div class="device%(cls)s"><div class="screen"><img src="../screens/%(screen)s">%(island)s</div></div>'
@@ -95,7 +96,8 @@ def main() -> None:
     PAGES.mkdir(exist_ok=True)
     for item in spec:
         d = DEVICES[item["device"]]
-        css = CSS % {**d, "inner_radius": d["radius"] - d["bezel"], "small_inner": d["small_radius"] - d["small_pad"]}
+        css = CSS % {**d, "inner_radius": d["radius"] - d["bezel"], "small_inner": d["small_radius"] - d["small_pad"],
+                     "win_max_h": d["h"] - d["top"] - 50}
         island = '<div class="island"></div>' if d["island"] else ""
         for lang, (headline, sub) in item["copy"].items():
             phone = PHONE % {"screen": item["screens"][lang], "island": island,

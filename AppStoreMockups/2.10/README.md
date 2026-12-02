@@ -16,7 +16,9 @@ English and Czech for every device.
    plus `-settings.appLanguage english|czech -AppleLanguages (en|cs) -AppleLocale en_GB|cs_CZ`.
    `-uiTestingShowcase` (`Gradely/Support/PreviewData+Showcase.swift`) adds a full week of lessons,
    absence for all seven subjects and more homework. `-uiTestingSeasonNow` outside 29 Nov – 24 Dec keeps the
-   standard green.
+   standard green. Add `-uiTestingClubInvites 0` so the demo user isn't a Club member (Recap then says
+   "Gradey Recap", not "Gradey Club Recap"), and `-uiTestingHideRecapEntry` for Today and Marks so the
+   Recap tiles stay off the main screens. The Recap shot is the story's last page (logo + summary).
 2. **iPhone / iPad.** iPhone 18 Pro Max and iPad Pro 13" simulators in dark mode with
    `xcrun simctl status_bar <udid> override --time 9:41 …`; capture with `xcrun simctl io <udid> screenshot`.
    For Czech iPad shots set the simulator's own language to Czech too (`defaults write -g AppleLanguages`),

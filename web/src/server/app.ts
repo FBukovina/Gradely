@@ -33,6 +33,7 @@ import {
   type FetchLike,
 } from "./schoolClient.ts";
 import type { TimetableKind } from "../shared/types.ts";
+import { createAndroidApkResolver } from "./androidDownload.ts";
 import { mondayOfWeek, pragueDateString, shiftIsoDays } from "../shared/schoolMath.ts";
 
 export interface AuthenticatedMobileUser {
@@ -53,6 +54,8 @@ export interface GradeyWebAppOptions {
   forceSecureCookies?: boolean;
   supabaseUrl?: string;
   appleWebServicesId?: string;
+  /** Resolves the newest Gradey for Android APK URL (tests inject a stub). */
+  resolveAndroidApkUrl?: () => Promise<string>;
   now?: () => Date;
 }
 
@@ -247,6 +250,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   // MARK: - Health
 
   app.get("/api/health", (c) => c.json({ ok: true, service: "gradey-web" }));
+
+  // Sign-in screen link: always the newest APK from the Gradey-android GitHub releases.
+  const resolveAndroidApkUrl = options.resolveAndroidApkUrl ?? createAndroidApkResolver();
+  app.get("/api/android/latest", async (c) => c.redirect(await resolveAndroidApkUrl(), 302));
 
   app.get("/api/auth/apple/config", (c) => {
     const servicesId = options.appleWebServicesId?.trim() || null;

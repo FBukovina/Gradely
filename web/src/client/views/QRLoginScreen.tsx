@@ -304,6 +304,11 @@ export function QRLoginScreen({
               <span>{t("login.appStoreLink")}</span>
               <Icon name="arrow-up-right-01" size={13} />
             </a>
+            <a className="plain-brand-link" href="/api/android/latest">
+              <Icon name="android" size={15} />
+              <span>{t("login.androidLink")}</span>
+              <Icon name="download-04" size={13} />
+            </a>
           </div>
 
           {statusMessage && (

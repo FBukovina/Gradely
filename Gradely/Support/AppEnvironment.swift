@@ -225,6 +225,8 @@ import Foundation
             testOverrideStore = InMemoryAbsenceOverrideStore()
         }
         let useLargeSubjectAbsenceMock = arguments.contains("-uiTestingLargeAbsenceSubjects")
+        // A full week of lessons for App Store screenshots.
+        let useShowcaseTimetable = arguments.contains(PreviewData.showcaseLaunchArgument)
         let useManualSubjectAbsenceMock = arguments.contains("-uiTestingManualSubjectAbsence")
         let useEmptySubjectAbsenceMock = arguments.contains("-uiTestingEmptySubjectAbsence")
         let useGradeyAIQuotaMock = arguments.contains("-uiTestingGradeyAIQuota")
@@ -345,7 +347,9 @@ import Foundation
                         )),
                     timetableResult: useLargeSubjectAbsenceMock
                         ? PreviewData.largeSubjectTimetableResponse
-                        : (useManualSubjectAbsenceMock ? PreviewData.manualSubjectTimetableResponse : PreviewData.timetableResponse)
+                        : (useManualSubjectAbsenceMock
+                            ? PreviewData.manualSubjectTimetableResponse
+                            : (useShowcaseTimetable ? PreviewData.showcaseTimetableResponse : PreviewData.timetableResponse))
                 ),
                 eduPageClient: eduPageClient,
                 sessionStore: store,

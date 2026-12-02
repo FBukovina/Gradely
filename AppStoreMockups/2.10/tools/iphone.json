@@ -1,0 +1,151 @@
+[
+ {
+  "device": "iphone",
+  "slug": "01-today",
+  "screens": {
+   "en": "iphone-today-en.png",
+   "cs": "iphone-today-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Your school day, *sorted*",
+    "What's on today, new marks, your Recap and homework due tomorrow."
+   ],
+   "cs": [
+    "Celý školní den *pohromadě*",
+    "Co dnes máš, nové známky, tvůj Recap a úkoly na zítra."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "02-marks",
+  "screens": {
+   "en": "iphone-marks-en.png",
+   "cs": "iphone-marks-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Every mark, *at a glance*",
+    "Averages by subject, weighted the way your school counts them."
+   ],
+   "cs": [
+    "Všechny známky *na jeden pohled*",
+    "Průměry podle předmětů, vážené tak, jak je počítá tvoje škola."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "03-timetable",
+  "screens": {
+   "en": "iphone-timetable-en.png",
+   "cs": "iphone-timetable-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Your week, *no surprises*",
+    "Room changes, substitutions and cancelled lessons, right in your timetable."
+   ],
+   "cs": [
+    "Rozvrh *bez překvapení*",
+    "Změny učeben, suplování i odpadlé hodiny přímo v rozvrhu."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "04-absence",
+  "screens": {
+   "en": "iphone-absence-en.png",
+   "cs": "iphone-absence-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Know how much *you can miss*",
+    "Absence by subject against your school's limit, and how many lessons you have left."
+   ],
+   "cs": [
+    "Víš, kolik *můžeš zameškat*",
+    "Absence podle předmětů vůči limitu školy a kolik hodin ti ještě zbývá."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "05-recap",
+  "screens": {
+   "en": "iphone-recap-en.png",
+   "cs": "iphone-recap-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Your school year, *as a story*",
+    "Gradey Recap turns your marks and absence into stories after every month, quarter and semester."
+   ],
+   "cs": [
+    "Školní rok *jako příběh*",
+    "Gradey Recap promění tvoje známky a absenci v příběhy po každém měsíci, čtvrtletí i pololetí."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "06-homework",
+  "screens": {
+   "en": "iphone-planner-en.png",
+   "cs": "iphone-planner-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Homework, *handled*",
+    "Homework from Bakaláři lands in your Planner. Tick it off when it's done."
+   ],
+   "cs": [
+    "Úkoly *pod kontrolou*",
+    "Úkoly z Bakalářů se objeví v Plánovači. Hotové si odškrtneš."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "07-messages",
+  "screens": {
+   "en": "iphone-komens-en.png",
+   "cs": "iphone-komens-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Messages from school, *in Gradey*",
+    "Read Komens messages and the noticeboard without another app."
+   ],
+   "cs": [
+    "Zprávy ze školy *přímo v Gradey*",
+    "Zprávy z Komensu i nástěnku čteš bez další aplikace."
+   ]
+  }
+ },
+ {
+  "device": "iphone",
+  "slug": "08-web",
+  "layout": "web",
+  "screens": {
+   "en": "iphone-today-en.png",
+   "cs": "iphone-today-cs.png"
+  },
+  "web": {
+   "en": "web-login-en.png",
+   "cs": "web-login-cs.png"
+  },
+  "copy": {
+   "en": [
+    "Gradey on your *computer too*",
+    "Open gradey.openside.tech and sign in by scanning a QR code with your iPhone."
+   ],
+   "cs": [
+    "Gradey i *na počítači*",
+    "Otevři gradey.openside.tech a přihlas se naskenováním QR kódu iPhonem."
+   ]
+  }
+ }
+]

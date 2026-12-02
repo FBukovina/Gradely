@@ -99,7 +99,7 @@ extension PreviewData {
             AbsencePerSubject(subjectName: "Fyzika", lessonsCount: 40, base: 6, late: 1, soon: 0, school: 0, distanceTeaching: 0),
             AbsencePerSubject(subjectName: "Matematika", lessonsCount: 70, base: 5, late: 0, soon: 0, school: 0, distanceTeaching: 0),
             AbsencePerSubject(subjectName: "Dějepis", lessonsCount: 30, base: 3, late: 0, soon: 0, school: 0, distanceTeaching: 0)
-        ]
+        ] + (PreviewData.isShowcase ? showcaseAbsencePerSubject : [])
         return AbsenceResponse(percentageThreshold: 25, absences: days, absencesPerSubject: perSubject)
     }
 

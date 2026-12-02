@@ -481,7 +481,7 @@ enum PreviewData {
                 content: "Learn the vocabulary from Unit 4.", done: true, hour: 1, subject: eng,
                 teacher: HomeworkEntity(id: "t-svobodova", abbrev: "Sv", name: "Eva Svobodová")
             )
-        ])
+        ] + (isShowcase ? showcaseHomework(day: day) : []))
     }
 
     static let homeworkAttachmentData = Data(

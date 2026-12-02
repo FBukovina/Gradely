@@ -194,6 +194,8 @@ select {
   justify-content: center;
   font-feature-settings: "liga" 1, "dlig" 1;
   font-variant-ligatures: common-ligatures discretionary-ligatures;
+  white-space: nowrap;
+  overflow: hidden;
   user-select: none;
   flex-shrink: 0;
 }

@@ -1,5 +1,16 @@
 import type { ReactNode } from "react";
 import type { AbsenceRiskLevel, GradeBand } from "../../shared/types.ts";
+import { ICON_CODEPOINTS } from "./iconCodepoints.ts";
+
+/**
+ * The glyph's private-use character, so the icon doesn't depend on the font's
+ * ligatures: Safari skips some of them and a hyphenated name can wrap into
+ * two glyphs. Names missing from the generated map fall back to the ligature.
+ */
+export function iconGlyph(name: string): string {
+  const codepoint = ICON_CODEPOINTS[name];
+  return codepoint === undefined ? name : String.fromCodePoint(codepoint);
+}
 
 export function Icon({
   name,
@@ -23,7 +34,7 @@ export function Icon({
       }}
       aria-hidden="true"
     >
-      {name}
+      {iconGlyph(name)}
     </span>
   );
 }

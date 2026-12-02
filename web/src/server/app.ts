@@ -51,6 +51,8 @@ export interface GradeyWebAppOptions {
   schoolProxy?: SchoolProviderProxy;
   allowedOrigins?: string[];
   forceSecureCookies?: boolean;
+  supabaseUrl?: string;
+  appleWebServicesId?: string;
   now?: () => Date;
 }
 
@@ -246,6 +248,16 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
 
   app.get("/api/health", (c) => c.json({ ok: true, service: "gradey-web" }));
 
+  app.get("/api/auth/apple/config", (c) => {
+    const servicesId = options.appleWebServicesId?.trim() || null;
+    const isHttps = isSecureRequest(c.req.raw, options.forceSecureCookies);
+    return c.json({
+      directWebSignInConfigured: Boolean(servicesId && options.supabaseUrl && isHttps),
+      servicesId,
+      supabaseUrl: options.supabaseUrl || null,
+    });
+  });
+
   // MARK: - Browser QR Pairing Routes
 
   app.post("/api/auth/qr/challenges", async (c) => {
@@ -341,9 +353,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         const isTerminal = (st: string) =>
           st === "approved" || st === "expired" || st === "rejected" || st === "claimed";
 
-        // Subscribe BEFORE writing the initial frame so zero events can be missed or deadlocked.
-        const unsubscribe = store.events.subscribeChallenge(challengeId, (ev) => {
+        let lastEmittedStatus = initial.status;
+        const emitStatus = (ev: { challengeId: string; status: string; expiresAt: string }) => {
           if (closed) return;
+          lastEmittedStatus = ev.status as typeof initial.status;
           void stream
             .writeSSE({
               event: "status",
@@ -356,7 +369,34 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
                 resolveDone();
               }
             });
-        });
+        };
+
+        // Subscribe BEFORE writing the initial frame so zero events can be missed or deadlocked.
+        const unsubscribe = store.events.subscribeChallenge(challengeId, emitStatus);
+
+        // When backed by Supabase (distributed store where mobile updates land in Edge Functions),
+        // also poll the challenge status every 1.2s so the open SSE stream pushes real-time transitions.
+        const remotePollTimer = store.isDistributed
+          ? setInterval(async () => {
+              if (closed) return;
+              try {
+                const latest = await store.getChallengeForBrowser(
+                  challengeId,
+                  browserSecret,
+                  nowFn(),
+                );
+                if (!closed && latest.status !== lastEmittedStatus) {
+                  emitStatus({
+                    challengeId: latest.id,
+                    status: latest.status,
+                    expiresAt: latest.expiresAt,
+                  });
+                }
+              } catch {
+                // Handled by expiry timer / client reconnect
+              }
+            }, 1200)
+          : null;
 
         const expiryTimer = setTimeout(() => {
           if (!closed) {
@@ -383,6 +423,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         const cleanup = () => {
           closed = true;
           clearTimeout(expiryTimer);
+          if (remotePollTimer) clearInterval(remotePollTimer);
           unsubscribe();
         };
 
@@ -500,8 +541,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
           resolveDone = resolve;
         });
 
-        // Subscribe synchronously before the initial writeSSE so revocation events cannot race.
-        const unsubscribe = store.events.subscribeSession(sessionId, (ev) => {
+        let closed = false;
+        const emitRevoked = (ev: { sessionId: string; type: "revoked"; reason: string }) => {
+          if (closed) return;
+          closed = true;
           void stream
             .writeSSE({
               event: "revoked",
@@ -512,7 +555,29 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
               cleanup();
               resolveDone();
             });
-        });
+        };
+
+        // Subscribe synchronously before the initial writeSSE so revocation events cannot race.
+        const unsubscribe = store.events.subscribeSession(sessionId, emitRevoked);
+
+        // Detect mobile-initiated revocations made against Supabase Edge Functions in real time.
+        const remoteSessionCheck = store.isDistributed
+          ? setInterval(async () => {
+              if (closed) return;
+              try {
+                const stillValid = await resolveBrowserSession(c, false);
+                if (!closed && !stillValid) {
+                  emitRevoked({
+                    sessionId,
+                    type: "revoked",
+                    reason: "mobile_revoked",
+                  });
+                }
+              } catch {
+                // Transient network error; retry on next tick
+              }
+            }, 4_000)
+          : null;
 
         const heartbeat = setInterval(() => {
           void stream.writeSSE({ event: "ping", data: "{}" }).catch(() => {
@@ -522,7 +587,9 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         }, 25_000);
 
         const cleanup = () => {
+          closed = true;
           clearInterval(heartbeat);
+          if (remoteSessionCheck) clearInterval(remoteSessionCheck);
           unsubscribe();
         };
 
@@ -844,6 +911,139 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         user,
         session: toWebSessionSummary(auth.record),
       });
+    }),
+  );
+
+  // MARK: - Gradey ID Account Hub Routes (Profile, Linked Devices, Connected Services, Notifications, GDPR Export)
+
+  const withMutatingWebSession = async (
+    c: any,
+    handler: (auth: AuthenticatedWebSessionResult, now: Date) => Promise<Response>,
+  ): Promise<Response> => {
+    if (!verifySameOriginRequest(c.req.raw, allowedOrigins)) {
+      return c.json({ error: "Cross-origin mutation rejected" }, 403);
+    }
+    return await withWebSession(c, async (auth, now) => {
+      const csrfHeader = c.req.header("x-csrf-token");
+      if (!verifySessionCsrf(options.csrfSecret, csrfHeader, auth)) {
+        return c.json({ error: "Invalid CSRF token" }, 403);
+      }
+      return await handler(auth, now);
+    });
+  };
+
+  app.get("/api/account/hub", (c) =>
+    withWebSession(c, async (auth, now) => {
+      if (store.getAccountHub) {
+        const hub = await store.getAccountHub(auth.record, now);
+        return c.json(hub);
+      }
+      const devices = await store.listDevicesForUser(auth.record.userId, now);
+      return c.json({
+        profile: {
+          id: auth.record.userId,
+          email: null,
+          fullName: null,
+          avatarURL: null,
+          activeSchoolAccountId: auth.record.linkedAccountId,
+          createdAt: auth.record.createdAt,
+        },
+        linkedAccounts: [],
+        notificationPreferences: {
+          new_marks_enabled: true,
+          lock_screen_detail: "mark_and_subject",
+          quiet_hours_enabled: false,
+          quiet_hours_start_minute: 1320,
+          quiet_hours_end_minute: 360,
+          quiet_hours_time_zone: "Europe/Prague",
+          updated_at: null,
+        },
+        webDevices: devices,
+        currentSessionId: auth.record.id,
+      });
+    }),
+  );
+
+  app.patch("/api/account/profile", (c) =>
+    withMutatingWebSession(c, async (auth) => {
+      if (!store.updateProfileName) {
+        return c.json({ error: "Profile editing is not available in this store" }, 501);
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const fullName = typeof body?.fullName === "string" ? body.fullName : "";
+      if (fullName.trim().length > 80) {
+        return c.json({ error: "Name must be 80 characters or fewer." }, 422);
+      }
+      const profile = await store.updateProfileName(auth.record.userId, fullName);
+      return c.json({ profile });
+    }),
+  );
+
+  app.patch("/api/account/notifications", (c) =>
+    withMutatingWebSession(c, async (auth) => {
+      if (!store.updateNotificationPreferences) {
+        return c.json({ error: "Notification preferences are not available" }, 501);
+      }
+      const body = await c.req.json().catch(() => ({}));
+      const notificationPreferences = await store.updateNotificationPreferences(
+        auth.record.userId,
+        body ?? {},
+      );
+      return c.json({ notificationPreferences });
+    }),
+  );
+
+  app.patch("/api/account/linked-accounts/:id", (c) =>
+    withMutatingWebSession(c, async (auth) => {
+      if (!store.updateLinkedAccountNotifications) {
+        return c.json({ error: "Linked account settings are not available" }, 501);
+      }
+      const accountId = c.req.param("id");
+      const body = await c.req.json().catch(() => ({}));
+      const linkedAccount = await store.updateLinkedAccountNotifications(
+        auth.record.userId,
+        accountId,
+        Boolean(body?.notificationsEnabled),
+      );
+      return c.json({ linkedAccount });
+    }),
+  );
+
+  app.delete("/api/account/web-sessions/:id", (c) =>
+    withMutatingWebSession(c, async (auth, now) => {
+      const targetId = c.req.param("id");
+      const revoked = await store.revokeSessionForUser(
+        auth.record.userId,
+        targetId,
+        targetId === auth.record.id ? "browser_logout" : "web_hub_revoked",
+        now,
+      );
+      if (targetId === auth.record.id) {
+        clearSessionCookies(c);
+      }
+      return c.json({ revoked, signedOutSelf: targetId === auth.record.id });
+    }),
+  );
+
+  app.post("/api/account/web-sessions/revoke-all", (c) =>
+    withMutatingWebSession(c, async (auth, now) => {
+      const revokedCount = await store.revokeAllSessionsForUser(
+        auth.record.userId,
+        "web_hub_revoked_all",
+        now,
+      );
+      clearSessionCookies(c);
+      return c.json({ revokedCount, signedOutSelf: true });
+    }),
+  );
+
+  app.get("/api/account/export", (c) =>
+    withWebSession(c, async (auth) => {
+      if (!store.exportUserData) {
+        return c.json({ error: "Data export is not available in this store" }, 501);
+      }
+      const exportPayload = await store.exportUserData(auth.record.userId);
+      return c.json({ exportPayload });
     }),
   );
 

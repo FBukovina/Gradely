@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { webApi } from "../api.ts";
 import { translate, type WebLocale } from "../../shared/i18n.ts";
+import { formatChristmasCountdown, type ChristmasOverride } from "../../shared/schoolMath.ts";
 import type { PairingChallengeStatus, WebSessionSummary } from "../../shared/types.ts";
 import { GradeyWordmark, Icon } from "../components/Primitives.tsx";
+import { SnowfallOverlay } from "../components/SnowfallOverlay.tsx";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -12,6 +14,9 @@ interface QRLoginScreenProps {
   onChangeLocale: (locale: WebLocale) => void;
   theme: ThemeMode;
   onChangeTheme: (theme: ThemeMode) => void;
+  isChristmas: boolean;
+  christmasOverride: ChristmasOverride;
+  onChangeChristmasOverride: (next: ChristmasOverride) => void;
   onAuthenticated: (session: WebSessionSummary) => void;
   reauthNotice?: string | null;
 }
@@ -21,6 +26,9 @@ export function QRLoginScreen({
   onChangeLocale,
   theme,
   onChangeTheme,
+  isChristmas,
+  christmasOverride,
+  onChangeChristmasOverride,
   onAuthenticated,
   reauthNotice,
 }: QRLoginScreenProps) {
@@ -33,6 +41,7 @@ export function QRLoginScreen({
     "loading",
   );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [gradeyIdModalOpen, setGradeyIdModalOpen] = useState(false);
   const claimingRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
@@ -166,6 +175,7 @@ export function QRLoginScreen({
 
   return (
     <div className="aurora-canvas auth-shell">
+      {isChristmas && <SnowfallOverlay />}
       <header className="auth-topbar">
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
           <GradeyWordmark width={118} height={32} />
@@ -204,6 +214,28 @@ export function QRLoginScreen({
               size={15}
             />
           </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() =>
+              onChangeChristmasOverride(
+                christmasOverride === "on"
+                  ? "off"
+                  : christmasOverride === "off"
+                    ? "auto"
+                    : "on",
+              )
+            }
+            title={t("settings.christmas.section")}
+            style={
+              isChristmas
+                ? { borderColor: "var(--brand-border)", color: "var(--brand-primary)" }
+                : undefined
+            }
+          >
+            <Icon name="snow" size={15} />
+          </button>
         </div>
       </header>
 
@@ -231,6 +263,11 @@ export function QRLoginScreen({
           >
             {t("login.subheading")}
           </p>
+          {isChristmas && (
+            <div className="today-christmas-line" style={{ marginTop: "10px" }}>
+              {formatChristmasCountdown(locale)}
+            </div>
+          )}
 
           <ol className="auth-steps">
             <li className="auth-step">
@@ -246,6 +283,16 @@ export function QRLoginScreen({
               <span>{t("login.step3")}</span>
             </li>
           </ol>
+
+          <button
+            type="button"
+            className="plain-brand-link"
+            onClick={() => setGradeyIdModalOpen(true)}
+          >
+            <Icon name="apple" size={15} />
+            <span>{t("login.gradeyIdLink")}</span>
+            <Icon name="arrow-right-01" size={13} />
+          </button>
 
           {statusMessage && (
             <div
@@ -275,14 +322,14 @@ export function QRLoginScreen({
 
             {status === "loading" && (
               <div className="qr-overlay">
-                <Icon name="refresh-04" size={24} className="spin" color="#17a185" />
+                <Icon name="refresh-04" size={24} className="spin" color="var(--brand-on-white)" />
                 <div style={{ fontSize: "13.5px", fontWeight: 600 }}>{t("login.regenerating")}</div>
               </div>
             )}
 
             {status === "scanned" && (
               <div className="qr-overlay">
-                <Icon name="laptop-phone-sync" size={28} color="#17a185" />
+                <Icon name="laptop-phone-sync" size={28} color="var(--brand-on-white)" />
                 <div style={{ fontSize: "15px", fontWeight: 700 }}>{t("login.scanned.title")}</div>
                 <div style={{ fontSize: "13px", color: "rgba(11, 18, 17, 0.68)" }}>
                   {t("login.scanned.body")}
@@ -292,7 +339,7 @@ export function QRLoginScreen({
 
             {status === "claiming" && (
               <div className="qr-overlay">
-                <Icon name="checkmark-circle-02" size={28} color="#17a185" />
+                <Icon name="checkmark-circle-02" size={28} color="var(--brand-on-white)" />
                 <div style={{ fontSize: "15px", fontWeight: 700 }}>{t("login.completing")}</div>
               </div>
             )}
@@ -340,6 +387,82 @@ export function QRLoginScreen({
         <Icon name="security-lock" size={14} />
         <span>{t("login.securityNote")}</span>
       </footer>
+
+      {gradeyIdModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gradey-id-sheet-title"
+          onClick={() => setGradeyIdModalOpen(false)}
+        >
+          <div
+            className="modal-sheet settings-credits-sheet"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="settings-modal-header">
+              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                <div className="gradey-id-hero-badge" aria-hidden="true">
+                  <Icon name="user-check-02" size={24} />
+                </div>
+                <div>
+                  <h2 id="gradey-id-sheet-title" className="settings-modal-display" style={{ fontSize: "26px" }}>
+                    {t("login.gradeyIdSheet.title")}
+                  </h2>
+                  <div className="settings-nav-subtitle" style={{ whiteSpace: "normal" }}>
+                    {t("login.gradeyIdSheet.subtitle")}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="settings-modal-close"
+                onClick={() => setGradeyIdModalOpen(false)}
+                aria-label={t("action.close")}
+              >
+                <Icon name="cancel-01" size={15} />
+              </button>
+            </div>
+
+            <div className="settings-surface">
+              <div className="settings-feature-row">
+                <span className="settings-icon-frame" style={{ color: "var(--brand-primary)" }}>
+                  <Icon name="laptop-phone-sync" size={17} />
+                </span>
+                <div className="settings-nav-copy">
+                  <span className="settings-row-title settings-semibold">
+                    {t("login.gradeyIdSheet.qrExplainerTitle")}
+                  </span>
+                  <span className="settings-feature-desc">
+                    {t("login.gradeyIdSheet.qrExplainerBody")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="settings-row-divider settings-row-divider-indented" />
+
+              <div className="settings-feature-row">
+                <span className="settings-icon-frame" style={{ color: "var(--brand-primary)" }}>
+                  <Icon name="security-check" size={17} />
+                </span>
+                <div className="settings-nav-copy">
+                  <span className="settings-row-title settings-semibold">
+                    {t("login.gradeyIdSheet.whyTitle")}
+                  </span>
+                  <span className="settings-feature-desc">
+                    {t("login.gradeyIdSheet.whyBody")}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-footnote">
+              <Icon name="apple" size={15} color="var(--text-secondary)" />
+              <span>{t("login.gradeyIdSheet.httpsNote")}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

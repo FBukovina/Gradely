@@ -270,3 +270,66 @@ export interface SchoolOverviewResponse {
   homeworks: HomeworkSnapshot;
   partialErrors: Partial<Record<"user" | "marks" | "absences" | "timetable" | "homeworks", string>>;
 }
+
+// MARK: - Gradey ID Account Hub (mirrors GradeyAccountModels.swift & account-settings Edge Function)
+
+export type LinkedAccountProvider = "bakalari" | "eduPage" | "stravaCZ";
+
+export type LinkedAccountStatus =
+  | "active"
+  | "action_required"
+  | "paused"
+  | "linking"
+  | "failed";
+
+export type NotificationLockScreenDetail =
+  | "private_summary"
+  | "mark_and_subject"
+  | "full_details";
+
+export interface GradeyAccountProfile {
+  id: string;
+  email: string | null;
+  fullName: string | null;
+  avatarURL: string | null;
+  activeSchoolAccountId: string | null;
+  createdAt: string | null;
+}
+
+export interface GradeyLinkedAccount {
+  id: string;
+  provider: LinkedAccountProvider;
+  providerUserID: string | null;
+  displayName: string;
+  schoolName: string | null;
+  canteenName: string | null;
+  status: LinkedAccountStatus;
+  notificationsEnabled: boolean;
+  lastPolledAt: string | null;
+  lastSyncedAt: string | null;
+  actionRequiredReason: string | null;
+}
+
+export interface GradeyNotificationPreferences {
+  new_marks_enabled: boolean;
+  lock_screen_detail: NotificationLockScreenDetail;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start_minute: number;
+  quiet_hours_end_minute: number;
+  quiet_hours_time_zone: string;
+  updated_at: string | null;
+}
+
+export interface GradeyAccountHubResponse {
+  profile: GradeyAccountProfile;
+  linkedAccounts: GradeyLinkedAccount[];
+  notificationPreferences: GradeyNotificationPreferences;
+  webDevices: LinkedWebDevice[];
+  currentSessionId: string;
+}
+
+export interface AppleWebAuthConfigResponse {
+  directWebSignInConfigured: boolean;
+  servicesId: string | null;
+  supabaseUrl: string | null;
+}

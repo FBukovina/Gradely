@@ -4,6 +4,10 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
+  GradeyAccountHubResponse,
+  GradeyAccountProfile,
+  GradeyLinkedAccount,
+  GradeyNotificationPreferences,
   LinkedWebDevice,
   MobileChallengePreview,
   PairingChallengeStatus,
@@ -176,6 +180,7 @@ export class PairingEventBus {
 
 export interface WebDeviceStore {
   readonly events: PairingEventBus;
+  readonly isDistributed?: boolean;
   createChallenge(params: {
     qrSecretHash: string;
     browserBindingHash: string;
@@ -230,6 +235,18 @@ export interface WebDeviceStore {
   revokeSessionByBrowser(sessionId: string, reason?: string, now?: Date): Promise<void>;
   revokeSessionForUser(userId: string, sessionId: string, reason?: string, now?: Date): Promise<boolean>;
   revokeAllSessionsForUser(userId: string, reason?: string, now?: Date): Promise<number>;
+  getAccountHub?(session: StoredWebSession, now?: Date): Promise<GradeyAccountHubResponse>;
+  updateProfileName?(userId: string, fullName: string): Promise<GradeyAccountProfile>;
+  updateNotificationPreferences?(
+    userId: string,
+    preferences: Partial<GradeyNotificationPreferences>,
+  ): Promise<GradeyNotificationPreferences>;
+  updateLinkedAccountNotifications?(
+    userId: string,
+    accountId: string,
+    notificationsEnabled: boolean,
+  ): Promise<GradeyLinkedAccount>;
+  exportUserData?(userId: string): Promise<Record<string, unknown>>;
 }
 
 export function toWebSessionSummary(s: StoredWebSession): WebSessionSummary {
@@ -356,6 +373,24 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
         event_name TEXT NOT NULL,
         metadata_json TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_profiles (
+        user_id TEXT PRIMARY KEY,
+        email TEXT,
+        full_name TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS local_notification_preferences (
+        user_id TEXT PRIMARY KEY,
+        new_marks_enabled INTEGER NOT NULL DEFAULT 1,
+        lock_screen_detail TEXT NOT NULL DEFAULT 'mark_and_subject',
+        quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+        quiet_hours_start_minute INTEGER NOT NULL DEFAULT 1320,
+        quiet_hours_end_minute INTEGER NOT NULL DEFAULT 360,
+        quiet_hours_time_zone TEXT NOT NULL DEFAULT 'Europe/Prague',
+        updated_at TEXT NOT NULL
       );
     `);
   }
@@ -1092,12 +1127,187 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     }
     return active.length;
   }
+
+  async getAccountHub(
+    session: StoredWebSession,
+    now: Date = new Date(),
+  ): Promise<GradeyAccountHubResponse> {
+    const prof = this.db
+      .prepare("SELECT * FROM local_profiles WHERE user_id = ?")
+      .get(session.userId) as Record<string, any> | undefined;
+    const prefs = this.db
+      .prepare("SELECT * FROM local_notification_preferences WHERE user_id = ?")
+      .get(session.userId) as Record<string, any> | undefined;
+    const devices = await this.listDevicesForUser(session.userId, now);
+
+    return {
+      profile: {
+        id: session.userId,
+        email: prof?.email ? String(prof.email) : null,
+        fullName: prof?.full_name ? String(prof.full_name) : null,
+        avatarURL: null,
+        activeSchoolAccountId: session.linkedAccountId,
+        createdAt: session.createdAt,
+      },
+      linkedAccounts: [
+        {
+          id: session.linkedAccountId ?? `school-${session.id}`,
+          provider: session.provider,
+          providerUserID: session.providerUserId,
+          displayName: session.studentName,
+          schoolName: session.schoolName,
+          canteenName: null,
+          status: "active",
+          notificationsEnabled: true,
+          lastPolledAt: null,
+          lastSyncedAt: session.lastActiveAt,
+          actionRequiredReason: null,
+        },
+      ],
+      notificationPreferences: {
+        new_marks_enabled: prefs ? Boolean(prefs.new_marks_enabled) : true,
+        lock_screen_detail: (prefs?.lock_screen_detail ?? "mark_and_subject") as GradeyNotificationPreferences["lock_screen_detail"],
+        quiet_hours_enabled: prefs ? Boolean(prefs.quiet_hours_enabled) : false,
+        quiet_hours_start_minute: prefs ? Number(prefs.quiet_hours_start_minute) : 22 * 60,
+        quiet_hours_end_minute: prefs ? Number(prefs.quiet_hours_end_minute) : 6 * 60,
+        quiet_hours_time_zone: prefs?.quiet_hours_time_zone
+          ? String(prefs.quiet_hours_time_zone)
+          : "Europe/Prague",
+        updated_at: prefs?.updated_at ? String(prefs.updated_at) : null,
+      },
+      webDevices: devices,
+      currentSessionId: session.id,
+    };
+  }
+
+  async updateProfileName(userId: string, fullName: string): Promise<GradeyAccountProfile> {
+    const trimmed = fullName.trim();
+    if (trimmed.length > 80) {
+      throw new PairingStoreError("Name must be 80 characters or fewer.", 422, "name_too_long");
+    }
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO local_profiles (user_id, full_name, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET full_name = excluded.full_name, updated_at = excluded.updated_at`,
+      )
+      .run(userId, trimmed || null, nowIso);
+    return {
+      id: userId,
+      email: null,
+      fullName: trimmed || null,
+      avatarURL: null,
+      activeSchoolAccountId: null,
+      createdAt: nowIso,
+    };
+  }
+
+  async updateNotificationPreferences(
+    userId: string,
+    preferences: Partial<GradeyNotificationPreferences>,
+  ): Promise<GradeyNotificationPreferences> {
+    const cur = this.db
+      .prepare("SELECT * FROM local_notification_preferences WHERE user_id = ?")
+      .get(userId) as Record<string, any> | undefined;
+    const next: GradeyNotificationPreferences = {
+      new_marks_enabled:
+        typeof preferences.new_marks_enabled === "boolean"
+          ? preferences.new_marks_enabled
+          : cur
+            ? Boolean(cur.new_marks_enabled)
+            : true,
+      lock_screen_detail:
+        preferences.lock_screen_detail === "private_summary" ||
+        preferences.lock_screen_detail === "mark_and_subject" ||
+        preferences.lock_screen_detail === "full_details"
+          ? preferences.lock_screen_detail
+          : ((cur?.lock_screen_detail as GradeyNotificationPreferences["lock_screen_detail"]) ??
+            "mark_and_subject"),
+      quiet_hours_enabled:
+        typeof preferences.quiet_hours_enabled === "boolean"
+          ? preferences.quiet_hours_enabled
+          : cur
+            ? Boolean(cur.quiet_hours_enabled)
+            : false,
+      quiet_hours_start_minute:
+        typeof preferences.quiet_hours_start_minute === "number" &&
+        preferences.quiet_hours_start_minute >= 0 &&
+        preferences.quiet_hours_start_minute < 1440
+          ? Math.floor(preferences.quiet_hours_start_minute)
+          : cur
+            ? Number(cur.quiet_hours_start_minute)
+            : 1320,
+      quiet_hours_end_minute:
+        typeof preferences.quiet_hours_end_minute === "number" &&
+        preferences.quiet_hours_end_minute >= 0 &&
+        preferences.quiet_hours_end_minute < 1440
+          ? Math.floor(preferences.quiet_hours_end_minute)
+          : cur
+            ? Number(cur.quiet_hours_end_minute)
+            : 360,
+      quiet_hours_time_zone:
+        typeof preferences.quiet_hours_time_zone === "string" &&
+        preferences.quiet_hours_time_zone.trim()
+          ? preferences.quiet_hours_time_zone.trim()
+          : cur?.quiet_hours_time_zone
+            ? String(cur.quiet_hours_time_zone)
+            : "Europe/Prague",
+      updated_at: new Date().toISOString(),
+    };
+    this.db
+      .prepare(
+        `INSERT INTO local_notification_preferences (
+          user_id, new_marks_enabled, lock_screen_detail, quiet_hours_enabled,
+          quiet_hours_start_minute, quiet_hours_end_minute, quiet_hours_time_zone, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          new_marks_enabled = excluded.new_marks_enabled,
+          lock_screen_detail = excluded.lock_screen_detail,
+          quiet_hours_enabled = excluded.quiet_hours_enabled,
+          quiet_hours_start_minute = excluded.quiet_hours_start_minute,
+          quiet_hours_end_minute = excluded.quiet_hours_end_minute,
+          quiet_hours_time_zone = excluded.quiet_hours_time_zone,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        userId,
+        next.new_marks_enabled ? 1 : 0,
+        next.lock_screen_detail,
+        next.quiet_hours_enabled ? 1 : 0,
+        next.quiet_hours_start_minute,
+        next.quiet_hours_end_minute,
+        next.quiet_hours_time_zone,
+        next.updated_at,
+      );
+    return next;
+  }
+
+  async exportUserData(userId: string): Promise<Record<string, unknown>> {
+    const sessions = this.db
+      .prepare(
+        `SELECT id, user_id, provider, base_url, student_name, class_name, school_name,
+                browser_name, os_name, device_label, created_at, last_active_at, expires_at, revoked_at
+         FROM web_sessions WHERE user_id = ?`,
+      )
+      .all(userId);
+    const prof = this.db
+      .prepare("SELECT * FROM local_profiles WHERE user_id = ?")
+      .get(userId);
+    return {
+      schemaVersion: 2,
+      exportedAt: new Date().toISOString(),
+      profile: prof ?? { id: userId },
+      webSessions: sessions,
+    };
+  }
 }
 
 // MARK: - Supabase PostgreSQL Store (Production Cloud Integration)
 
 export class SupabaseWebDeviceStore implements WebDeviceStore {
   public readonly events = new PairingEventBus();
+  public readonly isDistributed = true;
   public readonly supabase: SupabaseClient;
 
   constructor(
@@ -1701,5 +1911,246 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       this.events.emitSession({ sessionId: dev.id, type: "revoked", reason });
     }
     return Number(data ?? 0);
+  }
+}
+
+// MARK: - Supabase Edge Gateway Store (Keeps PROVIDER_SECRET_KEY & Service Role Inside Supabase)
+
+export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
+  public readonly events = new PairingEventBus();
+  public readonly isDistributed = true;
+  private readonly gatewayUrl: string;
+
+  constructor(
+    supabaseUrl: string,
+    private readonly supabaseAnonKey: string,
+    private readonly gatewaySecret: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {
+    if (!gatewaySecret || gatewaySecret.length < 32) {
+      throw new Error("WEB_BFF_GATEWAY_SECRET must be at least 32 characters");
+    }
+    this.gatewayUrl = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/web-bff-gateway`;
+  }
+
+  private async invoke<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+    const response = await this.fetchImpl(this.gatewayUrl, {
+      method: "POST",
+      headers: {
+        apikey: this.supabaseAnonKey,
+        "x-gradey-bff-secret": this.gatewaySecret,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ action, ...payload }),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    const data = (await response.json().catch(() => ({}))) as Record<string, any>;
+    if (!response.ok) {
+      throw new PairingStoreError(
+        typeof data?.error === "string" ? data.error : "Gateway request failed",
+        response.status,
+        typeof data?.code === "string" ? data.code : "gateway_error",
+      );
+    }
+    return data as T;
+  }
+
+  async createChallenge(params: {
+    qrSecretHash: string;
+    browserBindingHash: string;
+    userAgentFamily: string;
+    browserName: string;
+    osName: string;
+    deviceLabel: string;
+    ipHash: string | null;
+  }): Promise<PairingChallengeRecord> {
+    const res = await this.invoke<{ challenge: PairingChallengeRecord }>("create-challenge", params);
+    return res.challenge;
+  }
+
+  async getChallengeForBrowser(
+    challengeId: string,
+    browserSecret: string | undefined,
+  ): Promise<PairingChallengeRecord> {
+    const res = await this.invoke<{ challenge: PairingChallengeRecord }>("get-challenge", {
+      challengeId,
+      browserSecret: browserSecret ?? "",
+    });
+    return res.challenge;
+  }
+
+  async inspectChallengeFromMobile(): Promise<MobileChallengePreview> {
+    throw new PairingStoreError(
+      "Use the Supabase web-linked-devices function from the mobile client.",
+      400,
+      "use_supabase_mobile_endpoint",
+    );
+  }
+
+  async rejectChallengeFromMobile(): Promise<void> {
+    throw new PairingStoreError(
+      "Use the Supabase web-linked-devices function from the mobile client.",
+      400,
+      "use_supabase_mobile_endpoint",
+    );
+  }
+
+  async approveChallengeFromMobile(): Promise<LinkedWebDevice> {
+    throw new PairingStoreError(
+      "Use the Supabase web-linked-devices function from the mobile client.",
+      400,
+      "use_supabase_mobile_endpoint",
+    );
+  }
+
+  async claimChallengeForBrowser(params: {
+    challengeId: string;
+    browserSecret: string | undefined;
+    userAgentFamily: string;
+  }): Promise<ClaimedWebSessionResult> {
+    const res = await this.invoke<{ claimed: ClaimedWebSessionResult }>("claim-challenge", {
+      challengeId: params.challengeId,
+      browserSecret: params.browserSecret ?? "",
+      userAgentFamily: params.userAgentFamily,
+    });
+    return res.claimed;
+  }
+
+  async authenticateWebSession(params: {
+    sessionToken: string | undefined;
+    userAgentFamily: string;
+    allowRotation?: boolean;
+  }): Promise<AuthenticatedWebSessionResult | null> {
+    if (!params.sessionToken) return null;
+    const res = await this.invoke<{ result: AuthenticatedWebSessionResult | null }>(
+      "authenticate-session",
+      {
+        sessionToken: params.sessionToken,
+        userAgentFamily: params.userAgentFamily,
+        allowRotation: params.allowRotation === true,
+      },
+    );
+    return res.result;
+  }
+
+  async readSessionProviderSecret(sessionId: string): Promise<Record<string, unknown> | null> {
+    const res = await this.invoke<{ secret: Record<string, unknown> | null }>("read-secret", {
+      sessionId,
+    });
+    return res.secret;
+  }
+
+  async updateSessionProviderSecret(
+    sessionId: string,
+    userId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    await this.invoke("update-secret", {
+      sessionId,
+      userId,
+      payload: sanitizeProviderSecret(payload),
+    });
+  }
+
+  async touchSessionActivity(sessionId: string): Promise<void> {
+    await this.invoke("touch-session", { sessionId });
+  }
+
+  async listDevicesForUser(userId: string): Promise<LinkedWebDevice[]> {
+    const res = await this.invoke<{ devices: LinkedWebDevice[] }>("list-user-devices", {
+      userId,
+    });
+    return res.devices ?? [];
+  }
+
+  async revokeSessionByBrowser(sessionId: string, reason = "browser_logout"): Promise<void> {
+    await this.invoke("revoke-session", { sessionId, reason });
+    this.events.emitSession({ sessionId, type: "revoked", reason });
+  }
+
+  async revokeSessionForUser(
+    userId: string,
+    sessionId: string,
+    reason = "web_hub_revoked",
+  ): Promise<boolean> {
+    const res = await this.invoke<{ revoked: boolean }>("revoke-user-session", {
+      userId,
+      sessionId,
+      reason,
+    });
+    if (res.revoked) {
+      this.events.emitSession({ sessionId, type: "revoked", reason });
+    }
+    return Boolean(res.revoked);
+  }
+
+  async revokeAllSessionsForUser(
+    userId: string,
+    reason = "web_hub_revoked_all",
+  ): Promise<number> {
+    const devices = await this.listDevicesForUser(userId);
+    const res = await this.invoke<{ revokedCount: number }>("revoke-all-user-sessions", {
+      userId,
+      reason,
+    });
+    for (const dev of devices) {
+      this.events.emitSession({ sessionId: dev.id, type: "revoked", reason });
+    }
+    return Number(res.revokedCount ?? 0);
+  }
+
+  async getAccountHub(session: StoredWebSession): Promise<GradeyAccountHubResponse> {
+    const res = await this.invoke<{ hub: GradeyAccountHubResponse }>("get-account-hub", {
+      userId: session.userId,
+      sessionId: session.id,
+    });
+    return res.hub;
+  }
+
+  async updateProfileName(userId: string, fullName: string): Promise<GradeyAccountProfile> {
+    const res = await this.invoke<{ profile: GradeyAccountProfile }>("update-profile-name", {
+      userId,
+      fullName,
+    });
+    return res.profile;
+  }
+
+  async updateNotificationPreferences(
+    userId: string,
+    preferences: Partial<GradeyNotificationPreferences>,
+  ): Promise<GradeyNotificationPreferences> {
+    const res = await this.invoke<{ notificationPreferences: GradeyNotificationPreferences }>(
+      "update-notification-preferences",
+      {
+        userId,
+        preferences,
+      },
+    );
+    return res.notificationPreferences;
+  }
+
+  async updateLinkedAccountNotifications(
+    userId: string,
+    accountId: string,
+    notificationsEnabled: boolean,
+  ): Promise<GradeyLinkedAccount> {
+    const res = await this.invoke<{ linkedAccount: GradeyLinkedAccount }>(
+      "update-linked-account-notifications",
+      {
+        userId,
+        accountId,
+        notificationsEnabled,
+      },
+    );
+    return res.linkedAccount;
+  }
+
+  async exportUserData(userId: string): Promise<Record<string, unknown>> {
+    const res = await this.invoke<{ exportPayload: Record<string, unknown> }>("export-user-data", {
+      userId,
+    });
+    return res.exportPayload;
   }
 }

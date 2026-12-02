@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import {
   formatAverage,
+  formatChristmasCountdown,
   gradeBandForAverage,
   gradeBandForMark,
   overallStudyAverage,
+  parseStudentDisplayName,
   resolveTodayLessonState,
 } from "../../shared/schoolMath.ts";
 import { translate, type WebLocale } from "../../shared/i18n.ts";
@@ -12,6 +14,7 @@ import type {
   MarkItem,
   ScheduledLesson,
   SchoolOverviewResponse,
+  WebSessionSummary,
 } from "../../shared/types.ts";
 import {
   formatShortDate,
@@ -20,10 +23,13 @@ import {
   PlainSection,
   StatusChip,
 } from "../components/Primitives.tsx";
+import { SnowfallOverlay } from "../components/SnowfallOverlay.tsx";
 
 interface TodaySectionViewProps {
   overview: SchoolOverviewResponse;
+  session: WebSessionSummary;
   locale: WebLocale;
+  isChristmas: boolean;
   onNavigateMarks: (subjectId?: string) => void;
   onNavigateTimetable: () => void;
   onNavigateHomework: (homeworkId?: string) => void;
@@ -31,7 +37,9 @@ interface TodaySectionViewProps {
 
 export function TodaySectionView({
   overview,
+  session,
   locale,
+  isChristmas,
   onNavigateMarks,
   onNavigateTimetable,
   onNavigateHomework,
@@ -74,32 +82,30 @@ export function TodaySectionView({
 
   const greeting = useMemo(() => {
     const hour = now.getHours();
-    if (hour < 12) return t("today.greeting.morning");
-    if (hour < 18) return t("today.greeting.afternoon");
+    if (hour >= 5 && hour < 12) return t("today.greeting.morning");
+    if (hour >= 12 && hour < 18) return t("today.greeting.afternoon");
     return t("today.greeting.evening");
   }, [locale]);
 
-  const firstName = overview.user?.fullName?.trim().split(/\s+/)[0] ?? "";
+  const firstName = parseStudentDisplayName(
+    overview.user?.fullName ?? session.studentName,
+    overview.user?.userClass?.abbrev ?? session.className,
+    session.provider,
+  ).firstName;
+
+  const activeLessonCount = useMemo(() => {
+    if (!lessonState.todayDay) return null;
+    return lessonState.todayDay.lessons.filter((l) => l.changeKind !== "canceled").length;
+  }, [lessonState.todayDay]);
 
   return (
-    <div className="page-scroll">
-      {/* Hero Summary */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "space-between",
-          gap: "24px",
-          flexWrap: "wrap",
-          marginBottom: "28px",
-        }}
-      >
-        <div>
+    <div className="today-page-wrap">
+      {isChristmas && <SnowfallOverlay />}
+      <div className="page-scroll">
+        {/* Hero Summary (1:1 with TodayHero in Gradely/Views/TodayView.swift) */}
+        <div style={{ marginBottom: "28px" }}>
           <div style={{ fontSize: "13.5px", fontWeight: 600, color: "var(--text-secondary)" }}>
-            {[
-              overview.user?.userClass?.abbrev,
-              overview.user?.schoolName,
-            ]
+            {[overview.user?.userClass?.abbrev, overview.user?.schoolName]
               .filter(Boolean)
               .join(" · ") || t("app.webSubtitle")}
           </div>
@@ -113,25 +119,41 @@ export function TodaySectionView({
           >
             {firstName ? `${greeting}, ${firstName}` : greeting}
           </h1>
-        </div>
+          {isChristmas && (
+            <div className="today-christmas-line" data-testid="today-christmas-line">
+              {formatChristmasCountdown(locale, now)}
+            </div>
+          )}
 
-        {studyAvg != null && (
-          <div style={{ textAlign: "right" }}>
-            <div className="hero-stat-label">{t("today.studyAverage")}</div>
-            <div
-              className="tabular"
-              style={{
-                fontSize: "38px",
-                fontWeight: 700,
-                lineHeight: 1.05,
-                color: `var(--band-${gradeBandForAverage(studyAvg)})`,
-              }}
-            >
-              {formatAverage(studyAvg, locale)}
+          <div className="today-stat-tiles">
+            <div className="today-stat-tile">
+              <div className="today-stat-title">{t("today.hero.average")}</div>
+              <div
+                className="today-stat-value tabular"
+                style={{
+                  color:
+                    studyAvg != null
+                      ? `var(--band-${gradeBandForAverage(studyAvg)})`
+                      : "var(--text-primary)",
+                }}
+              >
+                {formatAverage(studyAvg, locale)}
+              </div>
+            </div>
+            <div className="today-stat-divider" aria-hidden="true" />
+            <div className="today-stat-tile">
+              <div className="today-stat-title">{t("today.hero.lessonsToday")}</div>
+              <div className="today-stat-value tabular">
+                {activeLessonCount == null ? "–" : String(activeLessonCount)}
+              </div>
+            </div>
+            <div className="today-stat-divider" aria-hidden="true" />
+            <div className="today-stat-tile">
+              <div className="today-stat-title">{t("today.hero.openHomework")}</div>
+              <div className="today-stat-value tabular">{String(openHomework.length)}</div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
 
       {/* Now and Next */}
       <PlainSection
@@ -314,6 +336,7 @@ export function TodaySectionView({
           ))
         )}
       </PlainSection>
+      </div>
     </div>
   );
 }

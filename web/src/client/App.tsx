@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, webApi } from "./api.ts";
-import { detectDefaultLocale, translate, type WebLocale } from "../shared/i18n.ts";
-import { isChristmasSeason } from "../shared/schoolMath.ts";
-import type { SchoolOverviewResponse, WebSessionSummary } from "../shared/types.ts";
+import {
+  detectDefaultLocale,
+  setGlobalChronicallyOnline,
+  translate,
+  type WebLocale,
+} from "../shared/i18n.ts";
+import {
+  parseStudentDisplayName,
+  resolveChristmasActive,
+  type ChristmasOverride,
+} from "../shared/schoolMath.ts";
+import type { SchoolOverviewResponse, TimetableKind, WebSessionSummary } from "../shared/types.ts";
 import { EmptyState, GradeyWordmark, Icon } from "./components/Primitives.tsx";
 import { QRLoginScreen, type ThemeMode } from "./views/QRLoginScreen.tsx";
 import { TodaySectionView } from "./views/TodaySectionView.tsx";
@@ -17,6 +26,8 @@ type NavSection = "today" | "marks" | "timetable" | "absence" | "homework" | "se
 // Non-sensitive UI display preferences only. Authentication tokens are NEVER stored in localStorage.
 const LOCALE_PREF_KEY = "gradey.ui.locale";
 const THEME_PREF_KEY = "gradey.ui.theme";
+const CHRISTMAS_PREF_KEY = "gradey.ui.christmas";
+const CHRONICALLY_ONLINE_PREF_KEY = "gradey.ui.chronicallyOnline";
 
 export function App() {
   const [locale, setLocaleState] = useState<WebLocale>(() => {
@@ -24,16 +35,42 @@ export function App() {
     return saved === "cs" || saved === "en" ? saved : detectDefaultLocale();
   });
 
+  const [chronicallyOnline, setChronicallyOnlineState] = useState<boolean>(() => {
+    const saved = localStorage.getItem(CHRONICALLY_ONLINE_PREF_KEY) === "true";
+    setGlobalChronicallyOnline(saved);
+    return saved;
+  });
+  setGlobalChronicallyOnline(chronicallyOnline);
+
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem(THEME_PREF_KEY);
     return saved === "light" || saved === "dark" || saved === "system" ? saved : "system";
   });
+
+  const [christmasOverride, setChristmasOverrideState] = useState<ChristmasOverride>(() => {
+    const saved = localStorage.getItem(CHRISTMAS_PREF_KEY);
+    return saved === "on" || saved === "off" || saved === "auto" ? saved : "auto";
+  });
+
+  const [isChristmas, setIsChristmas] = useState<boolean>(() =>
+    resolveChristmasActive(
+      (() => {
+        const saved = localStorage.getItem(CHRISTMAS_PREF_KEY);
+        return saved === "on" || saved === "off" || saved === "auto" ? saved : "auto";
+      })(),
+    ),
+  );
 
   const [authPhase, setAuthPhase] = useState<"checking" | "signedOut" | "signedIn">("checking");
   const [session, setSession] = useState<WebSessionSummary | null>(null);
   const [reauthNotice, setReauthNotice] = useState<string | null>(null);
 
   const [activeNav, setActiveNav] = useState<NavSection>("today");
+  const [settingsNavRequest, setSettingsNavRequest] = useState<{
+    seq: number;
+    target: "overview" | "account";
+  }>({ seq: 0, target: "overview" });
+  const [timetableKind, setTimetableKind] = useState<TimetableKind>("weekly");
   const [focusedSubjectId, setFocusedSubjectId] = useState<string | null>(null);
   const [focusedHomeworkId, setFocusedHomeworkId] = useState<string | null>(null);
 
@@ -48,8 +85,8 @@ export function App() {
 
   const t = useCallback(
     (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
-      translate(locale, key, params),
-    [locale],
+      translate(locale, key, params, chronicallyOnline),
+    [locale, chronicallyOnline],
   );
 
   const setLocale = (next: WebLocale) => {
@@ -58,28 +95,63 @@ export function App() {
     document.documentElement.lang = next;
   };
 
+  const setChronicallyOnline = (enabled: boolean) => {
+    setGlobalChronicallyOnline(enabled);
+    setChronicallyOnlineState(enabled);
+    localStorage.setItem(CHRONICALLY_ONLINE_PREF_KEY, enabled ? "true" : "false");
+  };
+
   const setTheme = (next: ThemeMode) => {
     setThemeState(next);
     localStorage.setItem(THEME_PREF_KEY, next);
   };
 
-  // Apply light/dark + seasonal theme attributes on <html>
+  const setChristmasOverride = (next: ChristmasOverride) => {
+    setChristmasOverrideState(next);
+    localStorage.setItem(CHRISTMAS_PREF_KEY, next);
+    setIsChristmas(resolveChristmasActive(next));
+  };
+
+  // Apply light/dark + seasonal theme attributes + seasonal browser icon (mirrors SeasonalAppIcon.swift & ContentView.swift)
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       const resolved =
         theme === "system" ? (media.matches ? "dark" : "light") : theme;
+      const activeChristmas = resolveChristmasActive(christmasOverride);
+      setIsChristmas(activeChristmas);
       document.documentElement.setAttribute("data-theme", resolved);
       document.documentElement.setAttribute(
         "data-christmas",
-        isChristmasSeason() ? "true" : "false",
+        activeChristmas ? "true" : "false",
       );
       document.documentElement.lang = locale;
+
+      const iconLink =
+        document.querySelector<HTMLLinkElement>("link#gradey-favicon") ??
+        document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (iconLink) {
+        const wantedHref = activeChristmas
+          ? "/brand/icon-christmas.png"
+          : "/brand/icon-standard.png";
+        if (iconLink.getAttribute("href") !== wantedHref) {
+          iconLink.setAttribute("href", wantedHref);
+        }
+      }
     };
     apply();
+    const timer = window.setInterval(apply, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") apply();
+    };
     media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [theme, locale]);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      media.removeEventListener("change", apply);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [theme, locale, christmasOverride]);
 
   // Network online/offline tracking
   useEffect(() => {
@@ -204,6 +276,9 @@ export function App() {
         onChangeLocale={setLocale}
         theme={theme}
         onChangeTheme={setTheme}
+        isChristmas={isChristmas}
+        christmasOverride={christmasOverride}
+        onChangeChristmasOverride={setChristmasOverride}
         reauthNotice={reauthNotice}
         onAuthenticated={(newSession) => {
           setReauthNotice(null);
@@ -215,13 +290,13 @@ export function App() {
     );
   }
 
-  const studentDisplayName = overview?.user?.fullName ?? session.studentName;
-  const initials = studentDisplayName
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0] ?? "")
-    .join("")
-    .toUpperCase();
+  const parsedStudent = parseStudentDisplayName(
+    overview?.user?.fullName || session?.studentName,
+    overview?.user?.userClass?.abbrev ?? session?.className,
+    session.provider,
+  );
+  const studentDisplayName = parsedStudent.fullName;
+  const initials = parsedStudent.initials;
 
   const navItems: Array<{ id: NavSection; icon: string; label: string }> = [
     { id: "today", icon: "dashboard-square-01", label: t("nav.today") },
@@ -250,7 +325,15 @@ export function App() {
                 type="button"
                 className="sidebar-item"
                 data-active={activeNav === item.id}
-                onClick={() => setActiveNav(item.id)}
+                onClick={() => {
+                  if (item.id === "settings") {
+                    setSettingsNavRequest((prev) => ({
+                      seq: prev.seq + 1,
+                      target: "overview",
+                    }));
+                  }
+                  setActiveNav(item.id);
+                }}
               >
                 <Icon name={item.icon} size={17} />
                 <span>{item.label}</span>
@@ -259,7 +342,18 @@ export function App() {
           </nav>
         </div>
 
-        <div className="sidebar-profile">
+        <button
+          type="button"
+          className="sidebar-profile"
+          data-active={activeNav === "settings"}
+          onClick={() => {
+            setSettingsNavRequest((prev) => ({
+              seq: prev.seq + 1,
+              target: "account",
+            }));
+            setActiveNav("settings");
+          }}
+        >
           <div className="avatar-circle">{initials || "G"}</div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div
@@ -288,7 +382,7 @@ export function App() {
                 ""}
             </div>
           </div>
-        </div>
+        </button>
       </aside>
 
       {/* Main Content */}
@@ -300,25 +394,68 @@ export function App() {
           </div>
         )}
 
-        <header className="app-header">
-          <h1 className="app-header-title">{currentNavTitle}</h1>
+        {activeNav !== "settings" && (
+          <header className="app-header">
+            <h1 className="app-header-title">{currentNavTitle}</h1>
 
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={isLoadingData || isRefreshing}
-            onClick={() => void loadOverview(true)}
-          >
-            <Icon
-              name="refresh-04"
-              size={15}
-              className={isLoadingData || isRefreshing ? "spin" : ""}
-            />
-            <span>{isRefreshing ? t("status.refreshing") : t("action.refresh")}</span>
-          </button>
-        </header>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              {activeNav === "timetable" && (
+                <div className="segmented-control">
+                  <button
+                    type="button"
+                    className="segmented-btn"
+                    data-active={timetableKind === "weekly"}
+                    onClick={() => setTimetableKind("weekly")}
+                  >
+                    {t("timetable.weekly")}
+                  </button>
+                  <button
+                    type="button"
+                    className="segmented-btn"
+                    data-active={timetableKind === "permanent"}
+                    onClick={() => setTimetableKind("permanent")}
+                  >
+                    {t("timetable.permanent")}
+                  </button>
+                </div>
+              )}
 
-        {isLoadingData && !overview ? (
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={isLoadingData || isRefreshing}
+                onClick={() => void loadOverview(true)}
+              >
+                <Icon
+                  name="refresh-04"
+                  size={15}
+                  className={isLoadingData || isRefreshing ? "spin" : ""}
+                />
+                <span>{isRefreshing ? t("status.refreshing") : t("action.refresh")}</span>
+              </button>
+            </div>
+          </header>
+        )}
+
+        {activeNav === "settings" ? (
+          <SettingsSectionView
+            user={overview?.user ?? null}
+            session={session}
+            navRequest={settingsNavRequest}
+            locale={locale}
+            onChangeLocale={setLocale}
+            chronicallyOnline={chronicallyOnline}
+            onChangeChronicallyOnline={setChronicallyOnline}
+            theme={theme}
+            onChangeTheme={setTheme}
+            isChristmas={isChristmas}
+            christmasOverride={christmasOverride}
+            onChangeChristmasOverride={setChristmasOverride}
+            onLogout={() => void handleLogout()}
+            onForcedSignOut={() => handleForcedSignOut()}
+            isLoggingOut={isLoggingOut}
+          />
+        ) : isLoadingData && !overview ? (
           <div className="page-scroll">
             <EmptyState icon="refresh-04" title={t("status.loading")} />
           </div>
@@ -332,11 +469,16 @@ export function App() {
             />
           </div>
         ) : overview ? (
-          <>
+          <div
+            key={chronicallyOnline ? "co" : "std"}
+            style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}
+          >
             {activeNav === "today" && (
               <TodaySectionView
                 overview={overview}
+                session={session}
                 locale={locale}
+                isChristmas={isChristmas}
                 onNavigateMarks={(subjectId) => {
                   if (subjectId) setFocusedSubjectId(subjectId);
                   setActiveNav("marks");
@@ -361,6 +503,8 @@ export function App() {
               <TimetableSectionView
                 initialWeek={overview.timetable}
                 locale={locale}
+                kind={timetableKind}
+                onChangeKind={setTimetableKind}
               />
             )}
 
@@ -375,20 +519,7 @@ export function App() {
                 initialHomeworkId={focusedHomeworkId}
               />
             )}
-
-            {activeNav === "settings" && (
-              <SettingsSectionView
-                user={overview.user}
-                session={session}
-                locale={locale}
-                onChangeLocale={setLocale}
-                theme={theme}
-                onChangeTheme={setTheme}
-                onLogout={() => void handleLogout()}
-                isLoggingOut={isLoggingOut}
-              />
-            )}
-          </>
+          </div>
         ) : null}
       </div>
     </div>

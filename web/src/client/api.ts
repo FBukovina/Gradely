@@ -1,5 +1,10 @@
 import type {
   AbsenceSnapshot,
+  AppleWebAuthConfigResponse,
+  GradeyAccountHubResponse,
+  GradeyAccountProfile,
+  GradeyLinkedAccount,
+  GradeyNotificationPreferences,
   HomeworkSnapshot,
   MarksSnapshot,
   PairingChallengeStatus,
@@ -184,5 +189,71 @@ export const webApi = {
     return await requestJson<{ user: UserProfile; session: WebSessionSummary }>(
       "/api/school/profile",
     );
+  },
+
+  async fetchAppleAuthConfig(): Promise<AppleWebAuthConfigResponse> {
+    return await requestJson<AppleWebAuthConfigResponse>("/api/auth/apple/config");
+  },
+
+  async fetchAccountHub(): Promise<GradeyAccountHubResponse> {
+    return await requestJson<GradeyAccountHubResponse>("/api/account/hub");
+  },
+
+  async updateProfileName(fullName: string): Promise<{ profile: GradeyAccountProfile }> {
+    return await requestJson<{ profile: GradeyAccountProfile }>("/api/account/profile", {
+      method: "PATCH",
+      body: JSON.stringify({ fullName }),
+    });
+  },
+
+  async updateNotificationPreferences(
+    preferences: Partial<GradeyNotificationPreferences>,
+  ): Promise<{ notificationPreferences: GradeyNotificationPreferences }> {
+    return await requestJson<{ notificationPreferences: GradeyNotificationPreferences }>(
+      "/api/account/notifications",
+      {
+        method: "PATCH",
+        body: JSON.stringify(preferences),
+      },
+    );
+  },
+
+  async updateLinkedAccountNotifications(
+    accountId: string,
+    notificationsEnabled: boolean,
+  ): Promise<{ linkedAccount: GradeyLinkedAccount }> {
+    return await requestJson<{ linkedAccount: GradeyLinkedAccount }>(
+      `/api/account/linked-accounts/${encodeURIComponent(accountId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ notificationsEnabled }),
+      },
+    );
+  },
+
+  async revokeWebSession(
+    sessionId: string,
+  ): Promise<{ revoked: boolean; signedOutSelf: boolean }> {
+    return await requestJson<{ revoked: boolean; signedOutSelf: boolean }>(
+      `/api/account/web-sessions/${encodeURIComponent(sessionId)}`,
+      {
+        method: "DELETE",
+        body: "{}",
+      },
+    );
+  },
+
+  async revokeAllWebSessions(): Promise<{ revokedCount: number; signedOutSelf: boolean }> {
+    return await requestJson<{ revokedCount: number; signedOutSelf: boolean }>(
+      "/api/account/web-sessions/revoke-all",
+      {
+        method: "POST",
+        body: "{}",
+      },
+    );
+  },
+
+  async exportAccountData(): Promise<{ exportPayload: Record<string, unknown> }> {
+    return await requestJson<{ exportPayload: Record<string, unknown> }>("/api/account/export");
   },
 };

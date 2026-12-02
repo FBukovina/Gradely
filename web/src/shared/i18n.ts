@@ -13,7 +13,11 @@ const catalogs = {
     "action.refresh": "Refresh",
     "action.retry": "Try again",
     "action.logout": "Sign out",
+    "action.cancel": "Cancel",
     "action.close": "Close",
+    "action.done": "Done",
+    "action.back": "Back",
+    "action.save": "Save",
     "action.today": "Today",
     "action.previousWeek": "Previous week",
     "action.nextWeek": "Next week",
@@ -22,7 +26,7 @@ const catalogs = {
     "status.refreshing": "Refreshing…",
     "status.reauthRequired": "Your school session expired. Link this browser again from Gradey on your phone.",
 
-    // QR Login
+    // QR Login & Gradey ID Info
     "login.heading": "Sign in with Gradey",
     "login.subheading": "Use Gradey on your phone to link this browser. No password needed.",
     "login.step1": "Open Gradey on your iPhone.",
@@ -36,12 +40,24 @@ const catalogs = {
     "login.rejected": "Sign-in was canceled on your phone. A new code is ready.",
     "login.error": "Could not load a pairing QR code.",
     "login.securityNote": "End-to-end device authorization · Passwords never touch the web",
+    "login.gradeyIdLink": "About Gradey ID & Sign in with Apple",
+    "login.gradeyIdSheet.title": "Gradey ID",
+    "login.gradeyIdSheet.subtitle": "Your private account for marks, meals, notifications, and linked devices.",
+    "login.gradeyIdSheet.qrExplainerTitle": "One scan signs in to both Gradey ID and your school",
+    "login.gradeyIdSheet.qrExplainerBody": "When you scan the QR code from Gradey on your iPhone, this browser is automatically signed in to your Gradey ID and receives its own isolated school token—without typing your Apple ID or school password on the web.",
+    "login.gradeyIdSheet.whyTitle": "Why Bakaláři needs your phone once",
+    "login.gradeyIdSheet.whyBody": "Bakaláři uses single-use rotating refresh tokens. Your cloud Gradey ID keeps one token exclusively for background mark alerts, while your iPhone mints a separate token family for each web browser so notifications never break.",
+    "login.gradeyIdSheet.appleButton": "Sign in with Apple",
+    "login.gradeyIdSheet.httpsNote": "Direct Sign in with Apple on the web requires an HTTPS domain with an Apple Web Services ID (APPLE_WEB_SERVICES_ID), and still needs QR authorization on iPhone to mint a Bakaláři school token.",
 
     // Today / Dashboard
     "today.greeting.morning": "Good morning",
     "today.greeting.afternoon": "Good afternoon",
     "today.greeting.evening": "Good evening",
     "today.studyAverage": "Study average",
+    "today.hero.average": "Average",
+    "today.hero.lessonsToday": "Lessons today",
+    "today.hero.openHomework": "Open homework",
     "today.nowAndNext": "Now and next",
     "today.currentLesson": "Now · {minutes} min left",
     "today.nextLesson": "Up next",
@@ -90,8 +106,8 @@ const catalogs = {
     "timetable.empty.body": "Your school hasn’t published lessons for these dates.",
     "timetable.dayOff": "No classes",
     "timetable.change.canceled": "Canceled",
-    "timetable.change.substitution": "Change",
-    "timetable.change.roomChanged": "Room changed",
+    "timetable.change.substitution": "Substitution",
+    "timetable.change.roomChanged": "Room change",
     "timetable.change.added": "Added",
     "timetable.detail.teacher": "Teacher",
     "timetable.detail.room": "Room",
@@ -142,27 +158,162 @@ const catalogs = {
     "homework.empty.open": "No open homework right now.",
     "homework.empty.all": "No homework assigned in this period.",
 
-    // Profile & Settings
+    // iOS Settings Hub (1:1 with GradeyAccountHubView.swift & Localizable.xcstrings)
+    "settings.title": "Settings",
+    "settings.group.app": "App",
+    "settings.profile.gradeyID": "Gradey ID",
+    "settings.profile.addName.title": "Add your name",
+    "settings.profile.addName.message": "Personalize your Gradey profile",
+
+    "settings.dest.account": "Account",
+    "settings.dest.linkedDevices": "Linked Devices",
+    "settings.dest.connected": "Connected services",
+    "settings.dest.notifications": "Notifications",
+    "settings.dest.privacy": "Privacy & Data",
+    "settings.dest.preferences": "Language and preferences",
+    "settings.dest.about": "Support & About",
+
+    "settings.overview.linkedDevicesCount": "{count} active",
+    "settings.overview.school.active": "School active",
+    "settings.overview.school.notConnected": "School not connected",
+    "settings.overview.canteen.connected": "Canteen connected",
+    "settings.overview.canteen.notConnected": "Canteen not connected",
+    "settings.overview.notifications.on": "On",
+    "settings.overview.notifications.off": "Off",
+    "settings.overview.notifications.quietUntil": "On · Quiet until {time}",
+    "settings.status.active": "Active",
+    "settings.status.actionRequired": "Action required",
+    "settings.status.inUse": "In use",
+
+    // Account Detail
+    "settings.account.profile.title": "Gradey profile",
+    "settings.account.name.title": "Name",
+    "settings.account.name.placeholder": "Your name",
+    "settings.account.name.caption": "This is how your name appears across Gradey.",
+    "settings.account.name.save": "Save name",
+    "settings.account.name.saved": "Saved",
+    "settings.account.name.tooLong": "Name must be 80 characters or fewer.",
+    "settings.account.appleID.title": "Apple ID email",
+    "settings.account.appleConnected": "Apple ID connected",
+    "settings.account.gradeyIdStatus": "Gradey ID session",
+    "settings.account.gradeyIdVerified": "Signed in via iPhone QR link",
     "settings.studentSection": "School profile",
     "settings.studentName": "Student",
     "settings.class": "Class",
     "settings.school": "School",
     "settings.role": "Role",
     "settings.studyYear": "Study year",
-    "settings.provider": "Provider",
-    "settings.sessionSection": "This web session",
-    "settings.device": "Browser & device",
+    "settings.provider": "School system",
+    "settings.account.logoutRowTitle": "Sign out of this browser",
+    "settings.account.logoutRowSubtitle": "Ends access in this browser without signing out your iPhone",
+
+    // Linked Devices Detail
+    "settings.session.heroTitle": "Use Gradey on your computer",
+    "settings.session.heroBody": "Open Gradey for Web in your desktop browser and scan the QR code in Gradey on your iPhone to sign in without typing your school password.",
+    "settings.session.macHint": "To link another browser, open Gradey on your iPhone and go to Settings → Linked Devices → Link a Device.",
+    "settings.sessionSection": "Web sessions",
+    "settings.session.currentBadge": "This browser",
+    "settings.device": "Browser",
     "settings.os": "Operating system",
     "settings.firstLogin": "First sign-in",
     "settings.lastActive": "Last active",
-    "settings.sessionNote": "You can also sign out of this browser remotely from Gradey on your phone under Settings → Linked Devices.",
-    "settings.preferencesSection": "Appearance & language",
+    "settings.session.authMethod": "Authorization",
+    "settings.session.authMethodValue": "QR device link · HttpOnly cookie",
+    "settings.linkedDevices.revoke.button": "Log out",
+    "settings.linkedDevices.revokeAll.action": "Log out of all web sessions",
+    "settings.linkedDevices.revokeAll.title": "Log out of all web sessions?",
+    "settings.linkedDevices.revokeAll.body": "Every linked Gradey for Web browser—including this one—will be signed out immediately.",
+    "settings.linkedDevices.empty": "No active web sessions.",
+
+    // Connected Services Detail
+    "settings.connected.school.title": "School accounts",
+    "settings.connected.canteen.title": "Canteen",
+    "settings.connected.canteen.emptyTitle": "No canteen linked",
+    "settings.connected.canteen.emptyBody": "Link Strava.cz in Gradey on your iPhone or Mac to sync your canteen account.",
+    "settings.connected.lastSync": "Last sync",
+    "settings.connected.lastChecked": "Last checked",
+    "settings.connected.markNotifications": "Mark notifications",
+    "settings.connected.mobileNote": "Add, switch, or unlink school and Strava.cz accounts in Gradey on your iPhone or Mac.",
+
+    // Notifications Detail
+    "settings.notifications.marksTitle": "New mark notifications",
+    "settings.notifications.marksToggle": "Notify me about new marks",
+    "settings.notifications.lockScreen": "Lock screen",
+    "settings.notifications.privateSummary": "Private",
+    "settings.notifications.markAndSubject": "Subject",
+    "settings.notifications.fullDetails": "Full details",
+    "settings.notifications.quietHoursTitle": "Quiet hours",
+    "settings.notifications.quietHoursToggle": "Delay alerts during quiet hours",
+    "settings.notifications.starts": "Starts",
+    "settings.notifications.ends": "Ends",
+    "settings.notifications.syncedNote": "Notification settings sync with your Gradey ID and apply to push alerts on your iPhone and Mac.",
+
+    // Privacy & Data Detail
+    "settings.privacy.securitySection": "Web session protection",
+    "settings.privacy.zeroPasswords.title": "Zero passwords on the web",
+    "settings.privacy.zeroPasswords.body": "Your school password stays in your iPhone Keychain and never touches Gradey for Web.",
+    "settings.privacy.isolatedTokens.title": "Isolated browser credentials",
+    "settings.privacy.isolatedTokens.body": "Each linked browser uses its own encrypted school token family that can be revoked individually.",
+    "settings.privacy.readOnly.title": "Read-only school access",
+    "settings.privacy.readOnly.body": "Gradey for Web reads your marks, timetable, absences, and homework without modifying school records.",
+    "settings.privacy.documentsSection": "Policies and terms",
+    "settings.privacy.privacyPolicy": "Privacy Policy",
+    "settings.privacy.privacyCaption": "How Gradey handles account and school data.",
+    "settings.privacy.termsOfUse": "Terms of Use (EULA)",
+    "settings.privacy.termsCaption": "Terms for using Gradey and optional support plans.",
+    "settings.privacy.exportTitle": "Export your data",
+    "settings.privacy.exportPrepare": "Prepare JSON export",
+    "settings.privacy.exportPreparing": "Preparing JSON export…",
+    "settings.privacy.exportReady": "Download JSON export",
+    "settings.privacy.exportCaption": "Includes your profile, linked-account metadata, preferences, mark events, and grade history. Secrets and push tokens are excluded.",
+    "settings.privacy.deleteNote": "To permanently delete your Gradey account, open Gradey on your iPhone or Mac and go to Settings → Account.",
+
+    // Language & Preferences Detail
+    "settings.language": "Language",
+    "settings.language.chronicallyOnline.title": "Chronically online",
+    "settings.language.chronicallyOnline.subtitle": "lowercase, slang, the works",
     "settings.theme": "Appearance",
     "settings.theme.system": "System",
+    "settings.theme.systemDesc": "Matches your macOS or browser appearance",
     "settings.theme.light": "Light",
+    "settings.theme.lightDesc": "Bright canvas with deep teal accents",
     "settings.theme.dark": "Dark",
-    "settings.language": "Language",
+    "settings.theme.darkDesc": "Deep aurora canvas built for focus",
+    "settings.christmas.section": "Christmas theme",
+    "settings.christmas.auto": "Automatic (29 Nov – 24 Dec)",
+    "settings.christmas.autoDesc": "Switches to Christmas red, falling snow on Today, and the holiday countdown during Advent",
+    "settings.christmas.on": "Always on",
+    "settings.christmas.onDesc": "Use the Christmas theme, snow, and holiday icon right now",
+    "settings.christmas.off": "Off",
+    "settings.christmas.offDesc": "Keep Gradey’s classic emerald & teal look all year",
+    "settings.christmas.badge": "Christmas",
+    "settings.preferences.localNote": "Display preferences on this page are saved locally in this browser.",
+
+    // Support & About + Credits Modal
+    "settings.support.section": "Help & feedback",
+    "settings.support.helpCenter": "Help Center",
+    "settings.support.helpCenterSub": "Guides for grades, sign-in, and Bakaláři.",
+    "settings.support.contact": "Contact the developer",
+    "settings.support.github": "GitHub repository",
+    "settings.support.githubSub": "Source code, issues, and release notes.",
+    "settings.about.section": "About",
+    "settings.about.credits": "Credits",
+    "settings.about.creditsSub": "The people behind Gradey.",
+    "settings.about.version": "Version",
+    "settings.about.ecosystem": "Ecosystem",
+    "settings.about.ecosystemValue": "Gradey 2",
+    "settings.about.accessMode": "Web access",
+    "settings.about.accessModeValue": "Read-only",
+    "credits.madeBy": "Developed by",
+    "credits.leadDeveloper": "Lead Developer",
+    "credits.leadGraphics": "Lead Graphics & Marketing",
+    "credits.bakalariTitle": "Bakaláři compatibility",
+    "credits.bakalariBody": "Gradey is an independent student client compatible with the Bakaláři school system and is not affiliated with BAKALÁŘI software s.r.o.",
+
+    // Logout Confirmation
     "settings.logoutConfirm": "Sign out of Gradey for Web on this browser?",
+    "settings.logoutConfirm.title": "Sign out of this browser?",
+    "settings.logoutConfirm.body": "You can link this browser again anytime by scanning a QR code in Gradey on your phone.",
   },
   cs: {
     "app.name": "Gradey",
@@ -176,35 +327,51 @@ const catalogs = {
     "action.refresh": "Obnovit",
     "action.retry": "Zkusit znovu",
     "action.logout": "Odhlásit se",
+    "action.cancel": "Zrušit",
     "action.close": "Zavřít",
+    "action.done": "Hotovo",
+    "action.back": "Zpět",
+    "action.save": "Uložit",
     "action.today": "Dnes",
     "action.previousWeek": "Předchozí týden",
     "action.nextWeek": "Další týden",
-    "status.offline": "Jste offline. Zobrazují se naposledy načtená data této relace.",
+    "status.offline": "Jsi offline. Zobrazují se naposledy načtená data této relace.",
     "status.loading": "Načítám školní data…",
     "status.refreshing": "Aktualizace…",
-    "status.reauthRequired": "Školní relace vypršela. Propojte prohlížeč znovu v aplikaci Gradey v telefonu.",
+    "status.reauthRequired": "Školní relace vypršela. Propoj prohlížeč znovu v aplikaci Gradey v telefonu.",
 
-    // QR Login
+    // QR Login & Gradey ID Info
     "login.heading": "Přihlášení přes Gradey",
-    "login.subheading": "Propojte tento prohlížeč pomocí aplikace Gradey v telefonu. Bez zadávání hesla.",
-    "login.step1": "Otevřete Gradey na svém iPhonu.",
-    "login.step2": "Přejděte do Nastavení → Propojená zařízení → Propojit zařízení.",
-    "login.step3": "Namiřte fotoaparát na tento QR kód a potvrďte přihlášení.",
+    "login.subheading": "Propoj tento prohlížeč pomocí aplikace Gradey v telefonu. Bez zadávání hesla.",
+    "login.step1": "Otevři Gradey na svém iPhonu.",
+    "login.step2": "Přejdi do Nastavení → Propojená zařízení → Propojit zařízení.",
+    "login.step3": "Namiř fotoaparát na tento QR kód a potvrď přihlášení.",
     "login.expiresIn": "Obnoví se za {seconds} s",
     "login.regenerating": "Generuji nový QR kód…",
-    "login.scanned.title": "Potvrďte v telefonu",
-    "login.scanned.body": "Dokončete přihlášení potvrzením v aplikaci Gradey.",
+    "login.scanned.title": "Potvrď v telefonu",
+    "login.scanned.body": "Dokonči přihlášení potvrzením v aplikaci Gradey.",
     "login.completing": "Přihlašuji…",
     "login.rejected": "Přihlášení bylo v telefonu zamítnuto. Připravili jsme nový kód.",
     "login.error": "Nepodařilo se načíst párovací QR kód.",
     "login.securityNote": "Ověření zařízení z telefonu · Školní heslo nikdy neopouští zařízení",
+    "login.gradeyIdLink": "O účtu Gradey ID a přihlášení přes Apple",
+    "login.gradeyIdSheet.title": "Gradey ID",
+    "login.gradeyIdSheet.subtitle": "Tvůj soukromý účet pro známky, obědy, oznámení a propojená zařízení.",
+    "login.gradeyIdSheet.qrExplainerTitle": "Jedno naskenování přihlásí Gradey ID i školu najednou",
+    "login.gradeyIdSheet.qrExplainerBody": "Jakmile naskenuješ QR kód v aplikaci Gradey na iPhonu, tento prohlížeč se automaticky přihlásí k tvému Gradey ID a získá vlastní oddělený školní token — bez zadávání hesla k Apple ID nebo Bakalářům na webu.",
+    "login.gradeyIdSheet.whyTitle": "Proč Bakaláři vyžadují potvrzení z telefonu",
+    "login.gradeyIdSheet.whyBody": "Bakaláři používají jednorázové rotující obnovovací tokeny. Cloudové Gradey ID si drží vlastní token výhradně pro upozornění na známky, zatímco iPhone vytvoří pro každý prohlížeč samostatnou rodinu tokenů, aby nepřestaly chodit notifikace.",
+    "login.gradeyIdSheet.appleButton": "Přihlásit se přes Apple",
+    "login.gradeyIdSheet.httpsNote": "Přímé přihlášení přes Apple na webu vyžaduje HTTPS doménu s Apple Web Services ID (APPLE_WEB_SERVICES_ID) a pro Bakaláře i nadále vyžaduje autorizaci školního tokenu z iPhonu.",
 
     // Today / Dashboard
     "today.greeting.morning": "Dobré ráno",
     "today.greeting.afternoon": "Dobré odpoledne",
     "today.greeting.evening": "Dobrý večer",
     "today.studyAverage": "Studijní průměr",
+    "today.hero.average": "Průměr",
+    "today.hero.lessonsToday": "Hodin dnes",
+    "today.hero.openHomework": "Úkoly ke splnění",
     "today.nowAndNext": "Teď a pak",
     "today.currentLesson": "Právě probíhá · zbývá {minutes} min",
     "today.nextLesson": "Následuje",
@@ -253,7 +420,7 @@ const catalogs = {
     "timetable.empty.body": "Škola pro toto období nezveřejnila žádné hodiny.",
     "timetable.dayOff": "Volno",
     "timetable.change.canceled": "Odpadá",
-    "timetable.change.substitution": "Změna",
+    "timetable.change.substitution": "Suplování",
     "timetable.change.roomChanged": "Změna učebny",
     "timetable.change.added": "Přidáno",
     "timetable.detail.teacher": "Učitel",
@@ -301,46 +468,242 @@ const catalogs = {
     "homework.completedBadge": "Hotovo",
     "homework.openBadge": "Otevřeno",
     "homework.attachments": "Přílohy",
-    "homework.readOnlyNote": "Webová verze je v režimu pro čtení. Splnění úkolu můžete označit v Gradey na iPhonu nebo Macu.",
+    "homework.readOnlyNote": "Webová verze je v režimu pro čtení. Splnění úkolu můžeš označit v Gradey na iPhonu nebo Macu.",
     "homework.empty.open": "Momentálně žádné nesplněné úkoly.",
     "homework.empty.all": "V tomto období nejsou žádné domácí úkoly.",
 
-    // Profile & Settings
+    // iOS Settings Hub (1:1 with GradeyAccountHubView.swift & Localizable.xcstrings)
+    "settings.title": "Nastavení",
+    "settings.group.app": "Aplikace",
+    "settings.profile.gradeyID": "Gradey ID",
+    "settings.profile.addName.title": "Přidat jméno",
+    "settings.profile.addName.message": "Přizpůsob si profil v Gradey",
+
+    "settings.dest.account": "Účet",
+    "settings.dest.linkedDevices": "Propojená zařízení",
+    "settings.dest.connected": "Propojené služby",
+    "settings.dest.notifications": "Upozornění",
+    "settings.dest.privacy": "Soukromí a data",
+    "settings.dest.preferences": "Jazyk a předvolby",
+    "settings.dest.about": "Podpora a informace",
+
+    "settings.overview.linkedDevicesCount": "{count} aktivní",
+    "settings.overview.school.active": "Škola aktivní",
+    "settings.overview.school.notConnected": "Škola nepřipojena",
+    "settings.overview.canteen.connected": "Jídelna připojena",
+    "settings.overview.canteen.notConnected": "Jídelna nepřipojena",
+    "settings.overview.notifications.on": "Zapnuto",
+    "settings.overview.notifications.off": "Vypnuto",
+    "settings.overview.notifications.quietUntil": "Zapnuto · Klid do {time}",
+    "settings.status.active": "Aktivní",
+    "settings.status.actionRequired": "Vyžaduje akci",
+    "settings.status.inUse": "Používá se",
+
+    // Account Detail
+    "settings.account.profile.title": "Profil Gradey",
+    "settings.account.name.title": "Jméno",
+    "settings.account.name.placeholder": "Tvoje jméno",
+    "settings.account.name.caption": "Takto se tvoje jméno zobrazuje v Gradey.",
+    "settings.account.name.save": "Uložit jméno",
+    "settings.account.name.saved": "Uloženo",
+    "settings.account.name.tooLong": "Jméno může mít nejvýše 80 znaků.",
+    "settings.account.appleID.title": "E-mail Apple ID",
+    "settings.account.appleConnected": "Apple ID je připojeno",
+    "settings.account.gradeyIdStatus": "Relace Gradey ID",
+    "settings.account.gradeyIdVerified": "Přihlášeno přes QR z iPhonu",
     "settings.studentSection": "Školní profil",
     "settings.studentName": "Žák",
     "settings.class": "Třída",
     "settings.school": "Škola",
     "settings.role": "Role",
     "settings.studyYear": "Ročník",
-    "settings.provider": "Systém",
-    "settings.sessionSection": "Tato webová relace",
-    "settings.device": "Prohlížeč a zařízení",
+    "settings.provider": "Školní systém",
+    "settings.account.logoutRowTitle": "Odhlásit tento prohlížeč",
+    "settings.account.logoutRowSubtitle": "Ukončí přístup v tomto prohlížeči bez odhlášení iPhonu",
+
+    // Linked Devices Detail
+    "settings.session.heroTitle": "Používej Gradey na počítači",
+    "settings.session.heroBody": "Otevři Gradey pro web v prohlížeči na počítači a naskenuj QR kód v aplikaci Gradey na iPhonu pro přihlášení bez zadávání školního hesla.",
+    "settings.session.macHint": "Pro propojení dalšího prohlížeče otevři Gradey na iPhonu a přejdi do Nastavení → Propojená zařízení → Propojit zařízení.",
+    "settings.sessionSection": "Webové relace",
+    "settings.session.currentBadge": "Tento prohlížeč",
+    "settings.device": "Prohlížeč",
     "settings.os": "Operační systém",
     "settings.firstLogin": "První přihlášení",
     "settings.lastActive": "Naposledy aktivní",
-    "settings.sessionNote": "Tento prohlížeč můžete kdykoliv vzdáleně odhlásit i v aplikaci Gradey v telefonu (Nastavení → Propojená zařízení).",
-    "settings.preferencesSection": "Vzhled a jazyk",
+    "settings.session.authMethod": "Ověření",
+    "settings.session.authMethodValue": "QR propojení · HttpOnly cookie",
+    "settings.linkedDevices.revoke.button": "Odhlásit",
+    "settings.linkedDevices.revokeAll.action": "Odhlásit ze všech webových relací",
+    "settings.linkedDevices.revokeAll.title": "Odhlásit ze všech webových relací?",
+    "settings.linkedDevices.revokeAll.body": "Všechny propojené prohlížeče v Gradey pro web — včetně tohoto — budou okamžitě odhlášeny.",
+    "settings.linkedDevices.empty": "Žádné aktivní webové relace.",
+
+    // Connected Services Detail
+    "settings.connected.school.title": "Školní účty",
+    "settings.connected.canteen.title": "Jídelna",
+    "settings.connected.canteen.emptyTitle": "Jídelna není propojena",
+    "settings.connected.canteen.emptyBody": "Propoj Strava.cz v aplikaci Gradey na iPhonu nebo Macu.",
+    "settings.connected.lastSync": "Poslední synchronizace",
+    "settings.connected.lastChecked": "Poslední kontrola",
+    "settings.connected.markNotifications": "Upozornění na známky",
+    "settings.connected.mobileNote": "Přidávat, přepínat nebo odpojovat školní účty a Strava.cz můžeš v aplikaci Gradey na iPhonu nebo Macu.",
+
+    // Notifications Detail
+    "settings.notifications.marksTitle": "Oznámení o známkách",
+    "settings.notifications.marksToggle": "Upozorňovat na nové známky",
+    "settings.notifications.lockScreen": "Zamčená obrazovka",
+    "settings.notifications.privateSummary": "Soukromé",
+    "settings.notifications.markAndSubject": "Předmět",
+    "settings.notifications.fullDetails": "Podrobnosti",
+    "settings.notifications.quietHoursTitle": "Klidový režim",
+    "settings.notifications.quietHoursToggle": "Odložit upozornění během klidového režimu",
+    "settings.notifications.starts": "Začíná",
+    "settings.notifications.ends": "Končí",
+    "settings.notifications.syncedNote": "Nastavení upozornění se synchronizuje přes Gradey ID do iPhonu a Macu.",
+
+    // Privacy & Data Detail
+    "settings.privacy.securitySection": "Ochrana webové relace",
+    "settings.privacy.zeroPasswords.title": "Žádná hesla na webu",
+    "settings.privacy.zeroPasswords.body": "Školní heslo zůstává v Klíčence iPhonu a nikdy se nepřenáší do webové verze.",
+    "settings.privacy.isolatedTokens.title": "Oddělené přihlašovací tokeny",
+    "settings.privacy.isolatedTokens.body": "Každý propojený prohlížeč využívá vlastní šifrovaný token, který lze samostatně odebrat.",
+    "settings.privacy.readOnly.title": "Přístup pouze pro čtení",
+    "settings.privacy.readOnly.body": "Gradey pro web zobrazuje známky, rozvrh, absenci a úkoly bez jakýchkoliv zásahů do školních záznamů.",
+    "settings.privacy.documentsSection": "Zásady a podmínky",
+    "settings.privacy.privacyPolicy": "Zásady ochrany osobních údajů",
+    "settings.privacy.privacyCaption": "Jak Gradey nakládá s daty účtu a školy.",
+    "settings.privacy.termsOfUse": "Podmínky používání (EULA)",
+    "settings.privacy.termsCaption": "Podmínky používání Gradey a volitelných plánů podpory.",
+    "settings.privacy.exportTitle": "Exportovat data",
+    "settings.privacy.exportPrepare": "Připravit export JSON",
+    "settings.privacy.exportPreparing": "Připravuji export JSON…",
+    "settings.privacy.exportReady": "Stáhnout export JSON",
+    "settings.privacy.exportCaption": "Obsahuje profil, metadata propojených účtů, předvolby, události známek a historii známek. Tajné údaje a push tokeny jsou vyloučeny.",
+    "settings.privacy.deleteNote": "Pro trvalé smazání účtu Gradey otevři aplikaci Gradey na iPhonu nebo Macu a přejdi do Nastavení → Účet.",
+
+    // Language & Preferences Detail
+    "settings.language": "Jazyk",
+    "settings.language.chronicallyOnline.title": "Chronically online",
+    "settings.language.chronicallyOnline.subtitle": "malá písmena, slang, prostě online",
     "settings.theme": "Vzhled",
     "settings.theme.system": "Podle systému",
+    "settings.theme.systemDesc": "Přizpůsobí se vzhledu systému nebo prohlížeče",
     "settings.theme.light": "Světlý",
+    "settings.theme.lightDesc": "Světlé pozadí s tmavě zelenými akcenty",
     "settings.theme.dark": "Tmavý",
-    "settings.language": "Jazyk",
-    "settings.logoutConfirm": "Opravdu se chcete v tomto prohlížeči odhlásit z Gradey pro web?",
+    "settings.theme.darkDesc": "Tmavé aurora pozadí šetrné pro oči",
+    "settings.christmas.section": "Vánoční motiv",
+    "settings.christmas.auto": "Automaticky (29. 11. – 24. 12.)",
+    "settings.christmas.autoDesc": "Během adventu zapne vánoční červenou, sněžení na kartě Dnes a odpočet do Štědrého dne",
+    "settings.christmas.on": "Vždy zapnuto",
+    "settings.christmas.onDesc": "Zobrazí vánoční motiv, sněžení a červenou ikonu ihned",
+    "settings.christmas.off": "Vypnuto",
+    "settings.christmas.offDesc": "Ponechá klasický smaragdově zelený vzhled po celý rok",
+    "settings.christmas.badge": "Vánoce",
+    "settings.preferences.localNote": "Předvolby zobrazení na této stránce se ukládají lokálně v tomto prohlížeči.",
+
+    // Support & About + Credits Modal
+    "settings.support.section": "Pomoc a zpětná vazba",
+    "settings.support.helpCenter": "Centrum nápovědy",
+    "settings.support.helpCenterSub": "Návody ke známkám, přihlášení a Bakalářům.",
+    "settings.support.contact": "Kontaktovat vývojáře",
+    "settings.support.github": "GitHub repozitář",
+    "settings.support.githubSub": "Zdrojový kód, hlášení problémů a poznámky k vydání.",
+    "settings.about.section": "O aplikaci",
+    "settings.about.credits": "Tvůrci",
+    "settings.about.creditsSub": "Lidé, kteří stojí za Gradey.",
+    "settings.about.version": "Verze",
+    "settings.about.ecosystem": "Ekosystém",
+    "settings.about.ecosystemValue": "Gradey 2",
+    "settings.about.accessMode": "Režim webu",
+    "settings.about.accessModeValue": "Pouze pro čtení",
+    "credits.madeBy": "Vyvinuto v",
+    "credits.leadDeveloper": "Hlavní vývojář",
+    "credits.leadGraphics": "Grafika & marketing",
+    "credits.bakalariTitle": "Kompatibilita se systémem Bakaláři",
+    "credits.bakalariBody": "Gradey je nezávislý studentský klient kompatibilní se školním systémem Bakaláři a není spojen se společností BAKALÁŘI software s.r.o.",
+
+    // Logout Confirmation
+    "settings.logoutConfirm": "Opravdu se chceš v tomto prohlížeči odhlásit z Gradey pro web?",
+    "settings.logoutConfirm.title": "Odhlásit tento prohlížeč?",
+    "settings.logoutConfirm.body": "Tento prohlížeč můžeš kdykoliv znovu připojit naskenováním QR kódu v aplikaci Gradey v telefonu.",
   },
 } as const;
 
 export type TranslationKey = keyof typeof catalogs.en;
 
+// 1:1 port of ChronicallyOnlineText.preservedTokens & transform() in Gradely/Stores/AppLanguageStore.swift
+const PRESERVED_BRAND_TOKENS = [
+  "Gradey ID",
+  "Gradey AI",
+  "Strava.cz",
+  "Apple ID",
+  "OpenSide",
+  "Gradely",
+  "Gradey",
+  "Bakaláři",
+  "Bakalari",
+  "EduPage",
+  "GitHub",
+  "iPhone",
+  "macOS",
+  "Keychain",
+  "Supabase",
+  "HttpOnly",
+  "HTTPS",
+  "EULA",
+  "JSON",
+  "API",
+  "URL",
+  "QR",
+].sort((a, b) => b.length - a.length);
+
+function escapeRegex(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function chronicallyOnlineTransform(input: string): string {
+  if (!input) return input;
+  let working = input;
+  const placeholders: Array<{ token: string; original: string }> = [];
+
+  for (const brand of PRESERVED_BRAND_TOKENS) {
+    const pattern = new RegExp(`(?<!\\w)${escapeRegex(brand)}(?!\\w)`, "gi");
+    working = working.replace(pattern, () => {
+      const token = `\uE000${placeholders.length}\uE001`;
+      placeholders.push({ token, original: brand });
+      return token;
+    });
+  }
+
+  working = working.toLowerCase();
+  for (let i = placeholders.length - 1; i >= 0; i--) {
+    const item = placeholders[i]!;
+    working = working.split(item.token).join(item.original);
+  }
+  return working;
+}
+
+let activeChronicallyOnline = false;
+
+export function setGlobalChronicallyOnline(enabled: boolean): void {
+  activeChronicallyOnline = enabled;
+}
+
 export function translate(
   locale: WebLocale,
   key: TranslationKey,
   params?: Record<string, string | number>,
+  chronicallyOnline: boolean = activeChronicallyOnline,
 ): string {
   const template: string = catalogs[locale]?.[key] ?? catalogs.en[key] ?? key;
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (_, token: string) =>
-    params[token] != null ? String(params[token]) : `{${token}}`,
-  );
+  const interpolated = params
+    ? template.replace(/\{(\w+)\}/g, (_, token: string) =>
+        params[token] != null ? String(params[token]) : `{${token}}`,
+      )
+    : template;
+  return chronicallyOnline ? chronicallyOnlineTransform(interpolated) : interpolated;
 }
 
 export function detectDefaultLocale(): WebLocale {

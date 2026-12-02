@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Published: 1 December 2026. Effective date: 1 December 2026.**
+**Published: 2 December 2026. Effective date: 2 December 2026.**
 
 This revision adds Gradey Club, an invite program (sections 3.13 and 7). It keeps the descriptions of friends' timetables, TŠ Vavruška dance classes, and homework, Komens messages and report cards from Bakaláři (Gradey 2.7), the Gradey 2.1 changes and the transition from older app versions. The active-database password cleanup described below was completed on 8 September 2026.
 

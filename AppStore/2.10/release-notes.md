@@ -25,7 +25,7 @@ Gradey 2.10 brings Gradey Club.
 ## Before release
 
 - The Club backend went live on 1 December: migration `20261201090000_gradey_club_referrals`, the `club-referrals` Edge Function, the data export with Club data (schema version 3) and the invite page at gradey-9628e.web.app.
-- Privacy policy revision 4 (Gradey Club, effective 1 December 2026) must be live on help.bukovinafilip.com. The app asks everyone to read it once, with Gradey Club as the only change.
+- Privacy policy revision 4 (Gradey Club, effective 2 December 2026) must be live on help.bukovinafilip.com. The app asks everyone to read it once, with Gradey Club as the only change.
 - iOS 2.9 (1) was uploaded on 25 November. If 2.9 isn't released before 2.10, add its lines (Gradey for Web, Linked devices, Christmas) to the iPhone notes.
 - Mac 2.9 (47) was never uploaded, so Mac goes from 2.8.2 straight to 2.10; the Mac notes above already include the 2.9 changes.
 

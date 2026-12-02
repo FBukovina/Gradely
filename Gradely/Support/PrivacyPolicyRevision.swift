@@ -42,10 +42,10 @@ enum PrivacyPolicyRevision {
         var components = DateComponents()
         components.year = 2026
         components.month = 12
-        components.day = 1
+        components.day = 2
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Prague") ?? .gmt
-        return calendar.date(from: components) ?? Date(timeIntervalSince1970: 1_796_079_600)
+        return calendar.date(from: components) ?? Date(timeIntervalSince1970: 1_796_166_000)
     }()
 
     /// Ordered most-important first; the sheet renders them in this order.

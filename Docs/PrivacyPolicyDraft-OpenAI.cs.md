@@ -1,6 +1,6 @@
 # Zásady ochrany soukromí
 
-**Návrh změny ze dne 20. listopadu 2026. Nadále platí zásady zveřejněné 1. prosince 2026.**
+**Návrh změny ze dne 20. listopadu 2026. Nadále platí zásady zveřejněné 2. prosince 2026.**
 
 Tato verze popisuje přechod Gradey AI ze služby Microsoft Azure OpenAI na API společnosti OpenAI. Před prvním odesláním zprávy do OpenAI vám Gradey představí nového zpracovatele a požádá o samostatný souhlas s AI, i když jste ho již dříve udělili. Výmaz hesel z aktivní databáze popsaný níže byl dokončen 8. září 2026.
 

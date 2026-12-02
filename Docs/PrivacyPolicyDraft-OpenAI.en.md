@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Draft revision prepared on 20 November 2026. The policy published on 1 December 2026 remains in effect.**
+**Draft revision prepared on 20 November 2026. The policy published on 2 December 2026 remains in effect.**
 
 This revision describes the move from Microsoft Azure OpenAI to the OpenAI API for Gradey AI. Before sending your first message to OpenAI, Gradey asks for your consent to share data with the new processor, even if you previously agreed to use Gradey AI. The active-database password cleanup described below was completed on 8 September 2026.
 

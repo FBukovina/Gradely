@@ -1,6 +1,6 @@
 # Zásady ochrany soukromí
 
-**Zveřejněno: 1. prosince 2026. Účinnost: 1. prosince 2026.**
+**Zveřejněno: 2. prosince 2026. Účinnost: 2. prosince 2026.**
 
 Tato revize přidává Gradey Club, program pozvánek (oddíly 3.13 a 7). Zachovává popis rozvrhů kamarádů, tanečních v TŠ Vavruška a domácích úkolů, zpráv z Komensu a vysvědčení z Bakalářů (Gradey 2.7), změn v Gradey 2.1 a přechodu ze starších verzí aplikace. Výmaz hesel z aktivní databáze popsaný níže byl dokončen 8. září 2026.
 

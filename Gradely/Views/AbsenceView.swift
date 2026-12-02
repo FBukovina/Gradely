@@ -523,7 +523,8 @@ private struct SubjectAbsenceTable: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(String(format: "%.1f %%", row.absencePercentage))
+                // App language, not POSIX: "15,0 %" in Czech.
+                Text(String(format: "%.1f %%", locale: AppLanguageOverride.locale, row.absencePercentage))
                     .font(.gradely(.headline).monospacedDigit())
                     .foregroundStyle(risk.level.color)
             }

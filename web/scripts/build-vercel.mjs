@@ -1,0 +1,86 @@
+// Builds Gradey for Web into Vercel's Build Output API layout (.vercel/output),
+// deployed with `vercel deploy --prebuilt`:
+//   - static/                 the Vite client, served by Vercel's CDN
+//   - functions/api/index.func the Hono BFF (src/server/vercel.ts) bundled for Node
+//   - config.json             routes: /api/* -> function, SPA fallback, and the
+//                             same security headers src/server/app.ts sets
+// Run `npm run build` first; this script expects dist/client.
+import { build } from "esbuild";
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const out = resolve(root, ".vercel/output");
+const clientDist = resolve(root, "dist/client");
+const funcDir = resolve(out, "functions/api/index.func");
+
+if (!existsSync(resolve(clientDist, "index.html"))) {
+  throw new Error("dist/client is missing. Run `npm run build` first.");
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(funcDir, { recursive: true });
+cpSync(clientDist, resolve(out, "static"), { recursive: true });
+
+await build({
+  entryPoints: [resolve(root, "src/server/vercel.ts")],
+  outfile: resolve(funcDir, "index.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node22",
+  legalComments: "none",
+  // Some dependencies are CommonJS and call require() for Node built-ins.
+  banner: {
+    js: 'import { createRequire as __gradeyCreateRequire } from "node:module"; const require = __gradeyCreateRequire(import.meta.url);',
+  },
+});
+
+writeFileSync(
+  resolve(funcDir, ".vc-config.json"),
+  JSON.stringify(
+    {
+      runtime: "nodejs22.x",
+      handler: "index.mjs",
+      launcherType: "Nodejs",
+      shouldAddHelpers: false,
+      supportsResponseStreaming: true,
+      // QR challenges stream for up to 60 s; session streams reconnect after this.
+      maxDuration: 300,
+      regions: ["fra1"],
+    },
+    null,
+    2,
+  ),
+);
+
+// Mirrors the middleware in src/server/app.ts for responses the CDN serves.
+const pageHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Content-Security-Policy":
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
+
+writeFileSync(
+  resolve(out, "config.json"),
+  JSON.stringify(
+    {
+      version: 3,
+      routes: [
+        { src: "^/api(?:/.*)?$", dest: "/api/index" },
+        { src: "^/assets/(.*)$", headers: { "Cache-Control": "public, max-age=31536000, immutable" }, continue: true },
+        { src: "^/(.*)$", headers: pageHeaders, continue: true },
+        { handle: "filesystem" },
+        { src: "^/(.*)$", dest: "/index.html" },
+      ],
+    },
+    null,
+    2,
+  ),
+);
+
+console.log(`Vercel build output written to ${out}`);

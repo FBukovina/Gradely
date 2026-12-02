@@ -88,14 +88,14 @@ sequenceDiagram
 | `SUPABASE_ANON_KEY` | **Yes** (prod) | Client-safe Supabase publishable/anon key. |
 | `PROVIDER_SECRET_KEY` | Optional | Only required for direct `SupabaseWebDeviceStore` or standalone `SqliteWebDeviceStore` modes when `WEB_BFF_GATEWAY_SECRET` is not used. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional | Enables direct `SupabaseWebDeviceStore` when `WEB_BFF_GATEWAY_SECRET` is omitted. |
-| `GRADEY_WEB_ALLOWED_ORIGINS` | Recommended | Comma-separated allowed browser origins (for example, `https://web.gradey.app`). |
+| `GRADEY_WEB_ALLOWED_ORIGINS` | Recommended | Comma-separated allowed browser origins (production: `https://gradey.openside.tech`). |
 | `PORT` | Optional | HTTP listening port (defaults to `8787`). |
 
 ### iOS / macOS App (`Config/Secrets.xcconfig`)
 
 | Setting | Required | Description |
 | --- | --- | --- |
-| `GRADEY_WEB_URL` | Optional | Base HTTPS URL of the deployed Gradey for Web BFF (`https:/$()/web.gradey.app`). When omitted, mobile falls back to `$(SUPABASE_URL)/functions/v1/web-linked-devices` sharing the same PostgreSQL tables. |
+| `GRADEY_WEB_URL` | Optional | Base HTTPS URL of the deployed Gradey for Web BFF (`https:/$()/gradey.openside.tech`). When omitted, mobile falls back to `$(SUPABASE_URL)/functions/v1/web-linked-devices` sharing the same PostgreSQL tables. |
 
 ---
 
@@ -137,13 +137,21 @@ deno check supabase/functions/web-linked-devices/index.ts
    supabase functions deploy web-bff-gateway --no-verify-jwt
    supabase functions deploy request-data-export
    ```
-2. **Build and run Gradey for Web** (Node 22+ on Fly.io, Cloud Run, Railway, or Docker behind TLS):
+2. **Deploy Gradey for Web to Vercel** (production: **https://gradey.openside.tech**, Vercel project `gradey-for-web` in the `filip-bukovinas-projects` team, live since 2 December 2026):
+   ```sh
+   cd web
+   npm ci
+   npm run build:vercel            # Vite client + bundled API function into .vercel/output
+   npx vercel link --project gradey-for-web
+   npx vercel deploy --prebuilt --prod
+   ```
+   `scripts/build-vercel.mjs` writes Vercel's Build Output API layout: the client goes to the CDN with the same security headers `src/server/app.ts` sets, and `/api/*` (including the SSE streams) runs `src/server/vercel.ts` as one Node function in `fra1`. Both share `src/server/config.ts` with the Node server, and browser and API stay on one HTTPS origin, so `__Host-gradey_qr` and `__Host-gradey_session` remain strict first-party `HttpOnly; Secure; SameSite=Lax` cookies. Production env vars live in the Vercel project: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `WEB_BFF_GATEWAY_SECRET` (must equal the Supabase secret), `GRADEY_WEB_CSRF_SECRET`, `GRADEY_WEB_ALLOWED_ORIGINS=https://gradey.openside.tech` and `NODE_ENV=production`. `gradey.openside.tech` is a CNAME at the openside.tech DNS (Namify/orderbox) to Vercel; the earlier Gradey 2.0 landing page is still deployed as project `temporary-swift-quartz-w2ctr4t`.
+
+   The long-running Node server still works for local or self-hosted runs (Node 22+ behind TLS):
    ```sh
    cd web
    npm ci
    npm run build
    NODE_ENV=production npm start
    ```
-   The Node server serves both `/api/*` and the compiled SPA (`dist/client`) from one HTTPS origin so `__Host-gradey_qr` and `__Host-gradey_session` cookies operate as strict first-party `HttpOnly; Secure; SameSite=Lax` cookies across Safari, Chrome, and Firefox.
-3. **Configure mobile build** (`Config/Secrets.xcconfig`):
-   Set `GRADEY_WEB_URL = https:/$()/web.gradey.app` so mobile QR scans notify the BFF SSE stream directly with sub-100ms latency.
+3. **Mobile build** (`Config/Secrets.xcconfig`): `GRADEY_WEB_URL` stays empty, so the app approves QR codes through the `web-linked-devices` Edge Function and the web BFF picks the status up by polling the store every 1.2 s. Setting `GRADEY_WEB_URL = https:/$()/gradey.openside.tech` would send mobile calls to the BFF directly instead. The Linked Devices screen names gradey.openside.tech in its instructions.

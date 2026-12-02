@@ -42,6 +42,7 @@ Firebase*.plist
 web/node_modules/
 web/dist/
 web/.gradey-data/
+web/.vercel/
 web/.env
 web/.env.*
 !web/.env.example

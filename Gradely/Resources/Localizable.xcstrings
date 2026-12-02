@@ -36292,25 +36292,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Gradey for Web in your desktop browser and scan the QR code to sign in without typing your school password."
+            "value" : "Open gradey.openside.tech in your computer's browser and scan the QR code to sign in without typing your school password."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otevři Gradey pro web v prohlížeči na počítači a naskenuj QR kód pro přihlášení bez zadávání školního hesla."
+            "value" : "Na počítači otevři v prohlížeči gradey.openside.tech a naskenuj QR kód. Přihlásíš se bez zadávání školního hesla."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "open Gradey for web in your desktop browser and scan the qr code to sign in without typing your school password."
+            "value" : "open gradey.openside.tech in your computer's browser and scan the qr code to sign in without typing your school password."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "otevři Gradey pro web v prohlížeči na počítači a naskenuj qr kód pro přihlášení bez zadávání školního hesla."
+            "value" : "na počítači otevři v prohlížeči gradey.openside.tech a naskenuj qr kód. přihlásíš se bez zadávání školního hesla."
           }
         }
       }

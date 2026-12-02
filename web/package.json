@@ -8,6 +8,7 @@
     "dev": "tsx watch src/server/dev.ts",
     "dev:client": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:vercel": "npm run build && node scripts/build-vercel.mjs",
     "start": "NODE_ENV=production node --import tsx src/server/index.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

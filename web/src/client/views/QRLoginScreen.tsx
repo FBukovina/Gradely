@@ -284,15 +284,27 @@ export function QRLoginScreen({
             </li>
           </ol>
 
-          <button
-            type="button"
-            className="plain-brand-link"
-            onClick={() => setGradeyIdModalOpen(true)}
-          >
-            <Icon name="apple" size={15} />
-            <span>{t("login.gradeyIdLink")}</span>
-            <Icon name="arrow-right-01" size={13} />
-          </button>
+          <div className="auth-links">
+            <button
+              type="button"
+              className="plain-brand-link"
+              onClick={() => setGradeyIdModalOpen(true)}
+            >
+              <Icon name="apple" size={15} />
+              <span>{t("login.gradeyIdLink")}</span>
+              <Icon name="arrow-right-01" size={13} />
+            </button>
+            <a
+              className="plain-brand-link"
+              href="https://apps.apple.com/app/id6775929101"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icon name="app-store" size={15} />
+              <span>{t("login.appStoreLink")}</span>
+              <Icon name="arrow-up-right-01" size={13} />
+            </a>
+          </div>
 
           {statusMessage && (
             <div

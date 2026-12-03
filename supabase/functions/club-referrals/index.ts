@@ -1,6 +1,7 @@
 import { errorResponse, handleOptions, json } from "../_shared/http.ts";
 import { requireUser } from "../_shared/client.ts";
 import {
+  clubDebugAllowed,
   clubErrorCode,
   clubErrorStatus,
   inviteBaseURL,
@@ -14,6 +15,7 @@ import {
  * referrals, settling any whose week is over.
  * POST { action: "redeem", code } joins the Club through a friend's code and
  * returns the same status. Refusals come back as 409 { error, code }.
+ * `debugAllowed` is true only for the Gradey IDs in CLUB_DEBUG_ACCOUNT_IDS.
  */
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -53,12 +55,16 @@ Deno.serve(async (req) => {
       throw error;
     }
 
-    return json(
-      toClubStatus(
+    return json({
+      ...toClubStatus(
         data,
         inviteBaseURL(Deno.env.get("GRADEY_CLUB_INVITE_BASE_URL")),
       ),
-    );
+      debugAllowed: clubDebugAllowed(
+        user.id,
+        Deno.env.get("CLUB_DEBUG_ACCOUNT_IDS"),
+      ),
+    });
   } catch (error) {
     return errorResponse(error, "Could not load Gradey Club");
   }

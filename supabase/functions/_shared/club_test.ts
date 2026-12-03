@@ -1,4 +1,5 @@
 import {
+  clubDebugAllowed,
   clubErrorCode,
   clubErrorStatus,
   defaultInviteBaseURL,
@@ -83,3 +84,15 @@ function assertEquals(actual: unknown, expected: unknown) {
     );
   }
 }
+
+Deno.test("club debug is only for the configured Gradey IDs", () => {
+  const me = "7B1C2D3E-0000-4000-8000-000000000001";
+  assertEquals(clubDebugAllowed(me, undefined), false);
+  assertEquals(clubDebugAllowed(me, ""), false);
+  assertEquals(clubDebugAllowed(me, "someone-else"), false);
+  assertEquals(clubDebugAllowed(me, me.toLowerCase()), true);
+  assertEquals(clubDebugAllowed(me, `other, ${me}`), true);
+  assertEquals(clubDebugAllowed(me, `other\n ${me}  `), true);
+  assertEquals(clubDebugAllowed("", "anything"), false);
+  assertEquals(clubDebugAllowed(me, "7B1C2D3E"), false);
+});

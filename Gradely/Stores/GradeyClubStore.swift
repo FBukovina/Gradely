@@ -19,12 +19,17 @@ final class GradeyClubStore {
     static let accentKey = "club.accent"
     static let iconKey = "club.appIcon"
     static let levelKey = "club.level"
+    /// Club debug's level. Only used while the server allows debug for
+    /// this Gradey ID, so setting the key by hand does nothing.
+    static let debugLevelKey = "club.debug.level"
     private static let statusKeyPrefix = "club.status."
 
     private(set) var status: GradeyClubStatus?
-    /// Unlocked level (0 = not a member). Kept on its own so `Brand` has it
-    /// at launch, before the saved status is matched to a Gradey ID.
-    private(set) var level: Int
+    /// The server's level (0 = not a member). Kept on its own so `Brand` has
+    /// it at launch, before the saved status is matched to a Gradey ID.
+    private(set) var serverLevel: Int
+    /// Club debug's level, nil for the server's.
+    private(set) var debugLevelOverride: Int?
     private(set) var isLoading = false
     private(set) var isRedeeming = false
     /// Why the last refresh failed, when there's nothing saved to show.
@@ -44,7 +49,8 @@ final class GradeyClubStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        level = defaults.integer(forKey: Self.levelKey)
+        serverLevel = defaults.integer(forKey: Self.levelKey)
+        debugLevelOverride = defaults.object(forKey: Self.debugLevelKey) as? Int
         pendingCode = defaults.string(forKey: Self.pendingCodeKey)
         selectedAccent = defaults.string(forKey: Self.accentKey).flatMap(ClubTheme.init(rawValue:))
         selectedIcon = defaults.string(forKey: Self.iconKey).flatMap(ClubTheme.init(rawValue:))
@@ -61,6 +67,12 @@ final class GradeyClubStore {
     }
 
     // MARK: Perks
+
+    /// Unlocked level (0 = not a member): the server's, or Club debug's while
+    /// the server allows debug for this Gradey ID.
+    var level: Int {
+        debugAllowed ? (debugLevelOverride ?? serverLevel) : serverLevel
+    }
 
     var isMember: Bool { level > 0 }
 
@@ -89,6 +101,26 @@ final class GradeyClubStore {
         selectedIcon = theme
         defaults.set(theme?.rawValue, forKey: Self.iconKey)
         Task { await SeasonalAppIcon.apply(userInitiated: true) }
+    }
+
+    // MARK: Debug
+
+    /// Set by the server for the Gradey IDs in CLUB_DEBUG_ACCOUNT_IDS.
+    var debugAllowed: Bool { status?.debugAllowed == true }
+
+    /// Tries a Club level on this device, or goes back to the server's with nil.
+    func setDebugLevel(_ newLevel: Int?) {
+        guard debugAllowed else { return }
+        let iconBefore = activeIcon
+        debugLevelOverride = newLevel
+        if let newLevel {
+            defaults.set(newLevel, forKey: Self.debugLevelKey)
+        } else {
+            defaults.removeObject(forKey: Self.debugLevelKey)
+        }
+        if activeIcon != iconBefore {
+            Task { await SeasonalAppIcon.apply() }
+        }
     }
 
     // MARK: Server
@@ -205,8 +237,8 @@ final class GradeyClubStore {
     }
 
     private func setLevel(_ newLevel: Int) {
-        guard level != newLevel else { return }
-        level = newLevel
+        guard serverLevel != newLevel else { return }
+        serverLevel = newLevel
         defaults.set(newLevel, forKey: Self.levelKey)
     }
 

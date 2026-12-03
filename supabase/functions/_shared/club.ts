@@ -37,6 +37,19 @@ export function clubErrorStatus(code: ClubErrorCode) {
   return code === "no_profile" ? 500 : 409;
 }
 
+/**
+ * Whether this Gradey ID may use Club debug in the app. The allowed accounts
+ * are a server secret (`CLUB_DEBUG_ACCOUNT_IDS`, comma or space separated),
+ * so the list can't be changed from an app build.
+ */
+export function clubDebugAllowed(userID: string, configured: string | undefined) {
+  if (!userID || !configured) return false;
+  const wanted = userID.trim().toLowerCase();
+  return configured
+    .split(/[\s,]+/)
+    .some((id) => id.trim().toLowerCase() === wanted);
+}
+
 export function inviteBaseURL(configured: string | undefined) {
   const trimmed = configured?.trim();
   if (!trimmed) return defaultInviteBaseURL;

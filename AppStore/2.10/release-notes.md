@@ -43,5 +43,5 @@ Gradey 2.10 brings Gradey Club and Gradey for Web.
 
 ## Builds
 
-- iPhone, iPad, and Apple Watch: **2.10 (1)**.
-- Mac and Mac widgets: **2.10 (48)**.
+- iPhone, iPad, and Apple Watch: **2.10 (2)**. Build 1 was uploaded on 2 December; build 2 adds the Club debug section.
+- Mac and Mac widgets: **2.10 (49)**. Build 48 was uploaded on 2 December; 49 adds the Club debug section.

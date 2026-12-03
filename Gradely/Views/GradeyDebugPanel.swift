@@ -65,6 +65,12 @@ struct GradeyDebugPanel: View {
 
             christmasSection
 
+            // Only for the Gradey IDs the server lists (CLUB_DEBUG_ACCOUNT_IDS);
+            // unlocking this panel with taps isn't enough.
+            if GradeyClubStore.shared.debugAllowed {
+                clubSection(GradeyClubStore.shared)
+            }
+
             if let recapStore {
                 recapSection(recapStore)
             }
@@ -254,6 +260,81 @@ struct GradeyDebugPanel: View {
             .padding(.vertical, Spacing.sm)
         }
         .accessibilityIdentifier("debugChristmasSection")
+    }
+
+    /// Club levels to try on this device. Values are `GradeyClub` levels:
+    /// 1, 2 and 3 unlock at 1, 3 and 5 friends.
+    private func clubSection(_ store: GradeyClubStore) -> some View {
+        let level = Binding<Int>(
+            get: { store.debugLevelOverride ?? -1 },
+            set: { store.setDebugLevel($0 < 0 ? nil : $0) }
+        )
+        let serverSummary = store.status.map {
+            "level \(store.serverLevel) · \($0.qualifiedInvites) qualified · \($0.pendingInvites) pending · \($0.code)"
+        } ?? "no status"
+        return SettingsSurface(padding: 0) {
+            VStack(spacing: 0) {
+                HStack(spacing: Spacing.md) {
+                    Text(verbatim: "Gradey Club level")
+                        .font(.gradely(.subheadline).weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: Spacing.sm)
+                    Picker(selection: level) {
+                        Text(verbatim: "Server (\(store.serverLevel))").tag(-1)
+                        Text(verbatim: "Not a member").tag(0)
+                        Text(verbatim: "1 · 1 friend").tag(1)
+                        Text(verbatim: "2 · 3 friends").tag(2)
+                        Text(verbatim: "3 · 5 friends").tag(3)
+                    } label: {
+                        Text(verbatim: "Gradey Club level")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("debugClubLevel")
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, Spacing.sm)
+
+                SettingsRowDivider(leadingInset: 20)
+                Text(verbatim: "Server: " + serverSummary)
+                    .font(.gradely(.caption))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, Spacing.md)
+                    .textSelection(.enabled)
+
+                SettingsRowDivider(leadingInset: 20)
+                clubDebugButton("Reset Club colour and icon") {
+                    store.selectAccent(nil)
+                    store.selectIcon(nil)
+                }
+                if store.pendingCode != nil {
+                    SettingsRowDivider(leadingInset: 20)
+                    clubDebugButton("Forget pending invite code") {
+                        store.forgetPendingCode()
+                    }
+                }
+                SettingsRowDivider(leadingInset: 20)
+                clubDebugButton("Refresh Club from server") {
+                    Task { await store.refresh(force: true) }
+                }
+            }
+        }
+        .accessibilityIdentifier("debugClubSection")
+    }
+
+    private func clubDebugButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.gradely(.subheadline).weight(.semibold))
+                .foregroundStyle(Brand.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, Spacing.md)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Every recap of this and last school year, whether it's out yet or not.

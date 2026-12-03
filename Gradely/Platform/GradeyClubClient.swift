@@ -23,6 +23,8 @@ struct GradeyClubStatus: Codable, Equatable, Sendable {
     var joinedViaInvite: GradeyClubReferral?
     var canRedeem: Bool
     var redeemUntil: Date?
+    /// True only for the Gradey IDs the server lists for Club debug.
+    var debugAllowed: Bool? = nil
 
     var hasJoinedViaInvite: Bool {
         joinedViaInvite?.status == .qualified
@@ -166,7 +168,8 @@ final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
             invites: pendingReferrals + qualifiedReferrals,
             joinedViaInvite: nil,
             canRedeem: true,
-            redeemUntil: now.addingTimeInterval(10 * day)
+            redeemUntil: now.addingTimeInterval(10 * day),
+            debugAllowed: ProcessInfo.processInfo.arguments.contains("-uiTestingClubDebug")
         )
     }
 

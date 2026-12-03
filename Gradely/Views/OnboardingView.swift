@@ -383,7 +383,7 @@ struct OnboardingView: View {
                 warningCard(warning)
             }
 
-            if appViewModel.gradeyAccount != nil, !appViewModel.isGuestMode {
+            if appViewModel.gradeyAccount != nil, !appViewModel.isGuestMode, clubStore.isVisible {
                 clubInviteEntry
             }
 

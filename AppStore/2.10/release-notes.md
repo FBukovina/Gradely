@@ -1,18 +1,15 @@
-Gradey 2.10 brings Gradey Club and Gradey for Web.
+Gradey 2.10 brings Gradey for Web. Gradey Club is in the build but hidden until after New Year (`GradeyClub.isLaunched`).
 
 ## What's new
 
-- **Gradey Club:** invite friends with your own code. A week after a friend links their school account in Gradey, you're both in the Club. One, three and five friends unlock new app icons and colours, a Club badge next to your name, early access to new features and Club colours in Gradey Recap.
 - **Gradey for Web:** open gradey.openside.tech in your computer's browser and sign in by scanning a QR code with your iPhone. Your school password never leaves your phone.
 - **Linked devices:** a new page in Settings lists every browser you've signed in to, with when it was first and last used. Sign out one browser or all of them at once.
 ## Co je nového (App Store, česky)
 
-- **Gradey Club:** pozvi kamarády svým kódem. Týden poté, co kamarád v Gradey propojí školní účet, jste v Clubu oba. Za jednoho, tři a pět kamarádů odemkneš nové ikony a barvy aplikace, odznak Clubu u jména, přednostní přístup k novinkám a Club barvy v Gradey Recapu.
 - **Gradey pro web:** otevři gradey.openside.tech v prohlížeči na počítači a přihlas se naskenováním QR kódu iPhonem. Heslo do školy z telefonu nikam neodchází.
 - **Propojená zařízení:** nová stránka v Nastavení ukazuje všechny prohlížeče s přihlášeným Gradey i to, kdy byly poprvé a naposledy použité. Můžeš odhlásit jeden prohlížeč nebo všechny najednou.
 ## What's new on Mac (App Store)
 
-- **Gradey Club:** invite friends with your own code. A week after a friend links their school account in Gradey, you're both in the Club. One, three and five friends unlock Dock icons and app colours, a Club badge next to your name, early access to new features and Club colours in Gradey Recap.
 - **Linked devices:** a new page in Settings lists the browsers signed in to Gradey for Web at gradey.openside.tech and lets you sign them out. You link a new browser from Gradey on iPhone.
 - **Christmas in Gradey:** from 29 November to Christmas Eve, Gradey turns red, snow falls on Today, and a countdown shows how many days are left until Christmas Eve.
 - **Absence until the end of the semester:** turn on "Show how much you can miss this semester" in Settings → Language and preferences. Each subject under Absence then shows how many more lessons you can miss and still end the semester under your school's limit, counted from the lessons left in your timetable.
@@ -23,7 +20,6 @@ Gradey 2.10 brings Gradey Club and Gradey for Web.
 
 ## Co je nového na Macu (App Store, česky)
 
-- **Gradey Club:** pozvi kamarády svým kódem. Týden poté, co kamarád v Gradey propojí školní účet, jste v Clubu oba. Za jednoho, tři a pět kamarádů odemkneš nové ikony v Docku a barvy aplikace, odznak Clubu u jména, přednostní přístup k novinkám a Club barvy v Gradey Recapu.
 - **Propojená zařízení:** nová stránka v Nastavení ukazuje prohlížeče přihlášené do Gradey pro web na gradey.openside.tech a umožňuje je odhlásit. Nový prohlížeč propojíš z Gradey na iPhonu.
 - **Vánoce v Gradey:** od 29. listopadu do Štědrého dne se Gradey zbarví do červena, na obrazovce Dnes padá sníh a odpočet ukazuje, kolik dní zbývá do Štědrého dne.
 - **Absence do pololetí:** v Nastavení → Jazyk a předvolby zapni „Zobrazit, kolik můžeš zameškat do pololetí“. U každého předmětu v Absenci pak uvidíš, kolik hodin můžeš ještě zameškat, abys na konci pololetí zůstal pod limitem školy, podle hodin, které ti zbývají v rozvrhu.
@@ -35,7 +31,8 @@ Gradey 2.10 brings Gradey Club and Gradey for Web.
 ## Before release
 
 - The Club backend went live on 1 December: migration `20261201090000_gradey_club_referrals`, the `club-referrals` Edge Function, the data export with Club data (schema version 3) and the invite page at gradey-9628e.web.app.
-- Privacy policy revision 4 (Gradey Club, effective 2 December 2026) must be live on help.bukovinafilip.com. The app asks everyone to read it once, with Gradey Club as the only change.
+- Privacy policy revision 4 (Gradey Club, effective 2 December 2026) is live on help.bukovinafilip.com. While Club is hidden the app still asks only for revision 3, so nobody is prompted about Club; launching Club brings the revision 4 prompt back.
+- Gradey Club is hidden for everyone (no Settings row, setup step, invite links, perks or Club requests) except with debug mode on for the Gradey IDs in `CLUB_DEBUG_ACCOUNT_IDS`. The backend and the invite page at gradey-9628e.web.app stay up.
 - Gradey for Web went live at gradey.openside.tech on 2 December (Vercel project `gradey-for-web`, replacing the Gradey 2.0 landing page). The Linked devices screen names that address.
 - iOS 2.9 (1) was uploaded on 25 November but never released, so the iPhone notes include Gradey for Web and Linked devices. Christmas shipped in iOS 2.8.3 (live since its release, with a teaser instead of notes), so it isn't repeated.
 - The live Mac version is 2.8: Mac 2.8.1 (44) and 2.8.2 (45) were uploaded but never released and 2.9 (47) never uploaded, so the Mac notes carry everything since 2.8. The Mac App Store listing is English only (no Czech localization).
@@ -43,5 +40,5 @@ Gradey 2.10 brings Gradey Club and Gradey for Web.
 
 ## Builds
 
-- iPhone, iPad, and Apple Watch: **2.10 (2)**. Build 1 was uploaded on 2 December; build 2 adds the Club debug section.
-- Mac and Mac widgets: **2.10 (49)**. Build 48 was uploaded on 2 December; 49 adds the Club debug section.
+- iPhone, iPad, and Apple Watch: **2.10 (3)**. Build 1 was uploaded on 2 December, build 2 (Club debug) on 3 December; build 3 hides Club until it launches.
+- Mac and Mac widgets: **2.10 (50)**. Build 48 was uploaded on 2 December, 49 (Club debug) on 3 December; 50 hides Club until it launches.

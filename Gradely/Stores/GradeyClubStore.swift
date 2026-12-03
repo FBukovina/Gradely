@@ -68,10 +68,15 @@ final class GradeyClubStore {
 
     // MARK: Perks
 
+    /// Whether Club shows at all: always once it launches, before that only
+    /// for the Gradey IDs the server lists for Club debug.
+    var isVisible: Bool { GradeyClub.isLaunched || debugAllowed }
+
     /// Unlocked level (0 = not a member): the server's, or Club debug's while
-    /// the server allows debug for this Gradey ID.
+    /// the server allows debug for this Gradey ID. 0 while Club is hidden.
     var level: Int {
-        debugAllowed ? (debugLevelOverride ?? serverLevel) : serverLevel
+        guard isVisible else { return 0 }
+        return debugAllowed ? (debugLevelOverride ?? serverLevel) : serverLevel
     }
 
     var isMember: Bool { level > 0 }
@@ -128,9 +133,11 @@ final class GradeyClubStore {
     var isSignedIn: Bool { currentAccountID != nil }
 
     /// Loads the Club status. Without `force`, at most once a minute, so
-    /// coming back to the app doesn't hit the server every time.
+    /// coming back to the app doesn't hit the server every time. Before Club
+    /// launches, only with debug mode on (to learn whether debug is allowed).
     func refresh(force: Bool = false) async {
         guard let client, let authClient else { return }
+        guard GradeyClub.isLaunched || GradeyDebugModeStore().isEnabled else { return }
         guard currentAccountID != nil else {
             clear()
             return

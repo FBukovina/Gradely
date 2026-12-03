@@ -456,7 +456,9 @@ struct GradeyAccountHubView: View {
                         .tag(SettingsDestination.account)
                 }
                 Section {
-                    macSidebarRow(.club)
+                    if clubStore.isVisible {
+                        macSidebarRow(.club)
+                    }
                     macSidebarRow(.linkedDevices)
                     macSidebarRow(.connectedServices)
                     macSidebarRow(.notifications)
@@ -616,12 +618,14 @@ struct GradeyAccountHubView: View {
                         )
                     }
 
-                    SettingsOverviewGroup {
-                        overviewRow(
-                            .club,
-                            selectedDestination: selectedDestination,
-                            onSelect: onSelect
-                        )
+                    if clubStore.isVisible {
+                        SettingsOverviewGroup {
+                            overviewRow(
+                                .club,
+                                selectedDestination: selectedDestination,
+                                onSelect: onSelect
+                            )
+                        }
                     }
 
                     SettingsOverviewGroup {
@@ -2460,6 +2464,9 @@ private extension GradeyAccountHubView {
     func unlockDebugModeIfNeeded() {
         if GradeyDebugModeStore().registerVersionTap(tapCount: &versionTapCount) {
             isDebugModeEnabled = true
+            // Before Club launches, debug mode is what lets the app ask the
+            // server whether Club debug is allowed for this Gradey ID.
+            Task { await GradeyClubStore.shared.refresh(force: true) }
         }
     }
 }

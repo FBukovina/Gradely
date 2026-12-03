@@ -4,6 +4,12 @@ import SwiftUI
 /// after a friend joins, both get Club perks. The server (`club-referrals`)
 /// decides who has qualified; this file turns that into levels and perks.
 nonisolated enum GradeyClub {
+    /// Club launches after New Year 2027. Until then it's hidden: no Settings
+    /// row, setup step, invite links, perks or privacy prompt, and no Club
+    /// request to the server. It shows only with debug mode on, for the
+    /// Gradey IDs the server lists in CLUB_DEBUG_ACCOUNT_IDS.
+    static let isLaunched = false
+
     /// Qualified invites needed for each level. A friend who joined through
     /// someone's invite is a member too, at level 1.
     static let levelThresholds = [1, 3, 5]

@@ -614,6 +614,7 @@ struct ContentView: View {
         if let code = GradeyClub.code(from: url) {
             GradeyClubStore.shared.rememberInvite(code: code)
         }
+        guard GradeyClubStore.shared.isVisible else { return }
         guard appViewModel.phase == .signedIn, !shouldShowOnboarding else { return }
         Task { await GradeyClubStore.shared.refresh(force: true) }
         #if os(iOS)

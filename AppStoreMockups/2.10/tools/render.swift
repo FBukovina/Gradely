@@ -23,6 +23,11 @@ final class Renderer: NSObject, WKNavigationDelegate {
                 WKUserScript(source: prep, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         web = WKWebView(frame: NSRect(origin: .zero, size: points), configuration: config)
+        // RENDER_PAGE_ZOOM=1 lays a full-size page out inside the smaller view
+        // (for canvases past WebKit's snapshot limit, captured at Retina scale).
+        if ProcessInfo.processInfo.environment["RENDER_PAGE_ZOOM"] == "1" {
+            web.pageZoom = 1 / scale
+        }
         super.init()
         web.navigationDelegate = self
         if target.hasPrefix("http://") || target.hasPrefix("https://"), let url = URL(string: target) {

@@ -7,7 +7,8 @@ English and Czech for every device.
 | --- | --- | --- |
 | `iPhone-6.9/{en,cs}` | 1320 × 2868 | today, marks, timetable, absence, recap, homework, messages, web |
 | `iPad-13/{en,cs}` | 2064 × 2752 | the same eight |
-| `Mac/{en,cs}` | 2880 × 1800 | the same without web (the Mac listing is English only today) |
+| `Mac/{en,cs}` | 2880 × 1800 | the same without web |
+| `Creative/{en,cs}` | 3840 × 1646 header, 3840 × 2560 search results | brand first: icon, wordmark, "School, sorted." / "Škola v klidu.", devices at the sides |
 
 ## Regenerating
 
@@ -34,3 +35,12 @@ English and Czech for every device.
    Convert to RGB before uploading; App Store Connect rejects alpha.
 
 The headline copy lives in the three JSON specs.
+
+## Product page header and search results
+
+`python3 tools/make_brand.py` writes `pages/brand-{header,search}-{en,cs}.html`. They need `brand/icon.png`
+(the 1024 App Icon) and `brand/wordmark.png` (`GradeyLogo.imageset`, drawn white with a CSS invert) next to
+`screens/` and `fonts/`. Render with `RENDER_PAGE_ZOOM=1 swift tools/render.swift page out.png 3840 1646 2 3`
+(header) or `… 3840 2560 2 3` (search results): past 3840 × 2560 WebKit's snapshot fails at scale 1.
+The icon, wordmark and line stay inside Apple's safe area (1646 × 661 header, 2168 × 1030 search results,
+centred); `--guides` draws it. The devices are decoration and may be cropped.

@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
       const { data, error } = await supabase
         .from("web_sessions")
         .select(
-          "id,provider,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,expires_at",
+          "id,provider,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,expires_at,kind,client_name",
         )
         .eq("user_id", user.id)
         .is("revoked_at", null)
@@ -41,6 +41,8 @@ Deno.serve(async (req) => {
       return json({
         devices: (data ?? []).map((row) => ({
           id: row.id,
+          kind: row.kind,
+          clientName: row.client_name,
           provider: row.provider,
           studentName: row.student_name,
           className: row.class_name,
@@ -156,6 +158,7 @@ Deno.serve(async (req) => {
             scanned_at: challenge.scanned_at ?? new Date().toISOString(),
           })
           .eq("id", challenge.id)
+          .or(`scanner_user_id.is.null,scanner_user_id.eq.${user.id}`)
           .in("status", ["pending", "scanned"])
           .select("*")
           .maybeSingle();
@@ -165,6 +168,8 @@ Deno.serve(async (req) => {
         }
         return json({
           challengeId: updated.id,
+          kind: updated.kind,
+          clientName: updated.client_name,
           browserName: updated.browser_name,
           osName: updated.os_name,
           deviceLabel: updated.device_label,
@@ -183,6 +188,9 @@ Deno.serve(async (req) => {
       }
 
       if (action === "approve") {
+        if (challenge.kind === "ai_connector" && req.headers.get("x-gradey-ai-consent") !== "v1") {
+          return json({ error: "Update Gradey to approve an AI connector." }, 426);
+        }
         if (containsProviderPassword(body)) {
           return json({
             error: "School passwords cannot be sent to Gradey servers.",
@@ -216,6 +224,9 @@ Deno.serve(async (req) => {
             error: "Dedicated Bakaláři web session tokens are required.",
           }, 422);
         }
+        if (challenge.kind === "ai_connector" && provider === "eduPage" && !rawPayload?.webSessionEstablishedAt) {
+          return json({ error: "A dedicated EduPage session is required." }, 422);
+        }
 
         const sanitized = sanitizeProviderSecret({
           ...rawPayload,
@@ -244,6 +255,8 @@ Deno.serve(async (req) => {
           .from("web_sessions")
           .insert({
             user_id: user.id,
+            kind: challenge.kind,
+            client_name: challenge.client_name,
             linked_account_id: linkedAccountId,
             provider,
             provider_user_id: typeof body?.provider_user_id === "string"
@@ -271,7 +284,10 @@ Deno.serve(async (req) => {
           })
           .select("*")
           .single();
-        if (sessionError) throw sessionError;
+        if (sessionError) {
+          await supabase.from("encrypted_provider_secrets").delete().eq("id", secretId).eq("user_id", user.id);
+          throw sessionError;
+        }
 
         const { data: approvedChallenge, error: approveError } = await supabase
           .from("web_pairing_challenges")
@@ -283,6 +299,7 @@ Deno.serve(async (req) => {
           .eq("id", challenge.id)
           .eq("status", "scanned")
           .eq("scanner_user_id", user.id)
+          .gt("expires_at", new Date().toISOString())
           .select("*")
           .maybeSingle();
 
@@ -301,6 +318,7 @@ Deno.serve(async (req) => {
           event_name: "web_session_linked",
           metadata: {
             web_session_id: sessionRow.id,
+            kind: sessionRow.kind,
             browser_name: challenge.browser_name,
             os_name: challenge.os_name,
           },
@@ -309,6 +327,8 @@ Deno.serve(async (req) => {
         return json({
           device: {
             id: sessionRow.id,
+            kind: sessionRow.kind,
+            clientName: sessionRow.client_name,
             provider: sessionRow.provider,
             studentName: sessionRow.student_name,
             className: sessionRow.class_name,

@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/server/dev.ts",
     "dev:client": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-mcp-widget.mjs",
     "build:vercel": "npm run build && node scripts/build-vercel.mjs",
     "start": "NODE_ENV=production node --import tsx src/server/index.ts",
     "test": "vitest run",
@@ -15,11 +15,14 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.14.1",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@supabase/supabase-js": "^2.49.1",
     "hono": "^4.7.5",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

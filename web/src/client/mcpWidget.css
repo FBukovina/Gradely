@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+body { margin: 0; color: CanvasText; background: Canvas; }
+main { padding: 1rem; }
+header, li { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+header strong { color: light-dark(#5837a2, #c6adff); }
+header span, footer, small { color: GrayText; font-size: .82rem; }
+h1 { font-size: 1.2rem; }
+h2 { font-size: .95rem; margin-block: 1rem .4rem; }
+ul { padding: 0; list-style: none; margin-block: .5rem; }
+li, header { padding-block: .45rem; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent); }
+li span { text-align: end; }
+small { display: block; }
+.pill { display: inline-block; padding: .25rem .6rem; border-radius: 1rem; background: color-mix(in srgb, #a37deb 20%, transparent); }
+.estimate { font-size: 1.5rem; font-weight: 650; }
+footer { margin-top: .85rem; }

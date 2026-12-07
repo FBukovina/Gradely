@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { OAuthStore } from "./oauthStore.ts";
 import type {
   GradeyAccountHubResponse,
   GradeyAccountProfile,
@@ -52,6 +53,8 @@ export interface PairingChallengeRecord {
 }
 
 export interface StoredWebSession {
+  kind?: "browser" | "ai_connector" | "demo";
+  clientName?: string | null;
   id: string;
   userId: string;
   linkedAccountId: string | null;
@@ -179,6 +182,7 @@ export class PairingEventBus {
 }
 
 export interface WebDeviceStore {
+  readonly oauth?: OAuthStore;
   readonly events: PairingEventBus;
   readonly isDistributed?: boolean;
   createChallenge(params: {
@@ -268,6 +272,8 @@ export function toWebSessionSummary(s: StoredWebSession): WebSessionSummary {
 
 export function toLinkedWebDevice(s: StoredWebSession): LinkedWebDevice {
   return {
+    kind: s.kind,
+    clientName: s.clientName,
     id: s.id,
     provider: s.provider,
     studentName: s.studentName,
@@ -1347,6 +1353,8 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
 
   private mapSession(row: Record<string, any>): StoredWebSession {
     return {
+      kind: row.kind,
+      clientName: row.client_name,
       id: String(row.id),
       userId: String(row.user_id),
       linkedAccountId: row.linked_account_id ?? null,
@@ -1413,6 +1421,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .from("web_pairing_challenges")
       .select("*")
       .eq("id", challengeId)
+      .eq("kind", "browser")
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new PairingStoreError("Challenge not found", 404, "challenge_not_found");
@@ -1446,6 +1455,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .from("web_pairing_challenges")
       .select("*")
       .eq("id", challengeId)
+      .eq("kind", "browser")
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) {
@@ -1724,6 +1734,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .from("web_sessions")
       .select("*")
       .eq("session_token_hash", incomingHash)
+      .eq("kind", "browser")
       .is("revoked_at", null)
       .maybeSingle();
 
@@ -1733,6 +1744,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
         .from("web_sessions")
         .select("*")
         .eq("previous_session_token_hash", incomingHash)
+        .eq("kind", "browser")
         .is("revoked_at", null)
         .maybeSingle();
       if (prev.data) {
@@ -1920,6 +1932,7 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
   public readonly events = new PairingEventBus();
   public readonly isDistributed = true;
   private readonly gatewayUrl: string;
+  readonly oauth: OAuthStore = (action, payload) => this.invoke(action, payload);
 
   constructor(
     supabaseUrl: string,
@@ -1943,7 +1956,7 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
         Accept: "application/json",
       },
       body: JSON.stringify({ action, ...payload }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(action.startsWith("oauth-") ? 7500 : 15_000),
     });
 
     const data = (await response.json().catch(() => ({}))) as Record<string, any>;

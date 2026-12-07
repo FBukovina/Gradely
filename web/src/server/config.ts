@@ -75,6 +75,11 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     allowedOrigins,
     supabaseUrl,
     appleWebServicesId: env.APPLE_WEB_SERVICES_ID ?? "",
+    oauth: {
+      challengeToken: env.OPENAI_APPS_CHALLENGE_TOKEN,
+      demo: env.GRADEY_DEMO_ENABLED === "true" && env.GRADEY_DEMO_USERNAME && env.GRADEY_DEMO_PASSWORD
+        ? { username: env.GRADEY_DEMO_USERNAME, password: env.GRADEY_DEMO_PASSWORD } : undefined,
+    },
     forceSecureCookies: isProduction ? true : undefined,
   });
 

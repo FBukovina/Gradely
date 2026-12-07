@@ -34,6 +34,8 @@ import {
 } from "./schoolClient.ts";
 import type { TimetableKind } from "../shared/types.ts";
 import { createAndroidApkResolver } from "./androidDownload.ts";
+import { mountOAuth, type OAuthOptions } from "./oauth.ts";
+import { mountMcp } from "./mcp.ts";
 import { mondayOfWeek, pragueDateString, shiftIsoDays } from "../shared/schoolMath.ts";
 
 export interface AuthenticatedMobileUser {
@@ -50,6 +52,8 @@ export interface GradeyWebAppOptions {
   csrfSecret: string;
   verifyMobileToken: MobileAuthVerifier;
   schoolProxy?: SchoolProviderProxy;
+  oauth?: OAuthOptions;
+  loadMcpWidget?: () => Promise<string>;
   allowedOrigins?: string[];
   forceSecureCookies?: boolean;
   supabaseUrl?: string;
@@ -154,6 +158,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       );
     }
   });
+
+  const mcp = mountOAuth(app, { store: store.oauth, options: options.oauth, allowedOrigins,
+    forceSecureCookies: options.forceSecureCookies, now: nowFn });
+  mountMcp(app, { ...mcp, store, proxy: schoolProxy, now: nowFn, loadWidget: options.loadMcpWidget });
 
   // Helper: read session cookie & apply rotation Set-Cookie if rotated
   const resolveBrowserSession = async (

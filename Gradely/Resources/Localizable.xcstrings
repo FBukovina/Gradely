@@ -36721,6 +36721,193 @@
         }
       }
     },
+    "settings.linkedDevices.ai.approve" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve AI connector"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schválit AI konektor"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.chatgpt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT: In Settings → Apps, enable Developer Mode if available, then create a custom app with the MCP URL."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT: V Nastavení → Aplikace zapněte režim vývojáře, pokud je dostupný, a vytvořte vlastní aplikaci s touto MCP adresou."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.claude" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude: In Settings → Connectors, choose Add custom connector and paste the MCP URL."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude: V Nastavení → Konektory vyberte přidání vlastního konektoru a vložte MCP adresu."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.connect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to ChatGPT / Claude"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připojit k ChatGPT / Claude"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.copied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkopírováno"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy MCP URL"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkopírovat MCP adresu"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.disclosure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey is an unofficial school system client. The AI provider can see and process your marks, timetable, absences and homework when you use the connector. You can revoke access at any time in Linked Devices."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey je neoficiální klient školního systému. Poskytovatel AI při používání konektoru může zobrazit a zpracovat vaše známky, rozvrh, absenci a domácí úkoly. Přístup můžete kdykoli odebrat v Propojených zařízeních."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No active AI connectors."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádné aktivní AI konektory."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.provider" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI provider"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poskytovatel AI"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.section" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI connectors"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI konektory"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.ai.steps" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the connection on a second screen. On your iPhone, open Gradey → Linked Devices, scan the QR code and review the request before approving."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřete připojení na druhé obrazovce. V Gradey na iPhonu otevřete Propojená zařízení, naskenujte QR kód a před schválením zkontrolujte žádost."
+          }
+        }
+      }
+    },
     "settings.linkedDevices.revokeAll.message" : {
       "extractionState" : "manual",
       "localizations" : {

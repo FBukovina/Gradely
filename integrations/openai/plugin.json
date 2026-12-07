@@ -1,0 +1,36 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "gradey",
+  "version": "1.0.0",
+  "description": "Gradey is an unofficial school system client.",
+  "author": { "name": "Gradey", "email": "filip@openside.tech", "url": "https://openside.tech" },
+  "homepage": "https://gradey.openside.tech",
+  "repository": "https://github.com/FBukovina/Gradely",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Gradey",
+        "shortDescription": "Unofficial school companion",
+        "longDescription": "Gradey is an unofficial school system client. With a school account you are authorised to use, review your marks, timetable, absences and homework. Preview a weighted grade or check a school-provided absence limit without changing your school records. Calculated averages are estimates, not official final grades. Connection requires approval in Gradey on iPhone, and access can be revoked there at any time.",
+        "developerName": "Gradey",
+        "category": "Productivity",
+        "websiteURL": "https://gradey.openside.tech",
+        "supportURL": "https://help.bukovinafilip.com",
+        "privacyPolicyURL": "https://help.bukovinafilip.com/en/articles/10-privacy-policy",
+        "logo": "./assets/logo.png",
+        "composerIcon": "./assets/logo.png",
+        "defaultPrompt": ["Show my estimated subject averages.", "Show my timetable for this week.", "Which homework assignments are coming up?"]
+      },
+      "publication": {
+        "countries": ["CZ", "SK"],
+        "release_notes": "First read-only connector package for marks, timetable, absences and homework, including a synthetic reviewer demo.",
+        "translations": {
+          "cs-CZ": {
+            "subtitle": "Neoficiální školní klient",
+            "description": "Gradey je neoficiální klient školního systému. Prohlédněte si známky, rozvrh, absenci a domácí úkoly u školního účtu, který smíte používat. Vyzkoušejte vliv nové známky s váhou na průměr nebo zkontrolujte školní limit absence, aniž by se měnily školní záznamy. Vypočtené průměry jsou odhady, nikoli oficiální výsledné známky. Připojení vyžaduje schválení v Gradey na iPhonu, kde jej můžete kdykoli zrušit."
+          }
+        }
+      }
+    }
+  }
+}

@@ -49,8 +49,16 @@ struct AbsenceCounts: Equatable {
         self.distanceTeaching = distanceTeaching
     }
 
+    /// Hours that count as absence: the same set as Bakaláři's per-subject
+    /// `Base`. School events, late arrivals, early departures and remote
+    /// learning are listed on their own and never added to it.
     var total: Int {
-        unsolved + ok + missed + late + soon + school + distanceTeaching
+        unsolved + ok + missed
+    }
+
+    /// Every recorded entry, including the ones that don't count as absence.
+    var entryCount: Int {
+        total + late + soon + school + distanceTeaching
     }
 
     mutating func add(_ other: AbsenceCounts) {

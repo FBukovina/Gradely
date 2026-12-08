@@ -41,7 +41,7 @@ final class AbsenceOverrideEditorViewModel {
         return date.formatted(.dateTime.day().month(.wide).year())
     }
 
-    var originalCount: Int { context.map { AbsenceCounts(day: $0.rawDay).total } ?? 0 }
+    var originalCount: Int { context.map { AbsenceCounts(day: $0.rawDay).entryCount } ?? 0 }
     var hiddenCount: Int { allocations.filter(\.isHidden).count }
     var resultingCount: Int { originalCount - hiddenCount }
     var availableCategories: [AbsenceOverrideCategory] {

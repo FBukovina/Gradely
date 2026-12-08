@@ -472,14 +472,10 @@ export function sumAbsenceDays(days: AbsenceDay[]): AbsenceCounts {
     counts.school += day.school;
     counts.distanceTeaching += day.distanceTeaching;
   }
-  counts.total =
-    counts.unsolved +
-    counts.ok +
-    counts.missed +
-    counts.late +
-    counts.soon +
-    counts.school +
-    counts.distanceTeaching;
+  // Only hours that count as absence (Bakaláři's per-subject Base). School
+  // events, late arrivals, early departures and remote learning stay listed
+  // on their own.
+  counts.total = counts.unsolved + counts.ok + counts.missed;
   return counts;
 }
 

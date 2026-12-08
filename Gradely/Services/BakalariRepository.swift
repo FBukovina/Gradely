@@ -728,7 +728,12 @@ final class SchoolRepository {
                 weekStarts.append(monday)
             }
         }
-        let timetables = await loadTermTimetableResponses(weekStarts: weekStarts, session: session, progress: nil)
+        let timetables = await loadTermTimetableResponses(
+            weekStarts: weekStarts,
+            session: session,
+            progress: nil,
+            maxCacheAge: Self.absenceTimetableMaxCacheAge
+        )
         do {
             try validate(requestContext)
         } catch {
@@ -999,7 +1004,12 @@ final class SchoolRepository {
         mergeOverrideSelections(overrides, rawResponse: response, scope: overrideScope, into: &manualSelections)
         let marksResponse = try? await marksResponseForAbsenceFallback(session: session)
         let term = AbsenceSubjectFallback.term(for: response.absences, now: dateProvider())
-        let timetables = await loadTermTimetableResponses(weekStarts: term.weekStarts, session: session, progress: progress)
+        let timetables = await loadTermTimetableResponses(
+            weekStarts: term.weekStarts,
+            session: session,
+            progress: progress,
+            maxCacheAge: Self.absenceTimetableMaxCacheAge
+        )
         try validate(requestContext)
         guard !timetables.responses.isEmpty else { throw AbsenceSubjectResolutionError.noUsableTimetable }
         // Re-read after the network await: local edits may have changed during this request.
@@ -1480,16 +1490,24 @@ final class SchoolRepository {
     }
 
     private func performFetchAbsences(session: StoredSession) async throws -> AbsenceResponse {
+        let response: AbsenceResponse
         switch session.provider {
         case .bakalari:
-            return try await withBakalariRetry(session: session) { current in
+            response = try await withBakalariRetry(session: session) { current in
                 try await self.client.fetchAbsences(baseURL: current.baseURL, accessToken: current.accessToken)
             }
         case .eduPage:
-            return try await withEduPageSession(session) { data in
+            response = try await withEduPageSession(session) { data in
                 try await self.eduPageClient.fetchAbsences(baseURL: session.baseURL, session: data)
             }
         }
+        // A day whose every entry a teacher deleted can come back with all
+        // zeros; it is no longer an absence day.
+        return AbsenceResponse(
+            percentageThreshold: response.percentageThreshold,
+            absences: response.absences.filter { AbsenceCounts(day: $0).entryCount > 0 },
+            absencesPerSubject: response.absencesPerSubject
+        )
     }
 
     private func fetchUser(session: StoredSession) async throws -> UserResponse {
@@ -1649,8 +1667,27 @@ final class SchoolRepository {
         )
     }
 
-    /// `maxCacheAge` refetches cached weeks older than that, falling back to
-    /// the old copy when the fetch fails (for future weeks that may change).
+    /// How long the absence fallback trusts a timetable week that isn't settled yet.
+    static let absenceTimetableMaxCacheAge: TimeInterval = 6 * 60 * 60
+
+    /// A week's actual timetable stops changing once the class book is filled
+    /// in. Schools often enter events, class absences and fixes days after the
+    /// lesson, so only a copy saved a week after the week ended is final.
+    static func isSettledTimetableWeek(
+        weekStart: Date,
+        cachedAt: Date,
+        calendar: Calendar = TimetableDates.weekCalendar
+    ) -> Bool {
+        guard let settledAt = calendar.date(byAdding: .day, value: 14, to: TimetableDates.monday(of: weekStart)) else {
+            return false
+        }
+        return cachedAt >= settledAt
+    }
+
+    /// `maxCacheAge` refetches cached weeks older than that unless the copy is
+    /// settled, falling back to the old copy when the fetch fails. Weeks that
+    /// may still change (future ones, or past ones the school is still
+    /// editing) are refetched; settled past weeks never are.
     private func loadTermTimetableResponses(
         weekStarts: [Date],
         session: StoredSession,
@@ -1684,7 +1721,8 @@ final class SchoolRepository {
 
         for weekStart in weekStarts {
             if let cached = try? timetableCache.load(weekStart: weekStart, scope: SchoolDataScope(session: session)) {
-                if let maxCacheAge, now.timeIntervalSince(cached.cachedAt) >= maxCacheAge {
+                if let maxCacheAge, now.timeIntervalSince(cached.cachedAt) >= maxCacheAge,
+                   !Self.isSettledTimetableWeek(weekStart: weekStart, cachedAt: cached.cachedAt) {
                     staleByWeekStart[weekStart] = cached.response
                     missingWeekStarts.append(weekStart)
                 } else {

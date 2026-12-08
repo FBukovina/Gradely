@@ -41,7 +41,7 @@ final class URLSessionStravaCZClient: StravaCZClient {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    init(urlSession: URLSession = .shared) {
+    init(urlSession: URLSession = .gradeyPrivate) {
         self.urlSession = urlSession
         encoder = JSONEncoder()
         decoder = JSONDecoder()

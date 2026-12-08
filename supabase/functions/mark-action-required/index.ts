@@ -1,5 +1,5 @@
 import { adminClient } from "../_shared/client.ts";
-import { errorResponse, handleOptions, json } from "../_shared/http.ts";
+import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
 
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -28,8 +28,8 @@ Deno.serve(async (req) => {
 });
 
 function assertServiceRole(req: Request) {
-  const expected = `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`;
-  if (req.headers.get("Authorization") !== expected) {
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!serviceRoleKey || !secretsMatch(req.headers.get("Authorization"), `Bearer ${serviceRoleKey}`)) {
     throw new Response("Service role required", { status: 401 });
   }
 }

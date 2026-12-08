@@ -1,28 +1,80 @@
 import { errorResponse, handleOptions, json } from "../_shared/http.ts";
 import { providerSecretKey, requireUser } from "../_shared/client.ts";
 
+// APNs device tokens are hex. The token is later placed in the APNs request
+// path, so nothing else may get through.
+const TOKEN_PATTERN = /^[0-9a-f]{64,200}$/i;
+const PLATFORMS = new Set(["ios", "macos"]);
+const ENVIRONMENTS = new Set(["sandbox", "production"]);
+
 Deno.serve(async (req) => {
   const options = handleOptions(req);
   if (options) return options;
 
   try {
+    if (req.method !== "POST" && req.method !== "DELETE") {
+      return json({ error: "Method not allowed" }, 405);
+    }
     const { supabase, user } = await requireUser(req);
-    const body = await req.json();
-    if (!body.token || !body.platform || !body.environment) {
-      return json({ error: "Missing push token, platform, or environment" }, 422);
+    const body = await req.json().catch(() => null);
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (!TOKEN_PATTERN.test(token)) {
+      return json({ error: "Invalid push token" }, 422);
+    }
+    const tokenHash = await sha256(token);
+
+    const { data: existing, error: existingError } = await supabase
+      .from("device_push_tokens")
+      .select("id,user_id,token_secret_id")
+      .eq("token_hash", tokenHash)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
+    // Signing out: this device must stop receiving the account's marks.
+    if (req.method === "DELETE") {
+      if (existing && existing.user_id === user.id) {
+        await deleteRegistration(supabase, existing);
+      }
+      return json({});
     }
 
-    const tokenHash = await sha256(body.token);
+    if (!PLATFORMS.has(body.platform) || !ENVIRONMENTS.has(body.environment)) {
+      return json({ error: "Invalid platform or environment" }, 422);
+    }
+
+    if (existing && existing.user_id === user.id) {
+      // Same device, same account: keep the stored token, refresh the row.
+      const { error } = await supabase
+        .from("device_push_tokens")
+        .update({
+          platform: body.platform,
+          environment: body.environment,
+          last_seen_at: new Date().toISOString(),
+          invalidated_at: null,
+        })
+        .eq("id", existing.id)
+        .eq("user_id", user.id);
+      if (error) throw error;
+      return json({});
+    }
+
+    // A token belongs to one physical device. If another account registered it
+    // earlier (shared iPad, signed out offline), that registration is stale:
+    // remove it so the previous account's marks stop arriving here.
+    if (existing) {
+      await deleteRegistration(supabase, existing);
+    }
+
     const { data: tokenSecretID, error: secretError } = await supabase.rpc("store_provider_secret", {
       p_user_id: user.id,
-      p_payload: { token: body.token },
+      p_payload: { token },
       p_key: providerSecretKey(),
     });
     if (secretError) throw secretError;
 
     const { error } = await supabase
       .from("device_push_tokens")
-      .upsert({
+      .insert({
         user_id: user.id,
         platform: body.platform,
         environment: body.environment,
@@ -30,14 +82,31 @@ Deno.serve(async (req) => {
         token_secret_id: tokenSecretID,
         last_seen_at: new Date().toISOString(),
         invalidated_at: null,
-      }, { onConflict: "token_hash" });
-    if (error) throw error;
+      });
+    if (error) {
+      await supabase.from("encrypted_provider_secrets").delete().eq("id", tokenSecretID).eq("user_id", user.id);
+      throw error;
+    }
 
     return json({});
   } catch (error) {
     return errorResponse(error, "Could not register device");
   }
 });
+
+async function deleteRegistration(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  registration: { id: string; token_secret_id: string },
+) {
+  const { error } = await supabase.from("device_push_tokens").delete().eq("id", registration.id);
+  if (error) throw error;
+  // The encrypted copy of the token goes with it.
+  const { error: secretError } = await supabase
+    .from("encrypted_provider_secrets")
+    .delete()
+    .eq("id", registration.token_secret_id);
+  if (secretError) throw secretError;
+}
 
 async function sha256(value: string) {
   const data = new TextEncoder().encode(value);

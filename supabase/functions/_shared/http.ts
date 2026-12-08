@@ -22,3 +22,16 @@ export function errorResponse(error: unknown, fallback = "Request failed") {
   const message = error instanceof Error ? error.message : fallback;
   return json({ error: message }, 400);
 }
+
+/** Compares two secrets without leaking, through timing, how much of a guess matched. */
+export function secretsMatch(provided: string | null | undefined, expected: string | null | undefined) {
+  if (!provided || !expected) return false;
+  const encoder = new TextEncoder();
+  const a = encoder.encode(provided);
+  const b = encoder.encode(expected);
+  let difference = a.length ^ b.length;
+  for (let index = 0; index < b.length; index += 1) {
+    difference |= (a[index % Math.max(1, a.length)] ?? 0) ^ b[index];
+  }
+  return difference === 0;
+}

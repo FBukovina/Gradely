@@ -36,7 +36,7 @@ final class SupabaseGradeyHistoryClient: GradeyHistoryClient {
     private let encoder = JSONEncoder.sessionEncoder
     private let decoder = JSONDecoder.sessionDecoder
 
-    init(configuration: SupabaseConfiguration? = .fromBundle(), urlSession: URLSession = .shared) {
+    init(configuration: SupabaseConfiguration? = .fromBundle(), urlSession: URLSession = .gradeyPrivate) {
         self.configuration = configuration
         self.urlSession = urlSession
     }

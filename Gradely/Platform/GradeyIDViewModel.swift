@@ -299,7 +299,7 @@ final class GradeyAccountHubViewModel {
             let data = try await notificationClient.requestDataExport(gradeySession: session)
             _ = try JSONSerialization.jsonObject(with: data)
             let url = exportDirectory().appendingPathComponent(exportFileName(), isDirectory: false)
-            try data.write(to: url, options: [.atomic])
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
             return url
         } catch {
             errorMessage = userFacingMessage(for: error)

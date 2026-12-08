@@ -112,6 +112,7 @@ final class AppViewModel {
     func continueWithoutAccount() async {
         await RevenueCatIdentity.reset()
         IntercomIdentity.reset()
+        await PushRegistrationService.shared.unregisterCurrentDevice()
         await gradeyAuthClient.signOut()
         linkedAccountRepository.clearLocalAccounts()
         notificationSettingsStore.clear()
@@ -145,6 +146,7 @@ final class AppViewModel {
         friends?.removeAll()
         await RevenueCatIdentity.reset()
         IntercomIdentity.reset()
+        await PushRegistrationService.shared.unregisterCurrentDevice()
         await gradeyAuthClient.signOut()
         linkedAccountRepository.clearLocalAccounts()
         notificationSettingsStore.clear()

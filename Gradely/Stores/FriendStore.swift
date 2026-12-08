@@ -54,7 +54,7 @@ final class FriendStore: FriendStoring {
     }
 
     func saveImportedTimetable(_ response: TimetableResponse, friendID: UUID) throws {
-        try JSONEncoder().encode(response).write(to: fileURL(friendID), options: .atomic)
+        try JSONEncoder().encode(response).write(to: fileURL(friendID), options: [.atomic, .completeFileProtection])
     }
 
     func removeData(friendID: UUID) {

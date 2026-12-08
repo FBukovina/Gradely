@@ -105,3 +105,16 @@ function isForbiddenIPv6(hostname: string) {
     normalized.startsWith("fee") ||
     normalized.startsWith("fef");
 }
+
+/**
+ * EduPage schools all live on `<school>.edupage.org`, and the app only ever
+ * builds such URLs. Bakaláři is self-hosted by each school, so it has no host
+ * rule beyond the public-HTTPS one.
+ */
+export function requireProviderHost(provider: string, baseURL: string) {
+  if (provider !== "eduPage") return;
+  const hostname = new URL(baseURL).hostname.toLowerCase();
+  if (hostname !== "edupage.org" && !hostname.endsWith(".edupage.org")) {
+    throw new Error("EduPage school URL must be on edupage.org");
+  }
+}

@@ -64,3 +64,8 @@ verify_jwt = false
 
 [functions.mark-action-required]
 verify_jwt = false
+
+# Called only by the Gradey for Web server. It sends no user JWT; the function
+# itself requires the x-gradey-bff-secret shared secret on every request.
+[functions.web-bff-gateway]
+verify_jwt = false

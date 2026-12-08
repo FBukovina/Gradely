@@ -45,6 +45,11 @@ enum GradeyFunctionError: LocalizedError, Equatable {
 
 protocol DevicePushTokenClient: GradeyAccountSettingsClient {
     func registerDeviceToken(_ token: String, platform: String, environment: String, gradeySession: GradeyAuthSession) async throws
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession) async throws
+}
+
+extension DevicePushTokenClient {
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession) async throws {}
 }
 
 enum NotificationAuthorizationStatus: Equatable, Sendable {
@@ -129,7 +134,7 @@ final class PushRegistrationService: NotificationAuthorizing {
             return
         }
 
-        let token = data.map { String(format: "%02x", $0) }.joined()
+        let token = Self.hexToken(data)
         let platform: String
         #if os(iOS)
         platform = "ios"
@@ -147,6 +152,24 @@ final class PushRegistrationService: NotificationAuthorizing {
         #endif
 
         try? await client.registerDeviceToken(token, platform: platform, environment: environment, gradeySession: session)
+    }
+
+    /// Call before the Gradey ID session is cleared. Without it the server keeps
+    /// sending the signed-out account's new marks to this device's lock screen.
+    func unregisterCurrentDevice() async {
+        guard
+            let pendingDeviceToken,
+            let client,
+            let authClient,
+            let session = try? await authClient.validSession()
+        else {
+            return
+        }
+        try? await client.unregisterDeviceToken(Self.hexToken(pendingDeviceToken), gradeySession: session)
+    }
+
+    private static func hexToken(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
     }
 
     private func registerForRemoteNotifications() {
@@ -215,7 +238,7 @@ final class SupabaseDevicePushTokenClient: DevicePushTokenClient {
     private let encoder = JSONEncoder.sessionEncoder
     private let decoder = JSONDecoder.gradeyAPIDecoder
 
-    init(configuration: SupabaseConfiguration? = .fromBundle(), urlSession: URLSession = .shared) {
+    init(configuration: SupabaseConfiguration? = .fromBundle(), urlSession: URLSession = .gradeyPrivate) {
         self.configuration = configuration
         self.urlSession = urlSession
     }
@@ -226,6 +249,15 @@ final class SupabaseDevicePushTokenClient: DevicePushTokenClient {
             method: "POST",
             gradeySession: gradeySession,
             body: RegisterDeviceRequest(token: token, platform: platform, environment: environment)
+        )
+    }
+
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession) async throws {
+        _ = try await sendData(
+            function: "register-device",
+            method: "DELETE",
+            gradeySession: gradeySession,
+            body: UnregisterDeviceRequest(token: token)
         )
     }
 
@@ -446,6 +478,10 @@ private struct RegisterDeviceRequest: Encodable {
     let token: String
     let platform: String
     let environment: String
+}
+
+private struct UnregisterDeviceRequest: Encodable {
+    let token: String
 }
 
 private struct EmptyRequest: Encodable {}

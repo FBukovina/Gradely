@@ -75,7 +75,7 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
     private let configuration: SupabaseConfiguration?
     private let urlSession: URLSession
 
-    init(configuration: SupabaseConfiguration? = .fromBundle(), urlSession: URLSession = .shared) {
+    init(configuration: SupabaseConfiguration? = .fromBundle(), urlSession: URLSession = .gradeyPrivate) {
         self.configuration = configuration
         self.urlSession = urlSession
     }

@@ -48,7 +48,7 @@ final class URLSessionBakalariClient: BakalariClient {
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    init(urlSession: URLSession = .shared) {
+    init(urlSession: URLSession = .gradeyPrivate) {
         self.urlSession = urlSession
         decoder = JSONDecoder()
         encoder = JSONEncoder()

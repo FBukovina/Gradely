@@ -10,7 +10,9 @@ import {
 import { sanitizeProviderSecret } from "../_shared/provider-secret.ts";
 
 const QR_CHALLENGE_TTL_MS = 60 * 1000;
-const WEB_SESSION_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Matches the web server's own store: an unused session ends after two weeks,
+// well before the 30-day absolute lifetime.
+const WEB_SESSION_IDLE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const WEB_SESSION_ROTATION_INTERVAL_MS = 15 * 60 * 1000;
 const ROTATED_TOKEN_GRACE_MS = 30 * 1000;
 
@@ -433,15 +435,35 @@ Deno.serve(async (req) => {
       return json({ result: { record: session } });
     }
 
+    // Liveness by id, for the web server's open event streams. A stream holds
+    // the cookie it was opened with; re-authenticating that token after a
+    // rotation would look like token theft and revoke a healthy session.
+    if (action === "session-active") {
+      const sessionId = String(body.sessionId ?? "");
+      const { data: session, error } = await supabase
+        .from("web_sessions")
+        .select("id,expires_at")
+        .eq("id", sessionId)
+        .is("revoked_at", null)
+        .maybeSingle();
+      if (error) throw error;
+      const active = !!session && Date.parse(String(session.expires_at)) > Date.now();
+      return json({ active });
+    }
+
     if (action === "read-secret") {
       const sessionId = String(body.sessionId ?? "");
       const { data: session } = await supabase
         .from("web_sessions")
-        .select("secret_id")
+        .select("secret_id,expires_at")
         .eq("id", sessionId)
         .is("revoked_at", null)
         .maybeSingle();
       if (!session?.secret_id) return json({ secret: null });
+      // An expired session's school tokens are as dead as a revoked one's.
+      if (!session.expires_at || new Date(session.expires_at).getTime() <= Date.now()) {
+        return json({ secret: null });
+      }
 
       const { data: secret, error } = await supabase.rpc("read_provider_secret", {
         p_secret_id: session.secret_id,

@@ -7,9 +7,24 @@ Deno.serve(async (req) => {
   if (options) return options;
 
   try {
+    if (req.method !== "POST") {
+      return json({ error: "Method not allowed" }, 405);
+    }
     const { supabase, user } = await requireUser(req);
     const body = await req.json();
     const serviceURL = requireSafeProviderURL(body.service_url, "StravaCZ service URL");
+    for (const [field, maxLength] of [["session_id", 512], ["canteen_number", 32], ["username", 128]] as const) {
+      const value = body[field];
+      if (typeof value !== "string" || value.length > maxLength) {
+        return json({ error: "Invalid StravaCZ account details" }, 422);
+      }
+    }
+    for (const field of ["display_name", "canteen_name"]) {
+      const value = body[field];
+      if (value != null && (typeof value !== "string" || value.length > 160)) {
+        return json({ error: "Invalid StravaCZ account details" }, 422);
+      }
+    }
 
     const { data: secretID, error: secretError } = await supabase.rpc("store_provider_secret", {
       p_user_id: user.id,

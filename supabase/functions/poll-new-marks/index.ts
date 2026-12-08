@@ -5,13 +5,19 @@ import {
   resolveBakalariPollingSecret,
 } from "../_shared/bakalari-provider-session.ts";
 import { adminClient, providerSecretKey } from "../_shared/client.ts";
-import { errorResponse, handleOptions, json } from "../_shared/http.ts";
+import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
+import { firstJSONObject, readLimitedText } from "../_shared/provider-response.ts";
 import { markCandidates } from "../_shared/marks.ts";
-import { requireSafeProviderURL } from "../_shared/provider-url.ts";
+import { requireProviderHost, requireSafeProviderURL } from "../_shared/provider-url.ts";
 
 const POLL_LEASE_MS = 10 * 60 * 1000;
 const PROVIDER_REQUEST_BUDGET_MS = 30_000;
 const POLL_BATCH_BUDGET_MS = 60_000;
+// A school's whole mark list is tens of kilobytes. Anything far beyond that is
+// not a school, and one account must not be able to exhaust the shared worker.
+const MAX_PROVIDER_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_SUBJECTS = 80;
+const MAX_MARKS = 4_000;
 
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -29,6 +35,8 @@ Deno.serve(async (req) => {
       .in("provider", ["bakalari", "eduPage"])
       .eq("status", "active")
       .or(`next_poll_at.is.null,next_poll_at.lte.${now.toISOString()}`)
+      // Longest-waiting first, so a slow or failing account cannot starve the rest.
+      .order("next_poll_at", { ascending: true, nullsFirst: true })
       .limit(50);
     if (error) throw error;
 
@@ -61,7 +69,8 @@ async function pollAccount(supabase: ReturnType<typeof adminClient>, account: Re
     const marksResponse = await fetchMarks(
       supabase, account, secret, AbortSignal.timeout(PROVIDER_REQUEST_BUDGET_MS),
     );
-    const subjects = marksResponse.Subjects ?? [];
+    const subjects = Array.isArray(marksResponse?.Subjects) ? marksResponse.Subjects : [];
+    assertReasonableMarkList(subjects);
 
     for (const subject of subjects) {
       await recordGradeHistory(supabase, account, subject);
@@ -83,7 +92,8 @@ async function pollAccount(supabase: ReturnType<typeof adminClient>, account: Re
 
     return { accountID: account.id, newMarks: eventIDs.length, baseline: recorded.baseline, skipped: recorded.skipped };
   } catch (error) {
-    const failureCount = (account.failure_count ?? 0) + 1;
+    // The lease already counted this attempt.
+    const failureCount = Math.max(1, account.failure_count ?? 1);
     const authenticationFailure = isProviderAuthenticationError(error);
     const requiresAction = authenticationFailure && failureCount >= 3;
     const { error: failureError } = await supabase
@@ -114,9 +124,14 @@ async function leaseAccount(
   account: Record<string, any>,
 ) {
   const now = new Date();
+  // Count the attempt before it runs. A poll that kills the worker (timeout,
+  // memory) never reaches the catch block, so without this it would be retried
+  // every lease period forever. A successful poll resets the count to zero.
+  const failureCount = (account.failure_count ?? 0) + 1;
+  const leaseUntil = Math.max(now.getTime() + POLL_LEASE_MS, backoffDate(failureCount).getTime());
   const { data, error } = await supabase
     .from("linked_accounts")
-    .update({ next_poll_at: new Date(now.getTime() + POLL_LEASE_MS).toISOString() })
+    .update({ failure_count: failureCount, next_poll_at: new Date(leaseUntil).toISOString() })
     .eq("id", account.id)
     .eq("secret_id", account.secret_id)
     .eq("status", "active")
@@ -134,6 +149,7 @@ async function fetchMarks(
   signal: AbortSignal,
 ) {
   const baseURL = requireSafeProviderURL(secret.baseURL, "Stored school URL");
+  requireProviderHost(account.provider, baseURL);
 
   if (account.provider === "bakalari") {
     return await fetchBakalariMarks(supabase, account, secret, baseURL, signal);
@@ -171,7 +187,17 @@ async function fetchBakalariMarks(
 
   if (response.status === 401) throw new ProviderAuthenticationError("bakalari_auth_failed");
   if (!response.ok) throw new Error(`bakalari_status_${response.status}`);
-  return await response.json();
+  return JSON.parse(await readLimitedText(response, MAX_PROVIDER_BODY_BYTES));
+}
+
+function assertReasonableMarkList(subjects: Record<string, any>[]) {
+  let marks = 0;
+  for (const subject of subjects) {
+    marks += Array.isArray(subject?.Marks) ? subject.Marks.length : 0;
+  }
+  if (subjects.length > MAX_SUBJECTS || marks > MAX_MARKS) {
+    throw new Error("provider_mark_list_too_large");
+  }
 }
 
 // Deno's fetch sends `Accept-Language: *` by default. Bakaláři's IIS servers
@@ -237,7 +263,7 @@ async function requestBakalariTokens(baseURL: string, fields: Record<string, str
     );
   }
   if (!response.ok) throw new Error(`bakalari_token_status_${response.status}`);
-  return parseBakalariTokenResponse(await response.json());
+  return parseBakalariTokenResponse(JSON.parse(await readLimitedText(response, 64 * 1024)));
 }
 
 async function persistProviderSecret(
@@ -342,7 +368,7 @@ async function fetchEduPageMarks(secret: Record<string, any>, baseURL: string, s
   }
   if (!response.ok) throw new Error(`edupage_status_${response.status}`);
 
-  const text = await response.text();
+  const text = await readLimitedText(response, MAX_PROVIDER_BODY_BYTES);
   if (text.includes("cmd=MainLogin") || (text.includes('name="username"') && text.includes('name="password"'))) {
     throw new ProviderAuthenticationError("edupage_auth_failed");
   }
@@ -454,54 +480,9 @@ async function invokeSendAPNS(eventIDs: string[]) {
 function assertCronSecret(req: Request) {
   const expected = Deno.env.get("CRON_SECRET");
   if (!expected) throw new Error("Missing CRON_SECRET");
-  if (req.headers.get("x-cron-secret") !== expected) {
+  if (!secretsMatch(req.headers.get("x-cron-secret"), expected)) {
     throw new Response("Invalid cron secret", { status: 401 });
   }
-}
-
-function firstJSONObject(text: string, containingKey: string): Record<string, any> | null {
-  let index = 0;
-  while (index < text.length) {
-    const start = text.indexOf("{", index);
-    if (start === -1) return null;
-    const jsonText = balancedJSONObject(text, start);
-    if (jsonText?.includes(`"${containingKey}"`)) {
-      try {
-        const object = JSON.parse(jsonText);
-        if (object?.[containingKey] != null) return object;
-      } catch {
-        // Keep scanning; EduPage pages often contain several object literals.
-      }
-    }
-    index = start + 1;
-  }
-  return null;
-}
-
-function balancedJSONObject(text: string, start: number) {
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = start; index < text.length; index += 1) {
-    const character = text[index];
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (character === "\\") {
-        escaped = true;
-      } else if (character === '"') {
-        inString = false;
-      }
-    } else if (character === '"') {
-      inString = true;
-    } else if (character === "{") {
-      depth += 1;
-    } else if (character === "}") {
-      depth -= 1;
-      if (depth === 0) return text.slice(start, index + 1);
-    }
-  }
-  return null;
 }
 
 function stringValue(value: unknown) {

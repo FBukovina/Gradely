@@ -83,7 +83,7 @@ sequenceDiagram
 | Variable | Required | Description |
 | --- | --- | --- |
 | `WEB_BFF_GATEWAY_SECRET` | **Recommended** | Shared random secret (`>= 32` chars) authenticating the web BFF to the `web-bff-gateway` Supabase Edge Function so `PROVIDER_SECRET_KEY` and `SUPABASE_SERVICE_ROLE_KEY` never leave Supabase. |
-| `GRADEY_WEB_CSRF_SECRET` | Optional | Separate random secret (`>= 32` chars) for HMAC CSRF derivation; defaults to `WEB_BFF_GATEWAY_SECRET` or `PROVIDER_SECRET_KEY`. |
+| `GRADEY_WEB_CSRF_SECRET` | Optional | Separate random secret (`>= 32` chars) for HMAC CSRF derivation; when unset, a key is derived (HKDF) from `WEB_BFF_GATEWAY_SECRET` or `PROVIDER_SECRET_KEY`, never the raw secret. |
 | `SUPABASE_URL` | **Yes** (prod) | Hosted Gradey Supabase URL (`https://<project-ref>.supabase.co`). |
 | `SUPABASE_ANON_KEY` | **Yes** (prod) | Client-safe Supabase publishable/anon key. |
 | `PROVIDER_SECRET_KEY` | Optional | Only required for direct `SupabaseWebDeviceStore` or standalone `SqliteWebDeviceStore` modes when `WEB_BFF_GATEWAY_SECRET` is not used. |

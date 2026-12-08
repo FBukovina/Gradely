@@ -16,6 +16,8 @@ import { canonicalSchoolBaseURL } from "../_shared/school-account-identity.ts";
 const MAX_FAILED_ATTEMPTS = 5;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 Deno.serve(async (req) => {
   const options = handleOptions(req);
   if (options) return options;
@@ -233,10 +235,17 @@ Deno.serve(async (req) => {
         );
         if (secretError) throw secretError;
 
-        const linkedAccountId = typeof body?.linked_account_id === "string" &&
-            body.linked_account_id.length > 0
-          ? body.linked_account_id
-          : null;
+        // Only the caller's own linked account may be referenced by the session.
+        let linkedAccountId: string | null = null;
+        if (typeof body?.linked_account_id === "string" && UUID_PATTERN.test(body.linked_account_id)) {
+          const { data: ownedAccount } = await supabase
+            .from("linked_accounts")
+            .select("id")
+            .eq("id", body.linked_account_id)
+            .eq("user_id", user.id)
+            .maybeSingle();
+          linkedAccountId = ownedAccount?.id ?? null;
+        }
         const placeholderHash = await sha256Hex(crypto.randomUUID() + crypto.randomUUID());
         const placeholderCsrf = await sha256Hex(crypto.randomUUID() + crypto.randomUUID());
 

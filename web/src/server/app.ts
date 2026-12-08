@@ -163,10 +163,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
     const cookies = parseCookies(c.req.header("cookie") ?? null);
     const cookieName = sessionCookieName(secure);
-    const rawToken =
-      cookies[cookieName] ??
-      cookies["__Host-gradey_session"] ??
-      cookies["gradey_session"];
+    // Only the name for this mode. Accepting the unprefixed name over HTTPS
+    // would let any sibling subdomain plant a session cookie, which is exactly
+    // what the __Host- prefix prevents.
+    const rawToken = cookies[cookieName];
     if (!rawToken) return null;
 
     const device = parseBrowserDeviceMetadata(c.req.raw.headers);
@@ -227,11 +227,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   const readBrowserPairingSecret = (c: any): string | undefined => {
     const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
     const cookies = parseCookies(c.req.header("cookie") ?? null);
-    return (
-      cookies[pairingCookieName(secure)] ??
-      cookies["__Host-gradey_qr"] ??
-      cookies["gradey_qr"]
-    );
+    return cookies[pairingCookieName(secure)];
   };
 
   const requireMobileAuth = async (c: any): Promise<AuthenticatedMobileUser> => {
@@ -572,7 +568,12 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
           ? setInterval(async () => {
               if (closed) return;
               try {
-                const stillValid = await resolveBrowserSession(c, false);
+                // By id, never by this stream's cookie: the cookie may have been
+                // rotated since the stream opened, and presenting the old token
+                // would be treated as theft and revoke the session.
+                const stillValid = store.isSessionActive
+                  ? await store.isSessionActive(sessionId)
+                  : true;
                 if (!closed && !stillValid) {
                   emitRevoked({
                     sessionId,
@@ -1061,6 +1062,7 @@ function handleApiError(c: any, error: unknown): Response {
   if (error instanceof PairingStoreError) {
     return c.json({ error: error.message, code: error.code }, error.statusCode);
   }
-  const message = error instanceof Error ? error.message : "Internal server error";
-  return c.json({ error: message }, 500);
+  // Internal messages (database, fetch, parser) stay in the server log.
+  console.error("[gradey-web] request failed:", error instanceof Error ? error.message : error);
+  return c.json({ error: "Internal server error" }, 500);
 }

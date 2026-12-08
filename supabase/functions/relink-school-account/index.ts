@@ -4,6 +4,7 @@ import { errorResponse, handleOptions, json } from "../_shared/http.ts";
 import { containsProviderPassword, hasDedicatedBakalariPollingSession, sanitizeProviderSecret } from "../_shared/provider-secret.ts";
 import {
   providerURLsMatch,
+  requireProviderHost,
   requireSafeProviderURL,
 } from "../_shared/provider-url.ts";
 import {
@@ -67,6 +68,8 @@ Deno.serve(async (req) => {
     if (!providerURLsMatch(suppliedBaseURL, suppliedTokenBaseURL)) {
       return json({ error: "School provider details do not match" }, 422);
     }
+
+    requireProviderHost(provider, suppliedBaseURL);
 
     const tokenBaseURL = canonicalSchoolBaseURL(suppliedTokenBaseURL);
     const baseURL = canonicalSchoolBaseURL(suppliedBaseURL);

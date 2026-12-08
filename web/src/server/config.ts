@@ -1,3 +1,4 @@
+import { hkdfSync } from "node:crypto";
 import { resolve } from "node:path";
 import {
   createGradeyWebApp,
@@ -21,8 +22,11 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
   const port = Number(env.PORT ?? env.GRADEY_WEB_API_PORT ?? "8787");
   const providerSecretKey = env.PROVIDER_SECRET_KEY ?? "";
   const gatewaySecret = env.WEB_BFF_GATEWAY_SECRET ?? "";
+  // Without its own secret, the CSRF key is derived, never reused: the gateway
+  // secret and the provider key guard school tokens and must not double as key
+  // material for values sent to browsers.
   const csrfSecret =
-    env.GRADEY_WEB_CSRF_SECRET ?? (gatewaySecret || providerSecretKey);
+    env.GRADEY_WEB_CSRF_SECRET ?? deriveCsrfSecret(gatewaySecret || providerSecretKey);
   const supabaseUrl = env.SUPABASE_URL ?? "";
   const supabaseAnonKey = env.SUPABASE_ANON_KEY ?? "";
   const supabaseServiceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -79,4 +83,11 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
   });
 
   return { app, port, storeMode };
+}
+
+function deriveCsrfSecret(rootSecret: string): string {
+  if (!rootSecret) return "";
+  return Buffer.from(
+    hkdfSync("sha256", rootSecret, "", "gradey-web-csrf-v1", 32),
+  ).toString("base64url");
 }

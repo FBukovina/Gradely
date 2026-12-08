@@ -100,7 +100,7 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
     init(
         configuration: SupabaseConfiguration? = .fromBundle(),
         sessionStore: any GradeyAuthSessionStoring = GradeyAuthSessionStore(),
-        urlSession: URLSession = .shared,
+        urlSession: URLSession = .gradeyPrivate,
         dateProvider: @escaping () -> Date = Date.init
     ) {
         self.configuration = configuration

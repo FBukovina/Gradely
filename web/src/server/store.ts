@@ -181,6 +181,12 @@ export class PairingEventBus {
 export interface WebDeviceStore {
   readonly events: PairingEventBus;
   readonly isDistributed?: boolean;
+  /**
+   * Whether the session still exists and is not revoked or expired, looked up
+   * by id. Unlike `authenticateWebSession` it presents no token, so it is safe
+   * to call from a long-lived stream whose cookie has since been rotated.
+   */
+  isSessionActive?(sessionId: string): Promise<boolean>;
   createChallenge(params: {
     qrSecretHash: string;
     browserBindingHash: string;
@@ -1373,6 +1379,17 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     };
   }
 
+  async isSessionActive(sessionId: string): Promise<boolean> {
+    const { data, error } = await this.supabase
+      .from("web_sessions")
+      .select("id,expires_at")
+      .eq("id", sessionId)
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (error) throw error;
+    return !!data && Date.parse(String(data.expires_at)) > Date.now();
+  }
+
   async createChallenge(params: {
     qrSecretHash: string;
     browserBindingHash: string;
@@ -1955,6 +1972,14 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
       );
     }
     return data as T;
+  }
+
+  async isSessionActive(sessionId: string): Promise<boolean> {
+    const result = await this.invoke<{ active?: boolean }>("session-active", { sessionId });
+    if (typeof result?.active !== "boolean") {
+      throw new Error("Gateway does not support session-active");
+    }
+    return result.active;
   }
 
   async createChallenge(params: {

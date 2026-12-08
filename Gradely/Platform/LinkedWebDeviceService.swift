@@ -179,7 +179,7 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
     init(
         webConfiguration: GradeyWebConfiguration? = .fromBundle(),
         supabaseConfiguration: SupabaseConfiguration? = .fromBundle(),
-        urlSession: URLSession = .shared,
+        urlSession: URLSession = .gradeyPrivate,
         bakalariClient: (any BakalariClient)? = nil,
         dateProvider: @escaping () -> Date = Date.init
     ) {

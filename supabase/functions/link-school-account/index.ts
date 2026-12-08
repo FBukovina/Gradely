@@ -4,12 +4,19 @@ import { toLinkedAccount } from "../_shared/account-settings.ts";
 import { containsProviderPassword, hasDedicatedBakalariPollingSession, sanitizeProviderSecret } from "../_shared/provider-secret.ts";
 import {
   providerURLsMatch,
+  requireProviderHost,
   requireSafeProviderURL,
 } from "../_shared/provider-url.ts";
 import {
   canonicalSchoolBaseURL,
   canonicalSchoolProviderUserID,
 } from "../_shared/school-account-identity.ts";
+
+const MAX_SCHOOL_ACCOUNTS_PER_USER = 8;
+
+function displayText(value: unknown, maxLength: number) {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+}
 
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -51,6 +58,8 @@ Deno.serve(async (req) => {
       return json({ error: "School provider details do not match" }, 422);
     }
 
+    requireProviderHost(provider, suppliedBaseURL);
+
     const baseURL = canonicalSchoolBaseURL(suppliedBaseURL);
     const tokenBaseURL = canonicalSchoolBaseURL(suppliedTokenBaseURL);
 
@@ -64,6 +73,28 @@ Deno.serve(async (req) => {
       tokenPayload,
     );
 
+    // Every linked account is polled on the shared schedule. Nobody has this
+    // many children or schools; a long list is someone loading the poller.
+    const { count: linkedCount, error: countError } = await supabase
+      .from("linked_accounts")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .in("provider", ["bakalari", "eduPage"]);
+    if (countError) throw countError;
+    if ((linkedCount ?? 0) >= MAX_SCHOOL_ACCOUNTS_PER_USER) {
+      const { data: sameAccount, error: sameError } = await supabase
+        .from("linked_accounts")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("provider", provider)
+        .eq("provider_user_id", providerUserID)
+        .limit(1);
+      if (sameError) throw sameError;
+      if (!sameAccount?.length) {
+        return json({ error: "Too many school accounts. Remove one in Gradey first.", code: "too_many_school_accounts" }, 409);
+      }
+    }
+
     const { data, error } = await supabase.rpc("upsert_school_link", {
       p_user_id: user.id,
       p_payload: tokenPayload,
@@ -71,8 +102,8 @@ Deno.serve(async (req) => {
       p_provider: provider,
       p_provider_user_id: providerUserID,
       p_base_url: baseURL,
-      p_display_name: body.display_name || provider,
-      p_school_name: body.school_name ?? null,
+      p_display_name: displayText(body.display_name, 120) || provider,
+      p_school_name: displayText(body.school_name, 160) || null,
     });
     if (error) throw error;
 

@@ -78,6 +78,12 @@ AI-related processing also includes authentication identifiers, consent status, 
 
 Only submit information you are authorised to share. AI responses can be inaccurate. Withdrawing AI consent does not itself delete your Gradey ID.
 
+### 3.5a AI connectors — DRAFT, not published
+
+Connecting Gradey to ChatGPT (OpenAI) or Claude (Anthropic) is optional and separate from Gradey AI. You initiate the connection in the AI app and approve that provider in Gradey on iPhone. When you use the connector, the selected provider receives the data returned by the requested read-only tool: school profile information (name, school and class), marks and assignment details, timetable, absences or homework. That provider processes this data under its own terms and privacy controls. Gradey is an unofficial school system client and does not share your school password with its backend or the AI provider.
+
+Gradey fetches school records on demand and does not retain a separate copy of tool outputs or AI conversations. Its Supabase backend stores a separate encrypted school session and hashed connector credentials until revocation or expiry (at most 30 days for a school connection); expiry cleanup runs every 15 minutes. Limited account audit records may be retained for security as described below. Revoke a connection under Linked Devices in Gradey to block future access and remove its stored session secret. Revocation does not delete past AI chats or data the provider already received; manage those in ChatGPT or Claude.
+
 ### 3.6 In-app support
 
 Gradey uses Intercom for support on supported platforms. After the app's age-confirmation step, an unidentified support session may start before you send a message. "Unidentified" does not mean that no technical data is processed.

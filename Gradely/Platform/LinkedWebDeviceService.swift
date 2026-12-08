@@ -33,7 +33,7 @@ struct QRPairingPayload: Equatable, Identifiable, Sendable {
         }
 
         let rawVersion = items.first(where: { $0.name == "v" })?.value ?? "1"
-        guard let parsedVersion = Int(rawVersion), parsedVersion == 1 else {
+        guard let parsedVersion = Int(rawVersion), parsedVersion == 1 || parsedVersion == 2 else {
             return nil
         }
 
@@ -61,8 +61,11 @@ struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
     let deviceLabel: String
     let createdAt: Date
     let expiresAt: Date
+    var kind: String?
+    var clientName: String?
 
     var id: String { challengeID }
+    var isAIConnector: Bool { kind == "ai_connector" }
 
     enum CodingKeys: String, CodingKey {
         case challengeID = "challengeId"
@@ -71,6 +74,8 @@ struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
         case deviceLabel
         case createdAt
         case expiresAt
+        case kind
+        case clientName
     }
 }
 
@@ -86,6 +91,10 @@ struct LinkedWebDevice: Codable, Equatable, Identifiable, Sendable {
     let firstLoginAt: Date
     let lastActiveAt: Date
     let expiresAt: Date
+    var kind: String?
+    var clientName: String?
+
+    var isAIConnector: Bool { kind == "ai_connector" }
 
     var browserAndDeviceTitle: String {
         let trimmedLabel = deviceLabel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -200,18 +209,24 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
     }
 
     func inspectChallenge(_ payload: QRPairingPayload, gradeySession: GradeyAuthSession) async throws -> WebPairingChallengePreview {
-        try await send(
+        let result: WebPairingChallengePreview = try await send(
             endpoint: .inspect,
             gradeySession: gradeySession,
-            body: ChallengeSecretRequest(challengeId: payload.challengeID, qrSecret: payload.qrSecret)
+            body: ChallengeSecretRequest(challengeId: payload.challengeID, qrSecret: payload.qrSecret),
+            aiConnector: payload.version == 2
         )
+        guard result.isAIConnector == (payload.version == 2) else {
+            throw LinkedWebDeviceError.invalidQRCode
+        }
+        return result
     }
 
     func rejectChallenge(_ payload: QRPairingPayload, gradeySession: GradeyAuthSession) async throws {
         let _: EmptyObjectResponse = try await send(
             endpoint: .reject,
             gradeySession: gradeySession,
-            body: ChallengeSecretRequest(challengeId: payload.challengeID, qrSecret: payload.qrSecret)
+            body: ChallengeSecretRequest(challengeId: payload.challengeID, qrSecret: payload.qrSecret),
+            aiConnector: payload.version == 2
         )
     }
 
@@ -221,7 +236,7 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
         user: UserResponse?,
         gradeySession: GradeyAuthSession
     ) async throws -> LinkedWebDevice {
-        let dedicatedPayload = try await makeDedicatedWebSessionPayload(from: schoolSession)
+        let dedicatedPayload = try await makeDedicatedWebSessionPayload(from: schoolSession, aiConnector: payload.version == 2)
         let studentName = user?.fullName
             ?? schoolSession.eduPage?.activeStudent?.fullName
             ?? schoolSession.linkedAccountDisplayName
@@ -244,7 +259,8 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
         let response: ApproveDeviceResponse = try await send(
             endpoint: .approve,
             gradeySession: gradeySession,
-            body: request
+            body: request,
+            aiConnector: payload.version == 2
         )
         return response.device
     }
@@ -270,13 +286,36 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
     /// linked web session never shares rotating refresh tokens with this phone or the
     /// background poller, and never sends raw credentials to Gradey servers.
     private func makeDedicatedWebSessionPayload(
-        from session: StoredSession
+        from session: StoredSession, aiConnector: Bool
     ) async throws -> ProviderSecretSanitizer.SchoolPayload {
         guard webConfiguration != nil || (supabaseConfiguration?.isConfigured == true) else {
             throw GradeyAuthError.notConfigured
         }
         guard session.provider == .bakalari else {
-            return ProviderSecretSanitizer.schoolPayload(from: session)
+            guard aiConnector else { return ProviderSecretSanitizer.schoolPayload(from: session) }
+            guard let previous = session.eduPage else { throw SchoolAuthenticationError.deviceSignInRequired }
+            let client = URLSessionEduPageClient(isolatedCookies: true)
+            let result = try await client.beginLogin(baseURL: session.baseURL, username: previous.username, password: previous.password)
+            let fresh: EduPageSessionData
+            switch result {
+            case .authenticated(let data):
+                fresh = data
+            case .studentSelection:
+                guard let student = previous.activeStudent else { throw SchoolAuthenticationError.invalidStudent }
+                fresh = try await client.selectStudent(student.id)
+            case .twoFactor:
+                throw SchoolAuthenticationError.twoFactorRequired
+            }
+            guard !fresh.sessionID.isEmpty, fresh.sessionID != previous.sessionID,
+                  (fresh.activeStudent?.id ?? fresh.userID) == (previous.activeStudent?.id ?? previous.userID)
+            else { throw SchoolAuthenticationError.deviceSignInRequired }
+            var dedicated = session
+            dedicated.accessToken = fresh.sessionID
+            dedicated.refreshToken = ""
+            dedicated.eduPage = fresh
+            var sanitized = ProviderSecretSanitizer.schoolPayload(from: dedicated)
+            sanitized.webSessionEstablishedAt = dateProvider()
+            return sanitized
         }
         guard let credentials = session.bakalari,
               !credentials.username.isEmpty,
@@ -322,9 +361,10 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
     private func send<Response: Decodable, Body: Encodable>(
         endpoint: Endpoint,
         gradeySession: GradeyAuthSession,
-        body: Body?
+        body: Body?,
+        aiConnector: Bool = false
     ) async throws -> Response {
-        let request = try buildRequest(endpoint: endpoint, gradeySession: gradeySession, body: body)
+        let request = try buildRequest(endpoint: endpoint, gradeySession: gradeySession, body: body, aiConnector: aiConnector)
         let (data, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LinkedWebDeviceError.server(AppL10n.string("gradey.account.error.invalidResponse"))
@@ -346,13 +386,14 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
     private func buildRequest<Body: Encodable>(
         endpoint: Endpoint,
         gradeySession: GradeyAuthSession,
-        body: Body?
+        body: Body?,
+        aiConnector: Bool
     ) throws -> URLRequest {
         let url: URL
         let method: String
         var extraHeaders: [String: String] = [:]
 
-        if let webConfiguration {
+        if let webConfiguration, !aiConnector {
             switch endpoint {
             case .listDevices:
                 url = webConfiguration.baseURL.appending(path: "api/mobile/devices")
@@ -409,6 +450,9 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
         request.setValue(gradeySession.authorizationHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("tokens-only-v1", forHTTPHeaderField: "x-gradey-provider-session")
+        if aiConnector {
+            request.setValue("v1", forHTTPHeaderField: "x-gradey-ai-consent")
+        }
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }

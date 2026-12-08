@@ -12,6 +12,7 @@ struct LinkedDevicesSettingsDetail: View {
     let onLeaveGuestMode: () -> Void
 
     @State private var isScannerPresented = false
+    @State private var isConnectorHelpPresented = false
     @State private var devicePendingRevoke: LinkedWebDevice?
     @State private var isRevokeAllConfirmationPresented = false
 
@@ -21,8 +22,13 @@ struct LinkedDevicesSettingsDetail: View {
                 guestModePrompt
             } else {
                 heroActionSection
+                connectorHelpRow
                 activeSessionsSection
+                aiConnectorsSection
             }
+        }
+        .sheet(isPresented: $isConnectorHelpPresented) {
+            AIConnectorSettingsSheet()
         }
         .sheet(isPresented: $isScannerPresented) {
             QRDeviceScannerSheet { rawCode in
@@ -207,7 +213,7 @@ struct LinkedDevicesSettingsDetail: View {
                 }
             }
 
-            if viewModel.devices.isEmpty && !viewModel.isLoading {
+            if browserDevices.isEmpty && !viewModel.isLoading {
                 SettingsSurface {
                     HStack(spacing: Spacing.md) {
                         SettingsIcon(name: "laptop", color: .secondary)
@@ -222,18 +228,10 @@ struct LinkedDevicesSettingsDetail: View {
                     }
                 }
                 .accessibilityIdentifier("linkedDevicesEmptyState")
-            } else if !viewModel.devices.isEmpty {
-                SettingsSurface(padding: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(viewModel.devices.enumerated()), id: \.element.id) { index, device in
-                            if index > 0 {
-                                SettingsRowDivider()
-                            }
-                            deviceRow(device)
-                        }
-                    }
-                }
-
+            } else if !browserDevices.isEmpty {
+                deviceList(browserDevices)
+            }
+            if !viewModel.devices.isEmpty {
                 SettingsSurface(padding: 0) {
                     Button {
                         isRevokeAllConfirmationPresented = true
@@ -254,6 +252,46 @@ struct LinkedDevicesSettingsDetail: View {
         }
     }
 
+    private var browserDevices: [LinkedWebDevice] { viewModel.devices.filter { !$0.isAIConnector } }
+
+    private var aiConnectorsSection: some View {
+        let devices = viewModel.devices.filter(\.isAIConnector)
+        return VStack(alignment: .leading, spacing: Spacing.md) {
+            DetailSectionHeader(title: "settings.linkedDevices.ai.section")
+            if devices.isEmpty && !viewModel.isLoading {
+                SettingsSurface {
+                    Text("settings.linkedDevices.ai.empty")
+                        .foregroundStyle(.secondary)
+                }
+            } else if !devices.isEmpty {
+                deviceList(devices)
+            }
+        }
+    }
+
+    private func deviceList(_ devices: [LinkedWebDevice]) -> some View {
+        SettingsSurface(padding: 0) {
+            VStack(spacing: 0) {
+                ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
+                    if index > 0 { SettingsRowDivider() }
+                    deviceRow(device)
+                }
+            }
+        }
+    }
+
+    private var connectorHelpRow: some View {
+        SettingsSurface(padding: 0) {
+            Button {
+                isConnectorHelpPresented = true
+            } label: {
+                SettingsActionRow(title: "settings.linkedDevices.ai.connect", iconName: "link-01", tint: Brand.primary)
+                    .settingsRowInsets()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private func deviceRow(_ device: LinkedWebDevice) -> some View {
         let isRevoking = viewModel.revokingDeviceIDs.contains(device.id)
 
@@ -262,7 +300,7 @@ struct LinkedDevicesSettingsDetail: View {
                 SettingsIcon(name: device.hugeiconName)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: device.browserName)
+                    Text(verbatim: device.clientName ?? device.browserName)
                         .font(.gradely(.body).weight(.semibold))
                         .foregroundStyle(.primary)
 
@@ -319,6 +357,44 @@ struct LinkedDevicesSettingsDetail: View {
     }
 }
 
+private struct AIConnectorSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    private let connectorURL = "https://gradey.openside.tech/mcp"
+
+    var body: some View {
+        ModalNavigationContainer {
+            ZStack {
+                SettingsBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.xl) {
+                        SettingsModalHeader(title: "settings.linkedDevices.ai.connect") { dismiss() }
+                        SettingsSurface {
+                            VStack(alignment: .leading, spacing: Spacing.md) {
+                                Text(verbatim: connectorURL)
+                                    .textSelection(.enabled)
+                                #if os(iOS)
+                                Button {
+                                    UIPasteboard.general.string = connectorURL
+                                    copied = true
+                                } label: {
+                                    Text(copied ? "settings.linkedDevices.ai.copied" : "settings.linkedDevices.ai.copy")
+                                }
+                                #endif
+                            }
+                        }
+                        Text("settings.linkedDevices.ai.chatgpt")
+                        Text("settings.linkedDevices.ai.claude")
+                        Text("settings.linkedDevices.ai.steps")
+                        Text("settings.linkedDevices.ai.disclosure")
+                    }
+                    .padding()
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Pairing Confirmation Sheet
 
 private struct LinkWebDeviceConfirmationSheet: View {
@@ -336,7 +412,7 @@ private struct LinkWebDeviceConfirmationSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.xl) {
-                        SettingsModalHeader(title: "settings.linkedDevices.confirm.title") {
+                        SettingsModalHeader(title: approval.preview.isAIConnector ? "settings.linkedDevices.ai.approve" : "settings.linkedDevices.confirm.title") {
                             Task { await onCancel() }
                         }
 
@@ -351,11 +427,13 @@ private struct LinkWebDeviceConfirmationSheet: View {
                                 }
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: approval.preview.browserName)
+                                    Text(verbatim: approval.preview.clientName ?? approval.preview.browserName)
                                         .font(.gradely(.title3).weight(.bold))
-                                    Text(verbatim: approval.preview.osName)
-                                        .font(.gradely(.subheadline))
-                                        .foregroundStyle(.secondary)
+                                    if !approval.preview.isAIConnector {
+                                        Text(verbatim: approval.preview.osName)
+                                            .font(.gradely(.subheadline))
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
@@ -363,14 +441,16 @@ private struct LinkWebDeviceConfirmationSheet: View {
                         SettingsSurface {
                             VStack(alignment: .leading, spacing: Spacing.md) {
                                 SettingsValueRow(
-                                    title: "settings.linkedDevices.confirm.browser",
-                                    value: approval.preview.browserName
+                                    title: approval.preview.isAIConnector ? "settings.linkedDevices.ai.provider" : "settings.linkedDevices.confirm.browser",
+                                    value: approval.preview.clientName ?? approval.preview.browserName
                                 )
-                                Divider()
-                                SettingsValueRow(
-                                    title: "settings.linkedDevices.confirm.os",
-                                    value: approval.preview.osName
-                                )
+                                if !approval.preview.isAIConnector {
+                                    Divider()
+                                    SettingsValueRow(
+                                        title: "settings.linkedDevices.confirm.os",
+                                        value: approval.preview.osName
+                                    )
+                                }
                                 if let schoolSummary, !schoolSummary.isEmpty {
                                     Divider()
                                     SettingsValueRow(
@@ -382,7 +462,7 @@ private struct LinkWebDeviceConfirmationSheet: View {
                         }
 
                         Label {
-                            Text("settings.linkedDevices.confirm.securityNote")
+                            Text(approval.preview.isAIConnector ? "settings.linkedDevices.ai.disclosure" : "settings.linkedDevices.confirm.securityNote")
                                 .fixedSize(horizontal: false, vertical: true)
                         } icon: {
                             GradelyIcon("security-check", size: 16)

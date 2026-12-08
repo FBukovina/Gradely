@@ -17,6 +17,7 @@ import {
   shiftIsoDays,
 } from "../shared/schoolMath.ts";
 import { requireSafeProviderURL, sha256Hex } from "./security.ts";
+import { eduPageAbsences, eduPageMarks, eduPageTimetable, record } from "./eduPageConnector.ts";
 import type { StoredWebSession, WebDeviceStore } from "./store.ts";
 
 // Bakaláři's IIS servers answer HTTP 500 to Accept-Language: * (see poll-new-marks/index.ts).
@@ -29,6 +30,8 @@ export class ProviderReauthRequiredError extends Error {
     super(message);
   }
 }
+
+export class ProviderDataUnavailableError extends Error {}
 
 export type FetchLike = typeof fetch;
 
@@ -164,6 +167,10 @@ export class SchoolProviderProxy {
 
   async fetchMarks(session: StoredWebSession, now: Date = new Date()): Promise<MarksSnapshot> {
     if (session.provider === "eduPage") {
+      if (session.kind === "ai_connector") {
+        const edu = await this.eduPageConnectorSession(session, now);
+        return eduPageMarks(await edu.request("znamky/", { barNoSkin: "1" }), edu.data);
+      }
       const secret = await this.ensureValidSecret(session, false, now);
       const baseURL = canonicalSchoolDirectoryURL(
         requireSafeProviderURL(secret.baseURL ?? session.baseURL, "School URL"),
@@ -177,6 +184,11 @@ export class SchoolProviderProxy {
 
   async fetchAbsences(session: StoredWebSession, now: Date = new Date()): Promise<AbsenceSnapshot> {
     if (session.provider === "eduPage") {
+      if (session.kind === "ai_connector") {
+        const edu = await this.eduPageConnectorSession(session, now);
+        const html = await edu.request("dashboard/eb.php", { ebuid: edu.student, mode: "attendance" });
+        return eduPageAbsences(html, edu.student);
+      }
       return {
         percentageThreshold: null,
         absences: [],
@@ -195,6 +207,20 @@ export class SchoolProviderProxy {
   ): Promise<TimetableWeek> {
     const monday = mondayOfWeek(dateOrMonday);
     if (session.provider === "eduPage") {
+      if (session.kind === "ai_connector") {
+        if (kind !== "weekly") throw new ProviderDataUnavailableError();
+        const edu = await this.eduPageConnectorSession(session, now);
+        const dashboard = await edu.request("dashboard/eb.php", { mode: "ttday" });
+        const sequence = [...dashboard.matchAll(/gpid="?(\d+)/g)].at(-1)?.[1];
+        const gsh = dashboard.match(/gsh=([^&"' >]+)/)?.[1] ??
+          dashboard.match(/gsechash="([^"]+)"/)?.[1] ?? String(edu.data.gsecHash ?? "");
+        if (!sequence || !gsh) throw new ProviderDataUnavailableError();
+        const html = await edu.request("gcall", {}, new URLSearchParams({
+          gpid: String(Number(sequence) + 1), gsh, action: "loadData", user: edu.student,
+          changes: "{}", date: monday, dateto: shiftIsoDays(monday, 6), _LJSL: "4096",
+        }));
+        return eduPageTimetable(html, edu.data, monday, now);
+      }
       return { weekStart: monday, kind, hours: [], days: [] };
     }
     const raw =
@@ -211,6 +237,7 @@ export class SchoolProviderProxy {
     now: Date = new Date(),
   ): Promise<HomeworkSnapshot> {
     if (session.provider === "eduPage") {
+      if (session.kind === "ai_connector") throw new ProviderDataUnavailableError();
       return { homeworks: [] };
     }
     const raw = await this.bakalariGet(
@@ -368,6 +395,36 @@ export class SchoolProviderProxy {
 
     await this.store.updateSessionProviderSecret(session.id, session.userId, nextSecret);
     return nextSecret;
+  }
+
+  private async eduPageConnectorSession(session: StoredWebSession, now: Date) {
+    const secret = await this.ensureValidSecret(session, false, now);
+    const data = record(secret.eduPage);
+    const student = String(record(data.activeStudent).id ?? data.userID ?? "");
+    const sessionID = String(data.sessionID ?? "");
+    if (!student || !/^[A-Za-z0-9,-]+$/.test(sessionID)) throw new ProviderReauthRequiredError();
+    const base = canonicalSchoolDirectoryURL(requireSafeProviderURL(secret.baseURL ?? session.baseURL, "School URL"));
+    const request = async (path: string, query: Record<string, string>, body?: URLSearchParams) => {
+      const url = new URL(path, base);
+      url.search = new URLSearchParams(query).toString();
+      const response = await this.fetchImpl(url, {
+        method: body ? "POST" : "GET", body,
+        headers: { Cookie: "PHPSESSID=" + sessionID }, redirect: "manual",
+        signal: AbortSignal.timeout(SCHOOL_REQUEST_TIMEOUT_MS),
+      });
+      if (response.status === 401 || response.status === 403 ||
+          (response.status >= 300 && response.status < 400 &&
+            /(?:\/login|cmd=MainLogin)/i.test(response.headers.get("Location") ?? ""))) {
+        throw new ProviderReauthRequiredError();
+      }
+      if (!response.ok) throw new Error("EduPage school request failed");
+      const text = await response.text();
+      if (text.includes('name="username"') && text.includes('name="password"')) {
+        throw new ProviderReauthRequiredError();
+      }
+      return text;
+    };
+    return { data, student, request };
   }
 
   private async fetchEduPageMarksRaw(

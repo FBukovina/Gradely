@@ -218,6 +218,8 @@ export interface QRChallengeStatusResponse {
 }
 
 export interface MobileChallengePreview {
+  kind?: "browser" | "ai_connector";
+  clientName?: string | null;
   challengeId: string;
   browserName: string;
   osName: string;
@@ -227,6 +229,8 @@ export interface MobileChallengePreview {
 }
 
 export interface LinkedWebDevice {
+  kind?: "browser" | "ai_connector" | "demo";
+  clientName?: string | null;
   id: string;
   provider: SchoolProvider;
   studentName: string;

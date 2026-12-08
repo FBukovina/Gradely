@@ -84,6 +84,8 @@ function mapChallenge(row: Record<string, unknown>) {
 function mapSession(row: Record<string, unknown>) {
   return {
     id: String(row.id),
+    kind: String(row.kind ?? "browser"),
+    clientName: row.client_name ?? null,
     userId: String(row.user_id),
     linkedAccountId: row.linked_account_id ? String(row.linked_account_id) : null,
     provider: String(row.provider),
@@ -133,6 +135,8 @@ function toSessionSummary(s: ReturnType<typeof mapSession>) {
 function toLinkedWebDevice(s: ReturnType<typeof mapSession>) {
   return {
     id: s.id,
+    kind: s.kind,
+    clientName: s.clientName,
     provider: s.provider,
     studentName: s.studentName,
     className: s.className,
@@ -193,6 +197,79 @@ Deno.serve(async (req) => {
     const nowMs = now.getTime();
     const nowIso = now.toISOString();
 
+    if (action === "oauth-register") {
+      const { error } = await supabase.from("web_oauth_clients").insert({
+        id: body.id, redirect_uris: body.redirectUris,
+      });
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    if (action === "oauth-client") {
+      const { data, error } = await supabase.from("web_oauth_clients")
+        .select("redirect_uris").eq("id", body.id).maybeSingle();
+      if (error) throw error;
+      return json(data?.redirect_uris ?? null);
+    }
+
+    if (action === "oauth-begin") {
+      const { data, error } = await supabase.from("web_pairing_challenges").insert({
+        kind: "ai_connector",
+        client_name: body.clientName,
+        browser_name: body.clientName,
+        device_label: body.clientName,
+        os_name: "AI",
+        user_agent_family: "oauth:ai",
+        qr_secret_hash: body.qrHash,
+        browser_binding_hash: body.bindingHash,
+        expires_at: new Date(nowMs + 3 * 60_000).toISOString(),
+      }).select("id,expires_at").single();
+      if (error || !data) throw error ?? new Error("Unable to start OAuth pairing");
+      const { error: requestError } = await supabase.from("web_oauth_requests").insert({
+        id: data.id,
+        client_id: body.clientId,
+        client_name: body.clientName,
+        redirect_uri: body.redirectUri,
+        state: body.state,
+        pkce: body.pkce,
+        scope: body.scope,
+        resource: body.resource,
+        expires_at: data.expires_at,
+      });
+      if (requestError) throw requestError;
+      return json({ id: data.id });
+    }
+
+    if (action === "oauth-complete") {
+      const { data, error } = await supabase.rpc("web_oauth_complete", {
+        p_request_id: body.id, p_binding_hash: body.bindingHash,
+        p_code_hash: body.codeHash, p_demo: body.demo,
+      });
+      if (error) throw error;
+      return json(data);
+    }
+
+    if (action === "oauth-exchange") {
+      const { data, error } = await supabase.rpc("web_oauth_exchange", {
+        p_grant: body.grant, p_client_id: body.clientId, p_resource: body.resource,
+        p_hash: body.hash, p_redirect_uri: body.redirectUri, p_pkce: body.pkce,
+        p_access_hash: body.accessHash, p_refresh_hash: body.refreshHash,
+      });
+      if (error) throw error;
+      return json(data);
+    }
+
+    if (action === "oauth-session") {
+      const { data, error } = await supabase.from("web_oauth_tokens")
+        .select("web_sessions!inner(*)").eq("hash", body.hash).eq("resource", body.resource)
+        .eq("kind", "access").gt("expires_at", nowIso)
+        .in("web_sessions.kind", ["ai_connector", "demo"])
+        .gt("web_sessions.expires_at", nowIso).is("web_sessions.revoked_at", null).maybeSingle();
+      if (error) throw error;
+      const session = data?.web_sessions as unknown as Record<string, unknown> | undefined;
+      return json(session && (session.kind === "demo" || session.secret_id) ? mapSession(session) : null);
+    }
+
     if (action === "create-challenge") {
       const expiresAt = new Date(nowMs + QR_CHALLENGE_TTL_MS).toISOString();
       const { data, error } = await supabase
@@ -221,6 +298,7 @@ Deno.serve(async (req) => {
         .from("web_pairing_challenges")
         .select("*")
         .eq("id", challengeId)
+        .eq("kind", "browser")
         .maybeSingle();
       if (error) throw error;
       if (!data) {
@@ -262,6 +340,7 @@ Deno.serve(async (req) => {
         .from("web_pairing_challenges")
         .select("*")
         .eq("id", challengeId)
+        .eq("kind", "browser")
         .maybeSingle();
       if (error) throw error;
       if (!data) {
@@ -323,6 +402,7 @@ Deno.serve(async (req) => {
           rotated_at: nowIso,
         })
         .eq("id", challenge.webSessionId)
+        .eq("kind", "browser")
         .is("revoked_at", null)
         .select("*")
         .maybeSingle();
@@ -351,6 +431,7 @@ Deno.serve(async (req) => {
         .from("web_sessions")
         .select("*")
         .eq("session_token_hash", incomingHash)
+        .eq("kind", "browser")
         .is("revoked_at", null)
         .maybeSingle();
 
@@ -360,6 +441,7 @@ Deno.serve(async (req) => {
           .from("web_sessions")
           .select("*")
           .eq("previous_session_token_hash", incomingHash)
+          .eq("kind", "browser")
           .is("revoked_at", null)
           .maybeSingle();
         if (prev.data) {
@@ -457,6 +539,7 @@ Deno.serve(async (req) => {
         .from("web_sessions")
         .select("secret_id,expires_at")
         .eq("id", sessionId)
+        .neq("kind", "demo")
         .is("revoked_at", null)
         .maybeSingle();
       if (!session?.secret_id) return json({ secret: null });

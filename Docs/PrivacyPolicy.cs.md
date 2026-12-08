@@ -78,6 +78,12 @@ Zpracování související s AI zahrnuje také autentizační identifikátory, s
 
 Odesílejte jen informace, které jste oprávněni sdílet. Odpovědi AI mohou být nepřesné. Odvolání souhlasu s AI samo o sobě vaše Gradey ID nesmaže.
 
+### 3.5a AI konektory — KONCEPT, nezveřejněno
+
+Propojení Gradey s ChatGPT (OpenAI) nebo Claude (Anthropic) je volitelné a oddělené od Gradey AI. Připojení zahájíte v aplikaci AI a konkrétního poskytovatele schválíte v Gradey na iPhonu. Při použití konektoru obdrží zvolený poskytovatel údaje vrácené požadovaným nástrojem pro čtení: školní profil (jméno, škola a třída), známky a podrobnosti k nim, rozvrh, absenci nebo domácí úkoly. Poskytovatel tyto údaje zpracovává podle vlastních podmínek a nastavení soukromí. Gradey je neoficiální klient školního systému. Školní heslo neposílá svému backendu ani poskytovateli AI.
+
+Gradey načítá školní záznamy na požádání a neukládá samostatnou kopii výstupů konektoru ani konverzací s AI. Backend v Supabase uchovává samostatnou šifrovanou školní relaci a otisky přihlašovacích tokenů konektoru do odvolání nebo vypršení platnosti (nejvýše 30 dnů pro školní připojení); úklid vypršených relací probíhá každých 15 minut. Omezené auditní záznamy účtu lze ponechat kvůli zabezpečení, jak je popsáno níže. Odebráním konektoru v Propojených zařízeních v Gradey zablokujete další přístup a odstraníte uložené tajné údaje relace. Odebrání nesmaže dřívější konverzace ani údaje, které poskytovatel již obdržel. Spravujte je přímo v ChatGPT nebo Claude.
+
 ### 3.6 Podpora v aplikaci
 
 Gradey na podporovaných platformách používá pro podporu službu Intercom. Po kroku s potvrzením věku v aplikaci se může ještě předtím, než napíšete, založit neidentifikovaná relace podpory. „Neidentifikovaná“ neznamená, že se nezpracovávají žádné technické údaje.

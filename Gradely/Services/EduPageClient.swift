@@ -33,15 +33,18 @@ actor URLSessionEduPageClient: EduPageClient {
     }
 
     private let urlSession: URLSession
-    private let cookieStorage: HTTPCookieStorage
+    private let cookieStorage: HTTPCookieStorage?
     private var pendingLogin: PendingLogin?
     private var pendingSessionData: EduPageSessionData?
 
-    init(configuration: URLSessionConfiguration = .ephemeral) {
-        let cookieStorage = HTTPCookieStorage.sharedCookieStorage(
+    init(configuration: URLSessionConfiguration = .ephemeral, isolatedCookies: Bool = false) {
+        let configuration = isolatedCookies ? URLSessionConfiguration.ephemeral : configuration
+        let cookieStorage = isolatedCookies ? configuration.httpCookieStorage : HTTPCookieStorage.sharedCookieStorage(
             forGroupContainerIdentifier: "com.bukovinafilip.Gradely.EduPage.Ephemeral"
         )
-        cookieStorage.cookies?.forEach(cookieStorage.deleteCookie)
+        if let cookieStorage {
+            cookieStorage.cookies?.forEach(cookieStorage.deleteCookie)
+        }
         configuration.httpCookieStorage = cookieStorage
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
@@ -622,8 +625,8 @@ actor URLSessionEduPageClient: EduPageClient {
     }
 
     private func currentSessionID(baseURL: URL) -> String? {
-        cookieStorage.cookies(for: baseURL)?.first(where: { $0.name == "PHPSESSID" })?.value
-            ?? cookieStorage.cookies?.first(where: { $0.name == "PHPSESSID" })?.value
+        cookieStorage?.cookies(for: baseURL)?.first(where: { $0.name == "PHPSESSID" })?.value
+            ?? cookieStorage?.cookies?.first(where: { $0.name == "PHPSESSID" })?.value
     }
 
     private func setSessionCookie(_ sessionID: String, baseURL: URL) {
@@ -636,11 +639,13 @@ actor URLSessionEduPageClient: EduPageClient {
                 .secure: "TRUE"
               ])
         else { return }
-        cookieStorage.setCookie(cookie)
+        cookieStorage?.setCookie(cookie)
     }
 
     private func clearCookies() {
-        cookieStorage.cookies?.forEach(cookieStorage.deleteCookie)
+        if let cookieStorage {
+            cookieStorage.cookies?.forEach(cookieStorage.deleteCookie)
+        }
     }
 }
 

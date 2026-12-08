@@ -1,6 +1,6 @@
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-gradey-provider-session",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-gradey-provider-session, x-gradey-ai-consent",
 };
 
 export function json(data: unknown, status = 200) {

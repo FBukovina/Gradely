@@ -280,6 +280,12 @@ struct SubjectsView: View {
                 }
                 return firstAverage < secondAverage
             }
+        case .date:
+            // The timeline lists marks, not subjects; this order only picks
+            // the subject a wide layout opens first.
+            return subjects.sorted {
+                $0.trimmedName.localizedCaseInsensitiveCompare($1.trimmedName) == .orderedAscending
+            }
         }
     }
 
@@ -298,6 +304,8 @@ struct SubjectsView: View {
 private enum SubjectSortMode: String, CaseIterable, Identifiable, Hashable {
     case focus
     case average
+    /// Every mark from every subject on one timeline, newest day first.
+    case date
 
     var id: String { rawValue }
 
@@ -305,7 +313,57 @@ private enum SubjectSortMode: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .focus: AppL10n.string("marks.sort.focus")
         case .average: AppL10n.string("marks.sort.average")
+        case .date: AppL10n.string("marks.sort.date")
         }
+    }
+}
+
+// MARK: - Mark timeline
+
+/// A mark on the Date timeline, with the subject it belongs to.
+private struct MarkTimelineEntry: Identifiable {
+    let mark: Mark
+    let subject: Subject
+    let date: Date?
+
+    var id: String { subject.id + "-" + mark.id }
+}
+
+/// One day of the Date timeline; `date` is nil for marks without a usable date.
+private struct MarkTimelineDay: Identifiable {
+    let date: Date?
+    let entries: [MarkTimelineEntry]
+
+    var id: String { date.map { String($0.timeIntervalSinceReferenceDate) } ?? "undated" }
+
+    /// Same day titles as the Planner: "Today", then "Monday 1. 12.".
+    var title: String {
+        guard let date else { return AppL10n.string("marks.timeline.undated") }
+        if Calendar.current.isDateInToday(date) { return AppL10n.string("timetable.today") }
+        let weekday = date.formatted(Date.FormatStyle(locale: AppLanguageOverride.locale).weekday(.wide))
+        return weekday.prefix(1).uppercased() + weekday.dropFirst() + " " + SchoolDateFormatting.shortDate(date)
+    }
+
+    /// Every mark from every subject grouped by day, newest first; marks
+    /// without a usable date come last. One row per mark id, the latest edit
+    /// winning, as on the subject page.
+    static func days(for subjects: [Subject], calendar: Calendar = .current) -> [MarkTimelineDay] {
+        let entries = subjects.flatMap { subject in
+            Dictionary(grouping: subject.marks, by: \.id).values.compactMap { records in
+                records.max { ($0.editDate ?? "", $0.markText) < ($1.editDate ?? "", $1.markText) }
+            }.map { MarkTimelineEntry(mark: $0, subject: subject, date: MarkDateFormatter.date(from: $0.markDate)) }
+        }
+        return Dictionary(grouping: entries) { $0.date.map(calendar.startOfDay(for:)) }
+            .map { day, entries in
+                MarkTimelineDay(date: day, entries: entries.sorted { lhs, rhs in
+                    if lhs.date != rhs.date {
+                        return (lhs.date ?? .distantPast) > (rhs.date ?? .distantPast)
+                    }
+                    let order = lhs.subject.trimmedName.localizedCaseInsensitiveCompare(rhs.subject.trimmedName)
+                    return order == .orderedSame ? lhs.mark.id < rhs.mark.id : order == .orderedAscending
+                })
+            }
+            .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
     }
 }
 
@@ -357,22 +415,80 @@ private struct SubjectDirectory: View {
     let absence: (Subject) -> AbsencePerSubject?
 
     var body: some View {
-        PlainSection {
-            HStack(alignment: .center, spacing: Spacing.md) {
-                PlainSectionTitle("marks.directory.title")
+        if sortMode == .date {
+            timeline
+        } else {
+            subjectList
+        }
+    }
 
-                Spacer(minLength: 0)
+    private var header: some View {
+        HStack(alignment: .center, spacing: Spacing.md) {
+            PlainSectionTitle("marks.directory.title")
 
-                Picker(AppL10n.string("marks.sort.label"), selection: $sortMode) {
-                    ForEach(SubjectSortMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+            Spacer(minLength: 0)
+
+            Picker(AppL10n.string("marks.sort.label"), selection: $sortMode) {
+                ForEach(SubjectSortMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 240)
+            .accessibilityIdentifier("subjectsSortPicker")
+        }
+    }
+
+    /// The Date sort: the header, then one section per day with that day's
+    /// marks from every subject. A row opens its subject.
+    private var timeline: some View {
+        let days = MarkTimelineDay.days(for: subjects)
+
+        return VStack(alignment: .leading, spacing: Spacing.xl) {
+            header
+                .padding(.horizontal, Spacing.xs)
+
+            if days.isEmpty {
+                Text("subjects.empty.title")
+                    .font(.gradely(.subheadline))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, Spacing.xs)
+                    .accessibilityIdentifier("markTimelineEmpty")
+            }
+
+            ForEach(days) { day in
+                PlainSection {
+                    Text(verbatim: day.title)
+                        .font(.gradely(.subheadline).weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                } content: {
+                    ForEach(day.entries) { entry in
+                        Group {
+                            if let selection {
+                                Button {
+                                    selection.wrappedValue = entry.subject.id
+                                } label: {
+                                    TimelineMarkRow(entry: entry, showsChevron: false)
+                                }
+                            } else {
+                                NavigationLink(value: MarksRoute.subject(entry.subject.id)) {
+                                    TimelineMarkRow(entry: entry)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("markTimelineRow-\(entry.id)")
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 220)
-                .accessibilityIdentifier("subjectsSortPicker")
             }
+        }
+    }
+
+    private var subjectList: some View {
+        PlainSection {
+            header
         } content: {
             ForEach(subjects) { subject in
                 Group {
@@ -478,6 +594,59 @@ private struct SubjectRow: View {
     private var abbrev: String {
         let trimmed = subject.trimmedAbbrev
         return trimmed.isEmpty ? String(subject.trimmedName.prefix(2)).uppercased() : trimmed
+    }
+}
+
+/// A row on the Date timeline: the subject, the mark's caption and the mark.
+private struct TimelineMarkRow: View {
+    let entry: MarkTimelineEntry
+    var showsChevron = true
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Spacing.md) {
+            GradeBadge(text: entry.mark.displayText, band: GradeMath.band(for: entry.mark), size: .small)
+
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xs + 2) {
+                    Text(entry.subject.trimmedName)
+                        .font(.gradely(.headline))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+
+                    if entry.mark.isNew {
+                        Circle()
+                            .fill(Brand.primary)
+                            .frame(width: 7, height: 7)
+                            .accessibilityElement()
+                            .accessibilityLabel(AppL10n.string("New mark"))
+                    }
+                }
+
+                if let caption {
+                    Text(caption)
+                        .font(.gradely(.subheadline))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: Spacing.sm)
+
+            if showsChevron {
+                GradelyIcon(systemName: "chevron.right")
+                    .font(.gradely(.caption).weight(.bold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// The caption, else the topic; nothing when the teacher left both empty.
+    private var caption: String? {
+        [entry.mark.caption, entry.mark.theme]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
     }
 }
 

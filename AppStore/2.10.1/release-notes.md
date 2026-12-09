@@ -33,9 +33,9 @@ Gradey 2.10.1 adds a Date sort to Marks, ported from Gradey for Android (Gradey-
 - 2.10 (iOS 3, Mac 50) went into review on 8 December. 2.10.1 is uploaded alongside it and gets its own App Store versions once 2.10 is out.
 - Build 1 / 51 (8 December, `ac2df70`) had the Date sort only. Build 2 / 52 adds the absence fix (`be24a1f`).
 - Mac build 53 (9 December) adds the Recap window, the red Christmas accent and the lighter snow (`47a76c0`, `184e015`), all Mac only. It also carries the app side of the QR confirmation code for Gradey for Web (`11f1979`). iOS stays at build 2.
-- Since 9 December the bundled app icon is the Christmas drawing (the paper in a Santa hat) on iPhone, iPad, Apple Watch and Mac, so the App Store shows it too. Builds 2 / 53 still carry the red-gradient icon without the hat; the hat needs new builds. The app moves installed iPhones to the green alternate icon by itself after 24 December, but the App Store, Finder and the watch keep the bundled one: any build that goes out after Christmas needs `python3 Scripts/make-app-icons.py --primary standard` first.
+- Since 9 December the bundled app icon is the Christmas drawing (the paper in a Santa hat) on iPhone, iPad, Apple Watch and Mac, so the App Store shows it too. Builds 3 / 54 (9 December, `57b99e3`) are the first with it; 2 / 53 still have the red gradient without the hat. The app moves installed iPhones to the green alternate icon by itself after 24 December, but the App Store, Finder and the watch keep the bundled one: any build that goes out after Christmas needs `python3 Scripts/make-app-icons.py --primary standard` first.
 
 ## Builds
 
-- iPhone, iPad, and Apple Watch: **2.10.1 (2)**. Build 1 was uploaded on 8 December with the Date sort only.
-- Mac and Mac widgets: **2.10.1 (53)**. Build 52 (absence fix) was uploaded on 9 December in the morning, build 51 on 8 December with the Date sort only.
+- iPhone, iPad, and Apple Watch: **2.10.1 (3)**, with the Santa-hat icon. Build 2 (absence fix) was uploaded on 9 December in the morning, build 1 on 8 December with the Date sort only.
+- Mac and Mac widgets: **2.10.1 (54)**, with the Santa-hat icon. Build 53 (Recap window, red accent, lighter snow) and build 52 (absence fix) were uploaded on 9 December, build 51 on 8 December with the Date sort only.

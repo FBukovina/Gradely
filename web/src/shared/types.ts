@@ -211,6 +211,11 @@ export interface QRChallengeCreateResponse {
   ttlSeconds: number;
 }
 
+/** The /connect page's QR challenge for an AI assistant. */
+export interface ConnectStartResponse extends QRChallengeCreateResponse {
+  client: { name: string; host: string };
+}
+
 export interface QRChallengeStatusResponse {
   challengeId: string;
   status: PairingChallengeStatus;

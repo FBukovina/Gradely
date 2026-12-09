@@ -1,6 +1,7 @@
 import type {
   AbsenceSnapshot,
   AppleWebAuthConfigResponse,
+  ConnectStartResponse,
   GradeyAccountHubResponse,
   GradeyAccountProfile,
   GradeyLinkedAccount,
@@ -150,6 +151,27 @@ export const webApi = {
       source.removeEventListener("revoked", handler);
       source.close();
     };
+  },
+
+  async startConnect(request: string): Promise<ConnectStartResponse> {
+    return await requestJson<ConnectStartResponse>("/api/oauth/connect/start", {
+      method: "POST",
+      body: JSON.stringify({ request }),
+    });
+  },
+
+  async completeConnect(request: string, challengeId: string, code?: string): Promise<{ redirectTo: string }> {
+    return await requestJson<{ redirectTo: string }>("/api/oauth/connect/complete", {
+      method: "POST",
+      body: JSON.stringify(code ? { request, challengeId, code } : { request, challengeId }),
+    });
+  },
+
+  async cancelConnect(request: string): Promise<{ redirectTo: string }> {
+    return await requestJson<{ redirectTo: string }>("/api/oauth/connect/cancel", {
+      method: "POST",
+      body: JSON.stringify({ request }),
+    });
   },
 
   async logout(): Promise<void> {

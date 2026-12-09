@@ -69,6 +69,7 @@ sequenceDiagram
 | `web/src/shared/` | Shared TypeScript domain models, `GradeMath`, `AbsenceRisk`, `TimetableMapper`, and EN/CS localization catalog |
 | `web/src/server/` | Hono BFF HTTP server, QR pairing state machine, AES-256-GCM / Supabase stores, security primitives, and Bakaláři/EduPage proxy |
 | `web/src/client/` | React 19 desktop-first SPA (`QRLoginScreen`, `Today`, `Marks`, `Timetable`, `Absence`, `Homework`, `Settings`) |
+| `web/src/server/connector/` | Remote MCP server for AI assistants: OAuth 2.1 endpoints, sealed tokens, and the read-only school tools |
 | `web/tests/` | Vitest security suite, session rotation/revocation tests, and end-to-end pairing + Bakaláři proxy tests |
 | `supabase/migrations/20261125183000_gradey_web_device_linking.sql` | PostgreSQL `web_sessions` & `web_pairing_challenges` tables, RLS, secret cleanup trigger, and atomic revocation RPCs |
 | `supabase/functions/web-linked-devices/` | Supabase Edge Function endpoint for mobile device management & QR approval |
@@ -91,6 +92,8 @@ sequenceDiagram
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional | Enables direct `SupabaseWebDeviceStore` when `WEB_BFF_GATEWAY_SECRET` is omitted. |
 | `GRADEY_WEB_ALLOWED_ORIGINS` | Recommended | Comma-separated allowed browser origins (production: `https://gradey.openside.tech`). |
 | `PORT` | Optional | HTTP listening port (defaults to `8787`). |
+| `GRADEY_CONNECTOR_USER_IDS` | Optional | Gradey user ids (comma-separated) that may connect an AI assistant over MCP, or `*` for everyone. Unset means nobody can finish connecting. |
+| `GRADEY_WEB_PUBLIC_ORIGIN` | Optional | Public origin used as the OAuth issuer and MCP resource; defaults to the first `GRADEY_WEB_ALLOWED_ORIGINS` entry. |
 
 ### iOS / macOS App (`Config/Secrets.xcconfig`)
 
@@ -156,3 +159,18 @@ deno check supabase/functions/web-linked-devices/index.ts
    NODE_ENV=production npm start
    ```
 3. **Mobile build** (`Config/Secrets.xcconfig`): `GRADEY_WEB_URL` stays empty, so the app approves QR codes through the `web-linked-devices` Edge Function and the web BFF picks the status up by polling the store every 1.2 s. Setting `GRADEY_WEB_URL = https:/$()/gradey.openside.tech` would send mobile calls to the BFF directly instead. The Linked Devices screen names gradey.openside.tech in its instructions.
+
+---
+
+## 6. AI Assistants (MCP Connector)
+
+ChatGPT, Claude and other MCP clients can read the student's school data through `https://gradey.openside.tech/mcp` (Streamable HTTP, stateless, JSON responses). The code lives in `web/src/server/connector/`.
+
+- **Discovery**: `/.well-known/oauth-protected-resource[/mcp]` (RFC 9728) names the resource `<origin>/mcp` and this origin as its authorization server; `/.well-known/oauth-authorization-server` (RFC 8414) lists the endpoints. A request without a token gets `401` with `WWW-Authenticate: Bearer resource_metadata=…`.
+- **Registration**: `POST /api/oauth/register` (RFC 7591) is stateless. The client id is the signed registration (name, redirect URIs, auth method); a confidential client's secret is an HMAC of its id. Redirect URIs must be `https` or loopback `http` (any port, RFC 8252).
+- **Consent is QR pairing**: `GET /api/oauth/authorize` checks the client, redirect URI, PKCE (S256 only) and `resource`, then sends the browser to `/connect` with the request sealed. That page creates an ordinary pairing challenge labelled `ChatGPT (chatgpt.com)` (client name and redirect host), so the phone shows who is asking, and offers an “Open Gradey” link with the `gradey://pair` URL for phones. After the app approves it (with the confirmation code when the app sends one), `/api/oauth/connect/complete` claims the challenge, checks `GRADEY_CONNECTOR_USER_IDS` (an account that isn't allowed gets its new session revoked at once), and redirects back with an authorization code.
+- **Tokens hold the session, sealed**: The authorization code (2 min, single use per instance, PKCE-bound), access token (1 h) and refresh token are AES-256-GCM sealed by the BFF with keys derived from `GRADEY_WEB_CSRF_SECRET`; each kind has its own associated data, so one can't stand in for another. Inside is the connector's own web session token. Connector sessions never rotate (their user agent family is `connector:desktop`), so a retried old access token can't trigger rotated-token reuse detection. Every MCP request and refresh authenticates that session through the gateway, so removing the connector in **Linked Devices** ends access immediately; the 14-day idle and 30-day maximum session lifetimes apply.
+- **Tools** (all `readOnlyHint`): `get_overview`, `get_marks`, `simulate_marks`, `get_timetable`, `get_absence`, `get_homework`. They reuse `SchoolProviderProxy` and the `schoolMath.ts` averages and absence risk.
+- **Parallel tool calls**: two instances can redeem the same single-use Bakaláři refresh token. The loser re-reads the stored secret for up to 2.5 s before revoking, and uses the tokens the winner saved.
+- **Listing**: OpenAI's plugin guidelines (3.5) don't allow an unofficial connector to a third party's service without its authorization, so a public ChatGPT listing needs Bakaláři's consent. Until then the connector is a custom connector (ChatGPT developer mode, Claude custom connectors) for allowlisted accounts.
+

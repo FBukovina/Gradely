@@ -315,6 +315,47 @@ select {
   margin-top: 1px;
 }
 
+/* Connecting an AI assistant (/connect) */
+.connect-heading {
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  margin: 0 0 10px;
+}
+
+.connect-subheading {
+  font-size: 16px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.5;
+  max-width: 440px;
+}
+
+.plain-brand-link.connect-cancel {
+  color: var(--text-secondary);
+}
+
+.connect-notice {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--accent-orange);
+}
+
+.connect-footer {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+
 .qr-stage {
   display: flex;
   flex-direction: column;

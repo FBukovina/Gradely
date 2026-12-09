@@ -2,7 +2,8 @@
 // deployed with `vercel deploy --prebuilt`:
 //   - static/                 the Vite client, served by Vercel's CDN
 //   - functions/api/index.func the Hono BFF (src/server/vercel.ts) bundled for Node
-//   - config.json             routes: /api/* -> function, SPA fallback, and the
+//   - config.json             routes: /api/*, /mcp and the OAuth discovery
+//                             documents -> function, SPA fallback, and the
 //                             same security headers src/server/app.ts sets
 // Run `npm run build` first; this script expects dist/client.
 import { build } from "esbuild";
@@ -72,6 +73,12 @@ writeFileSync(
       version: 3,
       routes: [
         { src: "^/api(?:/.*)?$", dest: "/api/index" },
+        // AI assistants: OAuth discovery and the MCP endpoint (src/server/connector).
+        {
+          src: "^/\\.well-known/(?:oauth-protected-resource|oauth-authorization-server|openid-configuration)(?:/mcp)?$",
+          dest: "/api/index",
+        },
+        { src: "^/mcp$", dest: "/api/index" },
         { src: "^/assets/(.*)$", headers: { "Cache-Control": "public, max-age=31536000, immutable" }, continue: true },
         { src: "^/(.*)$", headers: pageHeaders, continue: true },
         { handle: "filesystem" },

@@ -1,0 +1,670 @@
+import type { Context, Hono } from "hono";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import {
+  clientIpHash,
+  generateOpaqueToken,
+  isSecureRequest,
+  pairingCookieName,
+  parseCookies,
+  serializeHttpOnlyCookie,
+  sha256Hex,
+  SlidingWindowRateLimiter,
+  verifySameOriginRequest,
+} from "../security.ts";
+import {
+  PairingStoreError,
+  QR_CHALLENGE_TTL_MS,
+  type StoredWebSession,
+  type WebDeviceStore,
+} from "../store.ts";
+import type { SchoolProviderProxy } from "../schoolClient.ts";
+import {
+  CONNECTOR_SCOPE,
+  CONNECTOR_USER_AGENT_FAMILY,
+  ACCESS_TOKEN_TTL_MS,
+  AUTHORIZATION_REQUEST_TTL_MS,
+  ConnectorKeys,
+  isValidCodeChallenge,
+  normalizeRedirectUris,
+  parseClientAuthMethod,
+  redirectHost,
+  redirectUriMatches,
+  sanitizeClientName,
+  verifyPkce,
+  type AuthorizationRequest,
+  type ConnectorClient,
+  type GrantClaims,
+} from "./tokens.ts";
+import { createGradeyMcpServer } from "./tools.ts";
+
+// Gradey as a remote MCP server for ChatGPT, Claude and other AI assistants.
+//
+// OAuth 2.1 with PKCE, stateless client registration (RFC 7591), protected
+// resource metadata (RFC 9728) and authorization server metadata (RFC 8414).
+// The consent step is the QR pairing the web app already uses: the phone
+// approves a challenge labelled with the assistant's name, mints a dedicated
+// Bakaláři token family for it, and the result is one more linked device
+// that the user can revoke from the app or the web.
+
+export interface ConnectorOptions {
+  /** The public origin, e.g. https://gradey.openside.tech. Issuer and resource derive from it. */
+  publicOrigin?: string;
+  /** Gradey user ids that may finish connecting, or "all". Empty means nobody yet. */
+  allowedUserIds?: string[] | "all";
+}
+
+interface MountOptions extends ConnectorOptions {
+  store: WebDeviceStore;
+  schoolProxy: SchoolProviderProxy;
+  rootSecret: string;
+  allowedOrigins: Set<string>;
+  forceSecureCookies?: boolean;
+  now: () => Date;
+}
+
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Authorization, Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+  "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id, Mcp-Protocol-Version",
+  "Access-Control-Max-Age": "600",
+};
+
+const MAX_MCP_BODY_BYTES = 256 * 1024;
+
+export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
+  const keys = new ConnectorKeys(options.rootSecret);
+  const store = options.store;
+  const allowedUsers = options.allowedUserIds ?? [];
+  const registerLimiter = new SlidingWindowRateLimiter(20, 60_000);
+  const startLimiter = new SlidingWindowRateLimiter(25, 60_000);
+  const completeLimiter = new SlidingWindowRateLimiter(30, 60_000);
+  const tokenLimiter = new SlidingWindowRateLimiter(60, 60_000);
+  const mcpLimiter = new SlidingWindowRateLimiter(120, 60_000);
+  // Best effort on one instance: codes are also short-lived and PKCE-bound.
+  const usedCodes = new Map<string, number>();
+
+  const originFor = (c: Context): string => {
+    if (options.publicOrigin) return options.publicOrigin.replace(/\/+$/, "");
+    const first = [...options.allowedOrigins][0];
+    if (first) return first.replace(/\/+$/, "");
+    const url = new URL(c.req.url);
+    const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim() || url.protocol.replace(":", "");
+    const host = c.req.header("x-forwarded-host") ?? c.req.header("host") ?? url.host;
+    return `${proto}://${host}`;
+  };
+  const resourceFor = (c: Context) => `${originFor(c)}/mcp`;
+  const resourceMetadataUrl = (c: Context) =>
+    `${originFor(c)}/.well-known/oauth-protected-resource/mcp`;
+
+  const isAllowedUser = (userId: string) =>
+    allowedUsers === "all" || allowedUsers.includes(userId);
+
+  const withCors = (response: Response): Response => {
+    for (const [name, value] of Object.entries(CORS_HEADERS)) response.headers.set(name, value);
+    return response;
+  };
+
+  const preflight = () => withCors(new Response(null, { status: 204 }));
+
+  // MARK: - Discovery
+
+  const protectedResourceMetadata = (c: Context) =>
+    withCors(
+      c.json({
+        resource: resourceFor(c),
+        authorization_servers: [originFor(c)],
+        scopes_supported: [CONNECTOR_SCOPE],
+        bearer_methods_supported: ["header"],
+        resource_name: "Gradey",
+        resource_documentation: originFor(c),
+      }),
+    );
+
+  const authorizationServerMetadata = (c: Context) => {
+    const origin = originFor(c);
+    return withCors(
+      c.json({
+        issuer: origin,
+        authorization_endpoint: `${origin}/api/oauth/authorize`,
+        token_endpoint: `${origin}/api/oauth/token`,
+        registration_endpoint: `${origin}/api/oauth/register`,
+        scopes_supported: [CONNECTOR_SCOPE],
+        response_types_supported: ["code"],
+        response_modes_supported: ["query"],
+        grant_types_supported: ["authorization_code", "refresh_token"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+        authorization_response_iss_parameter_supported: true,
+        service_documentation: origin,
+      }),
+    );
+  };
+
+  for (const path of [
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+  ]) {
+    app.get(path, protectedResourceMetadata);
+    app.options(path, preflight);
+  }
+  for (const path of [
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-authorization-server/mcp",
+  ]) {
+    app.get(path, authorizationServerMetadata);
+    app.options(path, preflight);
+  }
+
+  // MARK: - Client registration (RFC 7591)
+
+  app.options("/api/oauth/register", preflight);
+  app.post("/api/oauth/register", async (c) => {
+    const now = options.now();
+    if (!registerLimiter.allow(clientIpHash(c.req.raw), now.getTime())) {
+      return withCors(c.json({ error: "slow_down", error_description: "Too many registrations" }, 429));
+    }
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== "object") {
+      return withCors(registrationError(c, "invalid_client_metadata", "Send client metadata as JSON"));
+    }
+    const redirectUris = normalizeRedirectUris(body.redirect_uris);
+    if (!redirectUris) {
+      return withCors(
+        registrationError(
+          c,
+          "invalid_redirect_uri",
+          "Give 1 to 5 redirect URIs, each https or a loopback http address, without a fragment",
+        ),
+      );
+    }
+    const authMethod = parseClientAuthMethod(body.token_endpoint_auth_method);
+    if (!authMethod) {
+      return withCors(registrationError(c, "invalid_client_metadata", "Unsupported token_endpoint_auth_method"));
+    }
+    const grantTypes = body.grant_types ?? ["authorization_code", "refresh_token"];
+    if (
+      !Array.isArray(grantTypes) ||
+      !grantTypes.includes("authorization_code") ||
+      !grantTypes.every((grant) => grant === "authorization_code" || grant === "refresh_token")
+    ) {
+      return withCors(registrationError(c, "invalid_client_metadata", "Only authorization_code and refresh_token"));
+    }
+    const responseTypes = body.response_types ?? ["code"];
+    if (!Array.isArray(responseTypes) || !responseTypes.every((type) => type === "code")) {
+      return withCors(registrationError(c, "invalid_client_metadata", "Only the code response type"));
+    }
+
+    const { client, clientSecret } = keys.registerClient({
+      name: sanitizeClientName(body.client_name),
+      redirectUris,
+      authMethod,
+      nowMs: now.getTime(),
+    });
+    return withCors(
+      c.json(
+        {
+          client_id: client.clientId,
+          client_id_issued_at: client.issuedAt,
+          ...(clientSecret ? { client_secret: clientSecret, client_secret_expires_at: 0 } : {}),
+          client_name: client.name,
+          redirect_uris: client.redirectUris,
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: client.authMethod,
+          scope: CONNECTOR_SCOPE,
+        },
+        201,
+      ),
+    );
+  });
+
+  // MARK: - Authorization
+
+  app.get("/api/oauth/authorize", (c) => {
+    const query = c.req.query();
+    const client = keys.openClient(query.client_id);
+    if (!client) {
+      return authorizePage(c, 400, "This app isn't registered with Gradey. Go back and connect it again.");
+    }
+    let redirectUri = query.redirect_uri;
+    if (!redirectUri && client.redirectUris.length === 1) redirectUri = client.redirectUris[0];
+    if (!redirectUri || !redirectUriMatches(client.redirectUris, redirectUri)) {
+      return authorizePage(c, 400, "The return address doesn't match what this app registered.");
+    }
+
+    const fail = (error: string, description: string) =>
+      c.redirect(
+        withParams(redirectUri, {
+          error,
+          error_description: description,
+          state: query.state,
+          iss: originFor(c),
+        }),
+        302,
+      );
+
+    if (query.response_type !== "code") {
+      return fail("unsupported_response_type", "Only the authorization code flow is supported");
+    }
+    if (query.code_challenge_method !== "S256" || !isValidCodeChallenge(query.code_challenge)) {
+      return fail("invalid_request", "PKCE with S256 is required");
+    }
+    if (query.state && query.state.length > 1024) {
+      return fail("invalid_request", "state is too long");
+    }
+    const resource = resourceFor(c);
+    if (query.resource && trimSlash(query.resource) !== resource) {
+      return fail("invalid_target", `The resource is ${resource}`);
+    }
+
+    const request: AuthorizationRequest = {
+      clientId: client.clientId,
+      redirectUri,
+      codeChallenge: query.code_challenge,
+      state: query.state ?? null,
+      resource,
+      scope: CONNECTOR_SCOPE,
+      exp: options.now().getTime() + AUTHORIZATION_REQUEST_TTL_MS,
+    };
+    return c.redirect(`/connect?request=${encodeURIComponent(keys.sealAuthorizationRequest(request))}`, 302);
+  });
+
+  /** Opens the sealed request the /connect page carries, with its client. */
+  const openRequest = (value: unknown): { request: AuthorizationRequest; client: ConnectorClient } | null => {
+    const request = keys.openAuthorizationRequest(value, options.now().getTime());
+    if (!request) return null;
+    const client = keys.openClient(request.clientId);
+    return client ? { request, client } : null;
+  };
+
+  const requestExpired = (c: Context) =>
+    c.json({ error: "This connection request expired. Start again from the app.", code: "request_expired" }, 400);
+
+  app.post("/api/oauth/connect/start", async (c) => {
+    try {
+      if (!verifySameOriginRequest(c.req.raw, options.allowedOrigins)) {
+        return c.json({ error: "Cross-origin request rejected" }, 403);
+      }
+      const now = options.now();
+      const ipHash = clientIpHash(c.req.raw);
+      if (!startLimiter.allow(ipHash, now.getTime())) {
+        return c.json({ error: "Too many QR code requests. Wait a moment." }, 429);
+      }
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const opened = openRequest(body.request);
+      if (!opened) return requestExpired(c);
+      const { request, client } = opened;
+      const host = redirectHost(request.redirectUri);
+
+      const qrSecret = generateOpaqueToken(32);
+      const browserSecret = generateOpaqueToken(32);
+      const challenge = await store.createChallenge({
+        qrSecretHash: sha256Hex(qrSecret),
+        browserBindingHash: sha256Hex(browserSecret),
+        userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
+        browserName: client.name,
+        osName: "AI connector",
+        deviceLabel: host ? `${client.name} (${host})` : client.name,
+        ipHash,
+        now,
+      });
+
+      const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
+      c.header(
+        "Set-Cookie",
+        serializeHttpOnlyCookie(pairingCookieName(secure), browserSecret, {
+          secure,
+          maxAgeSeconds: 90,
+          sameSite: "Lax",
+        }),
+        { append: true },
+      );
+
+      return c.json({
+        client: { name: client.name, host },
+        challengeId: challenge.id,
+        qrPayload: `gradey://pair?v=1&c=${encodeURIComponent(challenge.id)}&t=${encodeURIComponent(qrSecret)}`,
+        expiresAt: challenge.expiresAt,
+        ttlSeconds: Math.floor(QR_CHALLENGE_TTL_MS / 1000),
+      });
+    } catch (error) {
+      return connectError(c, error);
+    }
+  });
+
+  app.post("/api/oauth/connect/complete", async (c) => {
+    try {
+      if (!verifySameOriginRequest(c.req.raw, options.allowedOrigins)) {
+        return c.json({ error: "Cross-origin request rejected" }, 403);
+      }
+      const now = options.now();
+      if (!completeLimiter.allow(clientIpHash(c.req.raw), now.getTime())) {
+        return c.json({ error: "Too many attempts. Try again shortly." }, 429);
+      }
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const opened = openRequest(body.request);
+      if (!opened) return requestExpired(c);
+      const { request } = opened;
+
+      const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
+      const cookies = parseCookies(c.req.header("cookie") ?? null);
+      const claimed = await store.claimChallengeForBrowser({
+        challengeId: String(body.challengeId ?? ""),
+        browserSecret: cookies[pairingCookieName(secure)],
+        userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
+        confirmCode: typeof body.code === "string" ? body.code.slice(0, 32) : undefined,
+        now,
+      });
+      c.header(
+        "Set-Cookie",
+        serializeHttpOnlyCookie(pairingCookieName(secure), "", { secure, maxAgeSeconds: 0, sameSite: "Lax" }),
+        { append: true },
+      );
+
+      const auth = await store.authenticateWebSession({
+        sessionToken: claimed.sessionToken,
+        userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
+        allowRotation: false,
+        now,
+      });
+      if (!auth) return c.json({ error: "The approval didn't go through. Try again.", code: "claim_failed" }, 409);
+      if (!isAllowedUser(auth.record.userId)) {
+        await store.revokeSessionByBrowser(auth.record, "connector_not_available", now);
+        return c.json(
+          {
+            error: "Connecting AI assistants isn't available for this Gradey account yet.",
+            code: "connector_not_available",
+          },
+          403,
+        );
+      }
+
+      const code = keys.issueCode(
+        {
+          sessionToken: claimed.sessionToken,
+          clientId: request.clientId,
+          resource: request.resource,
+          scope: request.scope,
+        },
+        request.redirectUri,
+        request.codeChallenge,
+        now.getTime(),
+      );
+      return c.json({
+        redirectTo: withParams(request.redirectUri, {
+          code,
+          state: request.state ?? undefined,
+          iss: originFor(c),
+        }),
+      });
+    } catch (error) {
+      return connectError(c, error);
+    }
+  });
+
+  app.post("/api/oauth/connect/cancel", async (c) => {
+    if (!verifySameOriginRequest(c.req.raw, options.allowedOrigins)) {
+      return c.json({ error: "Cross-origin request rejected" }, 403);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const opened = openRequest(body.request);
+    if (!opened) return requestExpired(c);
+    return c.json({
+      redirectTo: withParams(opened.request.redirectUri, {
+        error: "access_denied",
+        error_description: "The user canceled",
+        state: opened.request.state ?? undefined,
+        iss: originFor(c),
+      }),
+    });
+  });
+
+  // MARK: - Token endpoint
+
+  app.options("/api/oauth/token", preflight);
+  app.post("/api/oauth/token", async (c) => {
+    try {
+      const now = options.now();
+      const nowMs = now.getTime();
+      if (!tokenLimiter.allow(clientIpHash(c.req.raw), nowMs)) {
+        return withCors(tokenError(c, "slow_down", "Too many token requests", 429));
+      }
+      const params = await readTokenParams(c);
+      const basic = parseBasicAuth(c.req.header("authorization"));
+      const clientId = basic?.clientId ?? params.client_id;
+      const client = keys.openClient(clientId);
+      if (!client || (params.client_id && params.client_id !== client.clientId)) {
+        return withCors(tokenError(c, "invalid_client", "Unknown client", 401, !!basic));
+      }
+      const secret = basic?.clientSecret ?? params.client_secret;
+      if (client.authMethod !== "none" && !keys.verifyClientSecret(client, secret)) {
+        return withCors(tokenError(c, "invalid_client", "Client authentication failed", 401, !!basic));
+      }
+
+      let grant: GrantClaims;
+      if (params.grant_type === "authorization_code") {
+        const code = keys.openCode(params.code, nowMs);
+        if (!code || code.clientId !== client.clientId) {
+          return withCors(tokenError(c, "invalid_grant", "The code is invalid or expired"));
+        }
+        const redirectUri = params.redirect_uri ?? (client.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
+        if (redirectUri !== code.redirectUri) {
+          return withCors(tokenError(c, "invalid_grant", "redirect_uri doesn't match"));
+        }
+        if (!verifyPkce(params.code_verifier, code.codeChallenge)) {
+          return withCors(tokenError(c, "invalid_grant", "PKCE verification failed"));
+        }
+        if (params.resource && trimSlash(params.resource) !== code.resource) {
+          return withCors(tokenError(c, "invalid_target", "Unknown resource"));
+        }
+        for (const [jti, exp] of usedCodes) if (exp <= nowMs) usedCodes.delete(jti);
+        if (usedCodes.has(code.jti)) {
+          return withCors(tokenError(c, "invalid_grant", "The code was already used"));
+        }
+        usedCodes.set(code.jti, code.exp);
+        grant = { sessionToken: code.sessionToken, clientId: code.clientId, resource: code.resource, scope: code.scope };
+      } else if (params.grant_type === "refresh_token") {
+        const refresh = keys.openRefreshToken(params.refresh_token);
+        if (!refresh || refresh.clientId !== client.clientId) {
+          return withCors(tokenError(c, "invalid_grant", "The refresh token is invalid"));
+        }
+        if (params.resource && trimSlash(params.resource) !== refresh.resource) {
+          return withCors(tokenError(c, "invalid_target", "Unknown resource"));
+        }
+        grant = refresh;
+      } else {
+        return withCors(tokenError(c, "unsupported_grant_type", "Use authorization_code or refresh_token"));
+      }
+
+      const session = await connectorSession(grant.sessionToken, now);
+      if (!session || !isAllowedUser(session.userId)) {
+        return withCors(tokenError(c, "invalid_grant", "This connection was removed in Gradey"));
+      }
+      await store.touchSessionActivity(session, now);
+
+      return withCors(
+        c.json({
+          access_token: keys.issueAccessToken(grant, nowMs),
+          token_type: "Bearer",
+          expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
+          refresh_token: keys.issueRefreshToken(grant),
+          scope: grant.scope,
+        }),
+      );
+    } catch (error) {
+      console.error("[gradey-connector] token request failed:", error instanceof Error ? error.message : error);
+      return withCors(tokenError(c, "server_error", "Try again in a moment", 500));
+    }
+  });
+
+  const connectorSession = async (sessionToken: string, now: Date): Promise<StoredWebSession | null> => {
+    const auth = await store.authenticateWebSession({
+      sessionToken,
+      userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
+      allowRotation: false,
+      now,
+    });
+    return auth?.record ?? null;
+  };
+
+  // MARK: - MCP endpoint (Streamable HTTP, stateless, JSON responses)
+
+  app.options("/mcp", preflight);
+  app.all("/mcp", async (c) => {
+    const now = options.now();
+    const unauthorized = (error?: string) => {
+      const parts = [`resource_metadata="${resourceMetadataUrl(c)}"`, `scope="${CONNECTOR_SCOPE}"`];
+      if (error) parts.unshift(`error="${error}"`);
+      return withCors(
+        c.json(
+          { error: error ?? "unauthorized", error_description: "Connect Gradey to use this server" },
+          401,
+          { "WWW-Authenticate": `Bearer ${parts.join(", ")}` },
+        ),
+      );
+    };
+
+    const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization")?.trim() ?? "");
+    if (!match?.[1]) return unauthorized();
+    const claims = keys.openAccessToken(match[1], now.getTime());
+    if (!claims || claims.resource !== resourceFor(c)) return unauthorized("invalid_token");
+
+    try {
+      const session = await connectorSession(claims.sessionToken, now);
+      if (!session) return unauthorized("invalid_token");
+      if (!isAllowedUser(session.userId)) {
+        return withCors(c.json({ error: "Connecting AI assistants isn't available for this Gradey account" }, 403));
+      }
+      if (!mcpLimiter.allow(session.id, now.getTime())) {
+        return withCors(c.json({ error: "Too many requests. Wait a moment." }, 429));
+      }
+      if (c.req.method !== "POST") {
+        return withCors(c.json({ error: "Use POST" }, 405, { Allow: "POST, OPTIONS" }));
+      }
+
+      const text = await c.req.text();
+      if (Buffer.byteLength(text, "utf8") > MAX_MCP_BODY_BYTES) {
+        return withCors(c.json({ jsonrpc: "2.0", error: { code: -32600, message: "Request too large" }, id: null }, 413));
+      }
+      let parsedBody: unknown;
+      try {
+        parsedBody = JSON.parse(text);
+      } catch {
+        return withCors(c.json({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }, 400));
+      }
+      const messages = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
+      if (messages.some((message) => (message as { method?: unknown })?.method === "tools/call")) {
+        await store.touchSessionActivity(session, now);
+      }
+
+      const server = createGradeyMcpServer({ session, proxy: options.schoolProxy, now: options.now });
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      try {
+        await server.connect(transport);
+        const response = await transport.handleRequest(c.req.raw, {
+          parsedBody,
+          authInfo: {
+            token: match[1],
+            clientId: claims.clientId,
+            scopes: [claims.scope],
+            expiresAt: Math.floor(claims.exp / 1000),
+            resource: new URL(claims.resource),
+          },
+        });
+        return withCors(new Response(response.body ? await response.arrayBuffer() : null, response));
+      } finally {
+        await transport.close().catch(() => undefined);
+        await server.close().catch(() => undefined);
+      }
+    } catch (error) {
+      console.error("[gradey-connector] MCP request failed:", error instanceof Error ? error.message : error);
+      return withCors(c.json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null }, 500));
+    }
+  });
+}
+
+// MARK: - Helpers
+
+function trimSlash(value: string): string {
+  return value.replace(/\/+$/, "");
+}
+
+function withParams(base: string, params: Record<string, string | undefined>): string {
+  const url = new URL(base);
+  for (const [key, value] of Object.entries(params)) {
+    if (value != null && value !== "") url.searchParams.set(key, value);
+  }
+  return url.toString();
+}
+
+function registrationError(c: Context, error: string, description: string) {
+  return c.json({ error, error_description: description }, 400);
+}
+
+function tokenError(
+  c: Context,
+  error: string,
+  description: string,
+  status: 400 | 401 | 429 | 500 = 400,
+  basicChallenge = false,
+) {
+  return c.json(
+    { error, error_description: description },
+    status,
+    basicChallenge ? { "WWW-Authenticate": 'Basic realm="gradey"' } : undefined,
+  );
+}
+
+function connectError(c: Context, error: unknown) {
+  if (error instanceof PairingStoreError) {
+    return c.json({ error: error.message, code: error.code }, error.statusCode as 400);
+  }
+  console.error("[gradey-connector] connect failed:", error instanceof Error ? error.message : error);
+  return c.json({ error: "Internal server error" }, 500);
+}
+
+async function readTokenParams(c: Context): Promise<Record<string, string | undefined>> {
+  const type = c.req.header("content-type") ?? "";
+  let raw: Record<string, unknown> = {};
+  if (type.includes("application/json")) {
+    raw = ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+  } else {
+    raw = Object.fromEntries(new URLSearchParams(await c.req.text()));
+  }
+  const params: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "string" && value.length <= 8192) params[key] = value;
+  }
+  return params;
+}
+
+function parseBasicAuth(header: string | undefined): { clientId: string; clientSecret: string } | null {
+  const match = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(header?.trim() ?? "");
+  if (!match?.[1]) return null;
+  const decoded = Buffer.from(match[1], "base64").toString("utf8");
+  const colon = decoded.indexOf(":");
+  if (colon < 0) return null;
+  try {
+    return {
+      clientId: decodeURIComponent(decoded.slice(0, colon).replace(/\+/g, " ")),
+      clientSecret: decodeURIComponent(decoded.slice(colon + 1).replace(/\+/g, " ")),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function authorizePage(c: Context, status: 400, message: string) {
+  const escaped = message.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  return c.html(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gradey</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:80px auto;padding:0 24px;line-height:1.5"><h1 style="font-size:22px">Gradey can't connect this app</h1><p>${escaped}</p></body></html>`,
+    status,
+    { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" },
+  );
+}
+

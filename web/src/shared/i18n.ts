@@ -57,6 +57,24 @@ const catalogs = {
     "login.gradeyIdSheet.appleButton": "Sign in with Apple",
     "login.gradeyIdSheet.httpsNote": "Direct Sign in with Apple on the web requires an HTTPS domain with an Apple Web Services ID (APPLE_WEB_SERVICES_ID), and still needs QR authorization on iPhone to mint a Bakaláři school token.",
 
+    // Connecting an AI assistant (ChatGPT, Claude, ...) at /connect
+    "connect.heading": "Connect {client} to Gradey",
+    "connect.subheading": "{client} will see your marks, timetable, absence and homework. It can't change anything.",
+    "connect.step1": "Open Gradey on your iPhone and go to Settings → Linked Devices → Link a Device.",
+    "connect.step2": "Scan this QR code and confirm {client}.",
+    "connect.step3": "You'll go back to {host}.",
+    "connect.openInApp": "On your iPhone? Open Gradey",
+    "connect.scanned.body": "Confirm {client} in Gradey.",
+    "connect.code.body": "Your phone shows a 6-digit code. Type it here to finish connecting.",
+    "connect.completing": "Connecting…",
+    "connect.done": "Connected. Going back to {host}…",
+    "connect.rejected": "The connection was declined on your phone. A new code is ready.",
+    "connect.notAvailable.title": "Not available yet",
+    "connect.notAvailable.body": "Connecting AI assistants is still being tested and isn't on for your account yet. Nothing was shared.",
+    "connect.expired.title": "This link expired",
+    "connect.expired.body": "Start connecting Gradey again in your AI assistant.",
+    "connect.revokeNote": "You can disconnect it anytime in Gradey under Linked Devices.",
+
     // Today / Dashboard
     "today.greeting.morning": "Good morning",
     "today.greeting.afternoon": "Good afternoon",
@@ -377,6 +395,24 @@ const catalogs = {
     "login.gradeyIdSheet.whyBody": "Bakaláři používají jednorázové rotující obnovovací tokeny. Cloudové Gradey ID si drží vlastní token výhradně pro upozornění na známky, zatímco iPhone vytvoří pro každý prohlížeč samostatnou rodinu tokenů, aby nepřestaly chodit notifikace.",
     "login.gradeyIdSheet.appleButton": "Přihlásit se přes Apple",
     "login.gradeyIdSheet.httpsNote": "Přímé přihlášení přes Apple na webu vyžaduje HTTPS doménu s Apple Web Services ID (APPLE_WEB_SERVICES_ID) a pro Bakaláře i nadále vyžaduje autorizaci školního tokenu z iPhonu.",
+
+    // Připojení AI asistenta (ChatGPT, Claude, ...) na /connect
+    "connect.heading": "Propoj {client} s Gradey",
+    "connect.subheading": "{client} uvidí tvoje známky, rozvrh, absenci a úkoly. Nic v nich nezmění.",
+    "connect.step1": "Otevři Gradey na iPhonu a jdi do Nastavení → Propojená zařízení → Propojit zařízení.",
+    "connect.step2": "Naskenuj tento QR kód a potvrď {client}.",
+    "connect.step3": "Pak se vrátíš na {host}.",
+    "connect.openInApp": "Jsi na iPhonu? Otevřít Gradey",
+    "connect.scanned.body": "Potvrď {client} v aplikaci Gradey.",
+    "connect.code.body": "Telefon ukazuje šestimístný kód. Opiš ho sem a připojení se dokončí.",
+    "connect.completing": "Připojuji…",
+    "connect.done": "Hotovo. Vracím tě na {host}…",
+    "connect.rejected": "Připojení bylo v telefonu zamítnuto. Připravili jsme nový kód.",
+    "connect.notAvailable.title": "Zatím není dostupné",
+    "connect.notAvailable.body": "Propojení s AI asistenty zatím testujeme a pro tvůj účet ještě není zapnuté. Nic se nesdílelo.",
+    "connect.expired.title": "Odkaz vypršel",
+    "connect.expired.body": "Začni připojení Gradey znovu ve svém AI asistentovi.",
+    "connect.revokeNote": "Odpojit ho můžeš kdykoli v Gradey v Propojených zařízeních.",
 
     // Today / Dashboard
     "today.greeting.morning": "Dobré ráno",

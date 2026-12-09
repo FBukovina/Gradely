@@ -80,6 +80,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     supabaseUrl,
     appleWebServicesId: env.APPLE_WEB_SERVICES_ID ?? "",
     forceSecureCookies: isProduction ? true : undefined,
+    connector: {
+      publicOrigin: env.GRADEY_WEB_PUBLIC_ORIGIN || undefined,
+      allowedUserIds: parseConnectorUsers(env.GRADEY_CONNECTOR_USER_IDS),
+    },
   });
 
   return { app, port, storeMode };
@@ -90,4 +94,14 @@ function deriveCsrfSecret(rootSecret: string): string {
   return Buffer.from(
     hkdfSync("sha256", rootSecret, "", "gradey-web-csrf-v1", 32),
   ).toString("base64url");
+}
+
+/** "*" lets every Gradey account connect an assistant; otherwise a comma list of user ids. */
+function parseConnectorUsers(value: string | undefined): string[] | "all" {
+  const trimmed = (value ?? "").trim();
+  if (trimmed === "*") return "all";
+  return trimmed
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter((id) => /^[0-9a-f-]{36}$/.test(id));
 }

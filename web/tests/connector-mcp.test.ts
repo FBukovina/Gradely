@@ -1,0 +1,480 @@
+import { describe, expect, it } from "vitest";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createGradeyWebApp } from "../src/server/app.ts";
+import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
+import { SqliteWebDeviceStore } from "../src/server/store.ts";
+
+const MASTER_KEY = "test-master-encryption-key-with-more-than-32-chars!!";
+const CSRF_KEY = "test-csrf-hmac-secret-key-with-more-than-32-chars!!";
+const ORIGIN = "https://web.gradey.app";
+const REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
+const IPHONE_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1";
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+const MCP_ACCEPT = "application/json, text/event-stream";
+
+function fakeBakalari(): typeof fetch {
+  return async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.toString());
+    if (new Headers(init?.headers).get("Authorization") !== "Bearer bak-access") {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    switch (url.pathname) {
+      case "/api/3/user":
+        return Response.json({
+          UserUID: "S-42",
+          FullName: "Jan Novák",
+          Class: { Id: "4A", Abbrev: "4.A", Name: "4.A" },
+          SchoolOrganizationName: "Gymnázium Praha",
+          UserType: "student",
+          UserTypeText: "Žák",
+          StudyYear: 4,
+        });
+      case "/api/3/marks":
+        return Response.json({
+          Subjects: [
+            {
+              Subject: { Id: "MAT", Abbrev: "M", Name: "Matematika" },
+              AverageText: "1,50",
+              PointsOnly: false,
+              MarkPredictionEnabled: true,
+              Marks: [
+                { Id: "m2", MarkDate: "2026-11-10T00:00:00+01:00", Caption: "Malý test", MarkText: "3", Type: "X", Weight: 1, SubjectId: "MAT", IsPoints: false },
+                { Id: "m1", MarkDate: "2026-11-20T00:00:00+01:00", Caption: "Čtvrtletka", MarkText: "1", Type: "X", Weight: 3, SubjectId: "MAT", IsPoints: false },
+              ],
+            },
+            {
+              Subject: { Id: "CJL", Abbrev: "Čj", Name: "Český jazyk" },
+              AverageText: "2,00",
+              PointsOnly: false,
+              MarkPredictionEnabled: true,
+              Marks: [
+                { Id: "c1", MarkDate: "2026-11-12T00:00:00+01:00", Caption: "Diktát", MarkText: "2", Type: "X", Weight: 2, SubjectId: "CJL", IsPoints: false },
+              ],
+            },
+          ],
+        });
+      case "/api/3/absence/student":
+        return Response.json({
+          PercentageThreshold: 0.25,
+          Absences: [{ Date: "2026-11-18T00:00:00+01:00", Unsolved: 0, Ok: 4, Missed: 0, Late: 1, Soon: 0, School: 0, DistanceTeaching: 0 }],
+          AbsencesPerSubject: [{ SubjectName: "Matematika", LessonsCount: 40, Base: 9, Late: 1, Soon: 0, School: 0, DistanceTeaching: 0 }],
+        });
+      case "/api/3/timetable/actual":
+        return Response.json({
+          Hours: [{ Id: 1, Caption: "1", BeginTime: "08:00", EndTime: "08:45" }],
+          Subjects: [{ Id: "6", Abbrev: "M", Name: "Matematika" }],
+          Teachers: [{ Id: "U12", Abbrev: "Nov", Name: "Mgr. Novák" }],
+          Rooms: [{ Id: "R1", Abbrev: "204", Name: "Učebna 204" }],
+          Groups: [],
+          Cycles: [],
+          Days: [
+            {
+              DayOfWeek: 3,
+              Date: "2026-11-25T00:00:00+01:00",
+              DayType: "WorkDay",
+              DayDescription: "",
+              Atoms: [{ HourId: 1, SubjectId: "6", TeacherId: "U12", RoomId: "R1", GroupIds: [], CycleIds: [], HomeworkIds: [], Theme: "Derivace" }],
+            },
+          ],
+        });
+      case "/api/3/homeworks":
+        return Response.json({
+          Homeworks: [
+            {
+              ID: "hw-1",
+              DateStart: "2026-11-24T00:00:00+01:00",
+              DateEnd: "2026-11-26T00:00:00+01:00",
+              Content: "Příklady 4–9",
+              Done: false,
+              Closed: false,
+              Electronic: false,
+              Subject: { Id: "MAT", Abbrev: "M", Name: "Matematika" },
+              Teacher: { Id: "U12", Abbrev: "Nov", Name: "Mgr. Novák" },
+              Attachments: [],
+            },
+          ],
+        });
+      default:
+        return new Response("Not Found", { status: 404 });
+    }
+  };
+}
+
+function harness(allowedUserIds: string[] | "all" = [USER_ID]) {
+  let now = new Date("2026-11-25T07:00:00.000Z");
+  const dir = mkdtempSync(join(tmpdir(), "gradey-connector-"));
+  const store = new SqliteWebDeviceStore(join(dir, "test.sqlite"), MASTER_KEY);
+  const app = createGradeyWebApp({
+    store,
+    csrfSecret: CSRF_KEY,
+    schoolProxy: new SchoolProviderProxy(store, fakeBakalari()),
+    forceSecureCookies: true,
+    allowedOrigins: [ORIGIN],
+    now: () => now,
+    verifyMobileToken: async (token) => (token === "mobile-jwt" ? { userId: USER_ID } : null),
+    connector: { publicOrigin: ORIGIN, allowedUserIds },
+  });
+  return {
+    app,
+    advanceMs(ms: number) {
+      now = new Date(now.getTime() + ms);
+    },
+    cleanup() {
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+type Harness = ReturnType<typeof harness>;
+
+function pkce() {
+  const verifier = randomBytes(32).toString("base64url");
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+}
+
+async function register(h: Harness, metadata: Record<string, unknown> = {}) {
+  const res = await h.app.request(`${ORIGIN}/api/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_name: "ChatGPT",
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_method: "none",
+      ...metadata,
+    }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()) as Record<string, any>;
+}
+
+function authorizeUrl(clientId: string, challenge: string, extra: Record<string, string> = {}) {
+  const url = new URL(`${ORIGIN}/api/oauth/authorize`);
+  const params: Record<string, string> = {
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: "state-123",
+    resource: `${ORIGIN}/mcp`,
+    scope: "school:read",
+    ...extra,
+  };
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+/** Runs the consent page: QR challenge, approval in the app, then the claim. */
+async function connect(h: Harness, clientId: string, challenge: string) {
+  const authorize = await h.app.request(authorizeUrl(clientId, challenge));
+  expect(authorize.status).toBe(302);
+  const location = new URL(authorize.headers.get("Location")!, ORIGIN);
+  expect(location.pathname).toBe("/connect");
+  const request = location.searchParams.get("request")!;
+
+  const browser = { Origin: ORIGIN, "User-Agent": IPHONE_UA, "Content-Type": "application/json" };
+  const start = await h.app.request(`${ORIGIN}/api/oauth/connect/start`, {
+    method: "POST",
+    headers: browser,
+    body: JSON.stringify({ request }),
+  });
+  expect(start.status).toBe(200);
+  const cookie = /__Host-gradey_qr=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
+  const started = (await start.json()) as Record<string, any>;
+  expect(started.client).toEqual({ name: "ChatGPT", host: "chatgpt.com" });
+  const qrSecret = new URL(started.qrPayload).searchParams.get("t")!;
+
+  const mobile = { Authorization: "Bearer mobile-jwt", "Content-Type": "application/json" };
+  const inspect = await h.app.request(`${ORIGIN}/api/mobile/qr/inspect`, {
+    method: "POST",
+    headers: mobile,
+    body: JSON.stringify({ challengeId: started.challengeId, qrSecret }),
+  });
+  expect((await inspect.json()).deviceLabel).toBe("ChatGPT (chatgpt.com)");
+  const approve = await h.app.request(`${ORIGIN}/api/mobile/qr/approve`, {
+    method: "POST",
+    headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1" },
+    body: JSON.stringify({
+      challengeId: started.challengeId,
+      qrSecret,
+      provider: "bakalari",
+      base_url: "https://bakalari.gymnazium.cz/",
+      student_name: "Jan Novák",
+      token_payload: {
+        provider: "bakalari",
+        baseURL: "https://bakalari.gymnazium.cz/",
+        accessToken: "bak-access",
+        refreshToken: "bak-refresh",
+        tokenType: "Bearer",
+        expiresAt: "2026-11-25T12:00:00.000Z",
+        webSessionEstablishedAt: "2026-11-25T07:00:05.000Z",
+      },
+    }),
+  });
+  expect(approve.status).toBe(200);
+
+  return h.app.request(`${ORIGIN}/api/oauth/connect/complete`, {
+    method: "POST",
+    headers: { ...browser, Cookie: `__Host-gradey_qr=${cookie}` },
+    body: JSON.stringify({ request, challengeId: started.challengeId }),
+  });
+}
+
+function tokenRequest(h: Harness, params: Record<string, string>, headers: Record<string, string> = {}) {
+  return h.app.request(`${ORIGIN}/api/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", ...headers },
+    body: new URLSearchParams(params).toString(),
+  });
+}
+
+let rpcId = 0;
+async function mcp(h: Harness, token: string | null, method: string, params: Record<string, unknown> = {}) {
+  rpcId += 1;
+  return h.app.request(`${ORIGIN}/mcp`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: MCP_ACCEPT,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: rpcId, method, params }),
+  });
+}
+
+async function callTool(h: Harness, token: string, name: string, args: Record<string, unknown> = {}) {
+  const res = await mcp(h, token, "tools/call", { name, arguments: args });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as Record<string, any>;
+  expect(body.result.isError).toBeFalsy();
+  return body.result.structuredContent as Record<string, any>;
+}
+
+describe("Gradey as an MCP server for AI assistants", () => {
+  it("publishes OAuth discovery for the MCP resource", async () => {
+    const h = harness();
+    try {
+      const resource = await (await h.app.request(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`)).json();
+      expect(resource).toMatchObject({
+        resource: `${ORIGIN}/mcp`,
+        authorization_servers: [ORIGIN],
+        scopes_supported: ["school:read"],
+      });
+      const server = await (await h.app.request(`${ORIGIN}/.well-known/oauth-authorization-server`)).json();
+      expect(server).toMatchObject({
+        issuer: ORIGIN,
+        authorization_endpoint: `${ORIGIN}/api/oauth/authorize`,
+        token_endpoint: `${ORIGIN}/api/oauth/token`,
+        registration_endpoint: `${ORIGIN}/api/oauth/register`,
+        code_challenge_methods_supported: ["S256"],
+      });
+
+      const anonymous = await mcp(h, null, "tools/list");
+      expect(anonymous.status).toBe(401);
+      expect(anonymous.headers.get("WWW-Authenticate")).toContain(
+        `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("connects through the app's QR approval and answers read-only tools until the device is removed", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      expect(client.client_secret).toBeUndefined();
+      const { verifier, challenge } = pkce();
+
+      const completed = await connect(h, client.client_id, challenge);
+      expect(completed.status).toBe(200);
+      const redirect = new URL((await completed.json()).redirectTo);
+      expect(`${redirect.origin}${redirect.pathname}`).toBe(REDIRECT);
+      expect(redirect.searchParams.get("state")).toBe("state-123");
+      expect(redirect.searchParams.get("iss")).toBe(ORIGIN);
+      const code = redirect.searchParams.get("code")!;
+
+      const exchange = {
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT,
+        client_id: client.client_id,
+        code_verifier: verifier,
+        resource: `${ORIGIN}/mcp`,
+      };
+      const wrongVerifier = await tokenRequest(h, { ...exchange, code_verifier: pkce().verifier });
+      expect((await wrongVerifier.json()).error).toBe("invalid_grant");
+
+      const tokenRes = await tokenRequest(h, exchange);
+      expect(tokenRes.status).toBe(200);
+      const tokens = (await tokenRes.json()) as Record<string, any>;
+      expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "school:read" });
+      expect(tokens.access_token).not.toContain("bak-");
+
+      const replay = await tokenRequest(h, exchange);
+      expect((await replay.json()).error).toBe("invalid_grant");
+
+      const init = await mcp(h, tokens.access_token, "initialize", {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      });
+      expect(init.status).toBe(200);
+      expect((await init.json()).result.serverInfo.name).toBe("gradey");
+
+      const list = (await (await mcp(h, tokens.access_token, "tools/list")).json()) as Record<string, any>;
+      const tools = list.result.tools as Array<Record<string, any>>;
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "get_absence",
+        "get_homework",
+        "get_marks",
+        "get_overview",
+        "get_timetable",
+        "simulate_marks",
+      ]);
+      expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
+
+      const marks = await callTool(h, tokens.access_token, "get_marks", { subject: "matematika" });
+      expect(marks.subjects).toHaveLength(1);
+      expect(marks.subjects[0]).toMatchObject({ subject: "Matematika", average: 1.5 });
+      expect(marks.subjects[0].marks.map((m: any) => m.mark)).toEqual(["1", "3"]);
+
+      const whatIf = await callTool(h, tokens.access_token, "simulate_marks", {
+        subject: "M",
+        marks: [{ mark: "5", weight: 2 }],
+      });
+      expect(whatIf).toMatchObject({ currentAverage: 1.5, estimatedAverage: 2.67, change: 1.17 });
+
+      const overview = await callTool(h, tokens.access_token, "get_overview");
+      expect(overview.student).toMatchObject({ name: "Jan Novák", school: "Gymnázium Praha" });
+      expect(overview.overallAverage).toBe(1.75);
+      expect(overview.nextSchoolDay).toMatchObject({ date: "2026-11-25", isToday: true });
+      expect(overview.nextSchoolDay.lessons[0]).toMatchObject({ subject: "Matematika", room: "204" });
+      expect(overview.homeworkDueSoon.map((hw: any) => hw.due)).toEqual(["2026-11-26"]);
+      expect(overview.absenceWarnings[0]).toMatchObject({ subject: "Matematika", level: "high", lessonsLeftBeforeLimit: 2 });
+
+      const absence = await callTool(h, tokens.access_token, "get_absence");
+      expect(absence.subjects[0]).toMatchObject({ missedLessons: 9, lessonsLeftBeforeLimit: 2 });
+
+      const missing = (await (
+        await mcp(h, tokens.access_token, "tools/call", { name: "get_marks", arguments: { subject: "Fyzika" } })
+      ).json()) as Record<string, any>;
+      expect(missing.result.isError).toBe(true);
+      expect(missing.result.content[0].text).toContain("Matematika");
+
+      // An hour later the access token is gone, the refresh token still works.
+      h.advanceMs(61 * 60 * 1000);
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+      const refreshed = (await (
+        await tokenRequest(h, {
+          grant_type: "refresh_token",
+          refresh_token: tokens.refresh_token,
+          client_id: client.client_id,
+        })
+      ).json()) as Record<string, any>;
+      expect((await mcp(h, refreshed.access_token, "tools/list")).status).toBe(200);
+
+      // The connector is a linked device; removing it ends access at once.
+      const mobile = { Authorization: "Bearer mobile-jwt" };
+      const { devices } = (await (await h.app.request(`${ORIGIN}/api/mobile/devices`, { headers: mobile })).json()) as {
+        devices: Array<Record<string, any>>;
+      };
+      const device = devices.find((entry) => entry.deviceLabel === "ChatGPT (chatgpt.com)");
+      expect(device).toBeDefined();
+      const removed = await h.app.request(`${ORIGIN}/api/mobile/devices/${device!.id}`, {
+        method: "DELETE",
+        headers: mobile,
+      });
+      expect(removed.status).toBe(200);
+
+      const afterRemoval = await mcp(h, refreshed.access_token, "tools/list");
+      expect(afterRemoval.status).toBe(401);
+      expect(afterRemoval.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
+      const refreshAfterRemoval = await tokenRequest(h, {
+        grant_type: "refresh_token",
+        refresh_token: refreshed.refresh_token,
+        client_id: client.client_id,
+      });
+      expect((await refreshAfterRemoval.json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("revokes the new session when the account may not use connectors yet", async () => {
+    const h = harness([]);
+    try {
+      const client = await register(h);
+      const completed = await connect(h, client.client_id, pkce().challenge);
+      expect(completed.status).toBe(403);
+      expect((await completed.json()).code).toBe("connector_not_available");
+      const { devices } = (await (
+        await h.app.request(`${ORIGIN}/api/mobile/devices`, { headers: { Authorization: "Bearer mobile-jwt" } })
+      ).json()) as { devices: Array<Record<string, any>> };
+      expect(devices.some((entry) => entry.deviceLabel === "ChatGPT (chatgpt.com)")).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("checks the client, its redirect address, PKCE and its secret", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { challenge } = pkce();
+
+      const forged = await h.app.request(authorizeUrl(`${client.client_id}x`, challenge));
+      expect(forged.status).toBe(400);
+
+      const elsewhere = await h.app.request(authorizeUrl(client.client_id, challenge, { redirect_uri: "https://evil.example/cb" }));
+      expect(elsewhere.status).toBe(400);
+      expect(elsewhere.headers.get("Location")).toBeNull();
+
+      const noPkce = await h.app.request(authorizeUrl(client.client_id, challenge, { code_challenge_method: "plain" }));
+      expect(noPkce.status).toBe(302);
+      expect(new URL(noPkce.headers.get("Location")!).searchParams.get("error")).toBe("invalid_request");
+
+      const otherResource = await h.app.request(
+        authorizeUrl(client.client_id, challenge, { resource: "https://other.example/mcp" }),
+      );
+      expect(new URL(otherResource.headers.get("Location")!).searchParams.get("error")).toBe("invalid_target");
+
+      const badRedirect = await h.app.request(`${ORIGIN}/api/oauth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ redirect_uris: ["http://evil.example/cb"] }),
+      });
+      expect(badRedirect.status).toBe(400);
+      expect((await badRedirect.json()).error).toBe("invalid_redirect_uri");
+
+      // RFC 7591: no method means client_secret_basic, which needs the secret.
+      const confidential = await register(h, { token_endpoint_auth_method: undefined });
+      expect(confidential.token_endpoint_auth_method).toBe("client_secret_basic");
+      const withoutSecret = await tokenRequest(h, {
+        grant_type: "refresh_token",
+        refresh_token: "gyr_nothing",
+        client_id: confidential.client_id,
+      });
+      expect(withoutSecret.status).toBe(401);
+      expect((await withoutSecret.json()).error).toBe("invalid_client");
+      const basic = Buffer.from(
+        `${encodeURIComponent(confidential.client_id)}:${encodeURIComponent(confidential.client_secret)}`,
+      ).toString("base64");
+      const withSecret = await tokenRequest(
+        h,
+        { grant_type: "refresh_token", refresh_token: "gyr_nothing" },
+        { Authorization: `Basic ${basic}` },
+      );
+      expect((await withSecret.json()).error).toBe("invalid_grant");
+
+      const garbage = await mcp(h, "gya_not-a-token", "tools/list");
+      expect(garbage.status).toBe(401);
+    } finally {
+      h.cleanup();
+    }
+  });
+});

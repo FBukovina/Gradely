@@ -1,0 +1,367 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
+
+// Everything an AI connector (ChatGPT, Claude, ...) holds is sealed by this
+// server: the client id it registered, the authorization request while the
+// user scans the QR code, the authorization code, and the access and refresh
+// tokens. Nothing is stored for them; the web session the phone approved is
+// the only state, and revoking it in Linked devices ends the connector.
+
+export const CONNECTOR_SCOPE = "school:read";
+export const AUTHORIZATION_REQUEST_TTL_MS = 15 * 60 * 1000;
+export const AUTHORIZATION_CODE_TTL_MS = 2 * 60 * 1000;
+export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
+/** Connector sessions present this instead of a browser's user agent. */
+export const CONNECTOR_USER_AGENT_FAMILY = "connector:desktop";
+
+const MAX_SEALED_LENGTH = 4096;
+const MAX_CLIENT_ID_LENGTH = 4096;
+const MAX_REDIRECT_URIS = 5;
+const MAX_REDIRECT_URI_LENGTH = 512;
+const MAX_CLIENT_NAME_LENGTH = 40;
+
+type SealedKind = "request" | "code" | "access" | "refresh";
+
+const SEALED_PREFIX: Record<SealedKind, string> = {
+  request: "gyq_",
+  code: "gyc_",
+  access: "gya_",
+  refresh: "gyr_",
+};
+
+export type ClientAuthMethod = "none" | "client_secret_basic" | "client_secret_post";
+
+export interface ConnectorClient {
+  clientId: string;
+  name: string;
+  redirectUris: string[];
+  authMethod: ClientAuthMethod;
+  issuedAt: number;
+}
+
+export interface AuthorizationRequest {
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+  state: string | null;
+  resource: string;
+  scope: string;
+  exp: number;
+}
+
+export interface GrantClaims {
+  sessionToken: string;
+  clientId: string;
+  resource: string;
+  scope: string;
+}
+
+export interface CodeClaims extends GrantClaims {
+  redirectUri: string;
+  codeChallenge: string;
+  jti: string;
+  exp: number;
+}
+
+export interface AccessClaims extends GrantClaims {
+  exp: number;
+}
+
+export class ConnectorKeys {
+  private readonly sealKey: Buffer;
+  private readonly clientKey: Buffer;
+
+  constructor(rootSecret: string) {
+    if (!rootSecret || rootSecret.length < 32) {
+      throw new Error("Connector keys need a root secret of at least 32 characters");
+    }
+    this.sealKey = Buffer.from(hkdfSync("sha256", rootSecret, "", "gradey-connector-seal-v1", 32));
+    this.clientKey = Buffer.from(hkdfSync("sha256", rootSecret, "", "gradey-connector-client-v1", 32));
+  }
+
+  // MARK: - Sealed values
+
+  seal(kind: SealedKind, payload: object): string {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.sealKey, iv);
+    cipher.setAAD(Buffer.from(`gradey-connector:${kind}`, "utf8"));
+    const body = Buffer.concat([cipher.update(JSON.stringify(payload), "utf8"), cipher.final()]);
+    const sealed = Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64url");
+    return `${SEALED_PREFIX[kind]}${sealed}`;
+  }
+
+  unseal<T>(kind: SealedKind, value: unknown): T | null {
+    if (typeof value !== "string" || value.length > MAX_SEALED_LENGTH) return null;
+    const prefix = SEALED_PREFIX[kind];
+    if (!value.startsWith(prefix)) return null;
+    const raw = Buffer.from(value.slice(prefix.length), "base64url");
+    if (raw.length < 12 + 16 + 2) return null;
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", this.sealKey, raw.subarray(0, 12));
+      decipher.setAAD(Buffer.from(`gradey-connector:${kind}`, "utf8"));
+      decipher.setAuthTag(raw.subarray(raw.length - 16));
+      const plain = Buffer.concat([
+        decipher.update(raw.subarray(12, raw.length - 16)),
+        decipher.final(),
+      ]).toString("utf8");
+      const parsed = JSON.parse(plain);
+      return parsed && typeof parsed === "object" ? (parsed as T) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  sealAuthorizationRequest(request: AuthorizationRequest): string {
+    return this.seal("request", request);
+  }
+
+  openAuthorizationRequest(value: unknown, nowMs: number): AuthorizationRequest | null {
+    const request = this.unseal<AuthorizationRequest>("request", value);
+    if (!request || typeof request.exp !== "number" || request.exp <= nowMs) return null;
+    return request;
+  }
+
+  issueCode(grant: GrantClaims, redirectUri: string, codeChallenge: string, nowMs: number): string {
+    const claims: CodeClaims = {
+      ...grant,
+      redirectUri,
+      codeChallenge,
+      jti: randomBytes(16).toString("base64url"),
+      exp: nowMs + AUTHORIZATION_CODE_TTL_MS,
+    };
+    return this.seal("code", claims);
+  }
+
+  openCode(value: unknown, nowMs: number): CodeClaims | null {
+    const claims = this.unseal<CodeClaims>("code", value);
+    if (!claims || !isGrant(claims) || typeof claims.exp !== "number" || claims.exp <= nowMs) {
+      return null;
+    }
+    return claims;
+  }
+
+  issueAccessToken(grant: GrantClaims, nowMs: number): string {
+    const claims: AccessClaims = { ...grant, exp: nowMs + ACCESS_TOKEN_TTL_MS };
+    return this.seal("access", claims);
+  }
+
+  openAccessToken(value: unknown, nowMs: number): AccessClaims | null {
+    const claims = this.unseal<AccessClaims>("access", value);
+    if (!claims || !isGrant(claims) || typeof claims.exp !== "number" || claims.exp <= nowMs) {
+      return null;
+    }
+    return claims;
+  }
+
+  /** Refresh tokens last as long as the web session behind them. */
+  issueRefreshToken(grant: GrantClaims): string {
+    return this.seal("refresh", { ...grant, n: randomBytes(8).toString("base64url") });
+  }
+
+  openRefreshToken(value: unknown): GrantClaims | null {
+    const claims = this.unseal<GrantClaims>("refresh", value);
+    return claims && isGrant(claims) ? claims : null;
+  }
+
+  // MARK: - Stateless client registration (RFC 7591)
+
+  registerClient(params: {
+    name: string;
+    redirectUris: string[];
+    authMethod: ClientAuthMethod;
+    nowMs: number;
+  }): { client: ConnectorClient; clientSecret: string | null } {
+    const body = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        n: params.name,
+        r: params.redirectUris,
+        a: params.authMethod,
+        t: Math.floor(params.nowMs / 1000),
+      }),
+      "utf8",
+    ).toString("base64url");
+    const clientId = `gcl_${body}.${this.mac(`client:${body}`)}`;
+    return {
+      client: {
+        clientId,
+        name: params.name,
+        redirectUris: params.redirectUris,
+        authMethod: params.authMethod,
+        issuedAt: Math.floor(params.nowMs / 1000),
+      },
+      clientSecret: params.authMethod === "none" ? null : this.clientSecretFor(clientId),
+    };
+  }
+
+  openClient(clientId: unknown): ConnectorClient | null {
+    if (typeof clientId !== "string" || clientId.length > MAX_CLIENT_ID_LENGTH) return null;
+    const match = /^gcl_([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/.exec(clientId);
+    if (!match) return null;
+    const [, body, mac] = match as unknown as [string, string, string];
+    if (!safeEqual(mac, this.mac(`client:${body}`))) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+      if (
+        parsed?.v !== 1 ||
+        typeof parsed.n !== "string" ||
+        !Array.isArray(parsed.r) ||
+        !parsed.r.every((uri: unknown) => typeof uri === "string") ||
+        !["none", "client_secret_basic", "client_secret_post"].includes(parsed.a)
+      ) {
+        return null;
+      }
+      return {
+        clientId,
+        name: parsed.n,
+        redirectUris: parsed.r,
+        authMethod: parsed.a,
+        issuedAt: Number(parsed.t) || 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  verifyClientSecret(client: ConnectorClient, secret: unknown): boolean {
+    if (client.authMethod === "none") return true;
+    return typeof secret === "string" && safeEqual(secret, this.clientSecretFor(client.clientId));
+  }
+
+  private clientSecretFor(clientId: string): string {
+    return this.mac(`secret:${clientId}`);
+  }
+
+  private mac(value: string): string {
+    return createHmac("sha256", this.clientKey).update(value, "utf8").digest("base64url");
+  }
+}
+
+function isGrant(value: Partial<GrantClaims>): boolean {
+  return (
+    typeof value.sessionToken === "string" &&
+    value.sessionToken.length > 0 &&
+    typeof value.clientId === "string" &&
+    typeof value.resource === "string" &&
+    typeof value.scope === "string"
+  );
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const first = Buffer.from(a, "utf8");
+  const second = Buffer.from(b, "utf8");
+  return first.length === second.length && timingSafeEqual(first, second);
+}
+
+// MARK: - PKCE (RFC 7636, S256 only)
+
+export function isValidCodeChallenge(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
+}
+
+export function verifyPkce(codeVerifier: unknown, codeChallenge: string): boolean {
+  if (typeof codeVerifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)) {
+    return false;
+  }
+  const computed = createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
+  return safeEqual(computed, codeChallenge);
+}
+
+// MARK: - Registration metadata
+
+/** Validates one redirect URI a client wants to register. */
+export function normalizeRedirectUri(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_REDIRECT_URI_LENGTH) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.hash || url.username || url.password) return null;
+  if (url.protocol === "https:") return value;
+  if (url.protocol === "http:" && isLoopbackHost(url.hostname)) return value;
+  return null;
+}
+
+export function normalizeRedirectUris(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_REDIRECT_URIS) return null;
+  const uris: string[] = [];
+  for (const item of value) {
+    const uri = normalizeRedirectUri(item);
+    if (!uri) return null;
+    if (!uris.includes(uri)) uris.push(uri);
+  }
+  return uris;
+}
+
+/**
+ * Exact match, except that a loopback redirect may use any port (RFC 8252
+ * 7.3): desktop clients such as Claude Code pick a free port per sign-in.
+ */
+export function redirectUriMatches(registered: string[], candidate: string): boolean {
+  if (registered.includes(candidate)) return true;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" || !isLoopbackHost(url.hostname)) return false;
+  return registered.some((entry) => {
+    try {
+      const known = new URL(entry);
+      return (
+        known.protocol === "http:" &&
+        known.hostname === url.hostname &&
+        known.pathname === url.pathname &&
+        known.search === url.search
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+export function redirectHost(redirectUri: string): string {
+  try {
+    return new URL(redirectUri).hostname;
+  } catch {
+    return "";
+  }
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+/** A short, printable name for Linked devices and the phone's approval sheet. */
+export function sanitizeClientName(value: unknown): string {
+  const raw = typeof value === "string" ? value : "";
+  const cleaned = raw
+    .normalize("NFKC")
+    .replace(/[\p{C}<>]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_CLIENT_NAME_LENGTH)
+    .trim();
+  return cleaned || "AI assistant";
+}
+
+export function parseClientAuthMethod(value: unknown): ClientAuthMethod | null {
+  // RFC 7591 2: an omitted method means client_secret_basic.
+  if (value == null) return "client_secret_basic";
+  if (value === "none" || value === "client_secret_basic" || value === "client_secret_post") {
+    return value;
+  }
+  return null;
+}

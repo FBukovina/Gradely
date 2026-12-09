@@ -37,6 +37,7 @@ import {
 import type { TimetableKind } from "../shared/types.ts";
 import { createAndroidApkResolver } from "./androidDownload.ts";
 import { mondayOfWeek, pragueDateString, shiftIsoDays } from "../shared/schoolMath.ts";
+import { mountConnectorRoutes, type ConnectorOptions } from "./connector/routes.ts";
 
 export interface AuthenticatedMobileUser {
   userId: string;
@@ -59,6 +60,8 @@ export interface GradeyWebAppOptions {
   /** Resolves the newest Gradey for Android APK URL (tests inject a stub). */
   resolveAndroidApkUrl?: () => Promise<string>;
   now?: () => Date;
+  /** ChatGPT, Claude and other assistants connecting over MCP. */
+  connector?: ConnectorOptions;
 }
 
 export function createSupabaseMobileVerifier(
@@ -146,7 +149,11 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     c.header("X-Frame-Options", "DENY");
     c.header("Referrer-Policy", "no-referrer");
     c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    if (c.req.path.startsWith("/api/")) {
+    if (
+      c.req.path.startsWith("/api/") ||
+      c.req.path === "/mcp" ||
+      c.req.path.startsWith("/.well-known/")
+    ) {
       c.header("Cache-Control", "no-store, no-cache, must-revalidate, private");
       c.header("Pragma", "no-cache");
     } else {
@@ -252,6 +259,16 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   // MARK: - Health
 
   app.get("/api/health", (c) => c.json({ ok: true, service: "gradey-web" }));
+
+  mountConnectorRoutes(app, {
+    ...options.connector,
+    store,
+    schoolProxy,
+    rootSecret: options.csrfSecret,
+    allowedOrigins,
+    forceSecureCookies: options.forceSecureCookies,
+    now: nowFn,
+  });
 
   // Sign-in screen link: always the newest APK from the Gradey-android GitHub releases.
   const resolveAndroidApkUrl = options.resolveAndroidApkUrl ?? createAndroidApkResolver();

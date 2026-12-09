@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/gradey.css";
 import { App } from "./client/App.tsx";
+import { ConnectScreen } from "./client/views/ConnectScreen.tsx";
 
 interface BoundaryState {
   error: Error | null;
@@ -60,7 +61,7 @@ if (!rootEl) {
 createRoot(rootEl).render(
   <StrictMode>
     <RootErrorBoundary>
-      <App />
+      {window.location.pathname === "/connect" ? <ConnectScreen /> : <App />}
     </RootErrorBoundary>
   </StrictMode>,
 );

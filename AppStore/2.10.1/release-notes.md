@@ -14,7 +14,6 @@ Gradey 2.10.1 adds a Date sort to Marks, ported from Gradey for Android (Gradey-
 
 - **Marks by date:** a new Date option next to Priority and Average shows every mark from all your subjects on one timeline, grouped by day with the newest first. Click a mark to see its subject next to the list.
 - **Absence adds up correctly:** Total absence counts only unresolved, excused and unexcused hours, like Bakaláři. School events, late arrivals and early departures are still listed but no longer added. At schools that hide absence by subject, Gradey now picks up school events and corrections the school enters into the timetable later, and a day whose absence a teacher deleted disappears from the list.
-
 - **Recap in its own window:** Gradey Recap opens in a window of its own, shaped like the story on a phone, instead of a sheet that covered all of Gradey.
 - **Christmas red all over:** in the Christmas season the sidebar selection and the Mac's own controls turn red too, and the snow on Today no longer slows Gradey down.
 
@@ -22,7 +21,6 @@ Gradey 2.10.1 adds a Date sort to Marks, ported from Gradey for Android (Gradey-
 
 - **Známky podle data:** nová volba Datum vedle Priority a Průměru ukáže všechny známky ze všech předmětů na jedné časové ose, seskupené po dnech od nejnovějších. Kliknutím na známku se vedle seznamu zobrazí její předmět.
 - **Absence se sčítá správně:** Celková absence teď počítá jen nevyřešené, omluvené a neomluvené hodiny, stejně jako Bakaláři. Školní akce, pozdní příchody a dřívější odchody dál uvidíš, ale nepřičítají se. Na školách, které skrývají absenci po předmětech, Gradey nově započítá i školní akce a opravy, které škola zapíše do rozvrhu dodatečně, a den, ze kterého učitel absenci smazal, ze seznamu zmizí.
-
 - **Recap ve vlastním okně:** Gradey Recap se otevírá ve vlastním okně ve tvaru příběhu z telefonu, místo listu, který zakryl celý Gradey.
 - **Vánoce celé v červené:** ve vánočním období zčervená i výběr v bočním panelu a ovládací prvky Macu a sníh na Dnes už Gradey nezpomaluje.
 

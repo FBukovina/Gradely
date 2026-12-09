@@ -23,6 +23,9 @@ import type { StoredWebSession, WebDeviceStore } from "./store.ts";
 const BAKALARI_ACCEPT_LANGUAGE = "cs-CZ";
 const ACCESS_TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
 const SCHOOL_REQUEST_TIMEOUT_MS = 18_000;
+// Waits between re-reads of the stored secret after Bakaláři rejects a
+// refresh token another server instance may have redeemed a moment earlier.
+const REFRESH_RACE_RECHECK_MS = [300, 700, 1500];
 
 export class ProviderReauthRequiredError extends Error {
   constructor(message = "School session expired. Re-link this browser from Gradey.") {
@@ -47,6 +50,7 @@ export class SchoolProviderProxy {
   constructor(
     private readonly store: WebDeviceStore,
     private readonly fetchImpl: FetchLike = fetch,
+    private readonly refreshRaceRecheckMs: readonly number[] = REFRESH_RACE_RECHECK_MS,
   ) {}
 
   async fetchOverview(
@@ -345,6 +349,8 @@ export class SchoolProviderProxy {
     });
 
     if (response.status === 400 || response.status === 401) {
+      const rotatedElsewhere = await this.secretRotatedElsewhere(session, refreshToken);
+      if (rotatedElsewhere) return rotatedElsewhere;
       await this.store.revokeSessionByBrowser(session, "bakalari_refresh_rejected", now);
       throw new ProviderReauthRequiredError();
     }
@@ -368,6 +374,27 @@ export class SchoolProviderProxy {
 
     await this.store.updateSessionProviderSecret(session, nextSecret);
     return nextSecret;
+  }
+
+  /**
+   * The refresh lock only covers one server instance. Two instances (two
+   * assistant tool calls at once, say) can redeem the same single-use refresh
+   * token; the loser gets a rejection while the winner is still saving the
+   * new tokens. Waiting briefly for that save keeps the session alive.
+   */
+  private async secretRotatedElsewhere(
+    session: StoredWebSession,
+    usedRefreshToken: string,
+  ): Promise<Record<string, unknown> | null> {
+    for (let attempt = 0; ; attempt += 1) {
+      const latest = await this.store.readSessionProviderSecret(session);
+      if (!latest) return null;
+      const latestRefresh = String(latest.refreshToken ?? "").trim();
+      if (latestRefresh && latestRefresh !== usedRefreshToken) return latest;
+      const waitMs = this.refreshRaceRecheckMs[attempt];
+      if (waitMs == null) return null;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
 
   private async fetchEduPageMarksRaw(

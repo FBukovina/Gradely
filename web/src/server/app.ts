@@ -22,9 +22,11 @@ import {
 import {
   PairingStoreError,
   QR_CHALLENGE_TTL_MS,
+  sessionOwner,
   toWebSessionSummary,
   WEB_SESSION_TTL_MS,
   type AuthenticatedWebSessionResult,
+  type SessionOwner,
   type WebDeviceStore,
 } from "./store.ts";
 import {
@@ -230,17 +232,21 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     return cookies[pairingCookieName(secure)];
   };
 
-  const requireMobileAuth = async (c: any): Promise<AuthenticatedMobileUser> => {
+  const requireMobileAuth = async (
+    c: any,
+  ): Promise<AuthenticatedMobileUser & { owner: SessionOwner }> => {
     const authHeader = c.req.header("authorization") ?? "";
     const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
     if (!match?.[1]) {
       throw new PairingStoreError("Missing Gradey ID authorization", 401, "unauthorized");
     }
-    const verified = await options.verifyMobileToken(match[1].trim());
+    const accessToken = match[1].trim();
+    const verified = await options.verifyMobileToken(accessToken);
     if (!verified?.userId) {
       throw new PairingStoreError("Invalid or expired Gradey ID session", 401, "unauthorized");
     }
-    return verified;
+    // The gateway checks the token itself rather than trusting this userId.
+    return { ...verified, owner: { userId: verified.userId, mobileAccessToken: accessToken } };
   };
 
   // MARK: - Health
@@ -642,7 +648,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       if (!verifySessionCsrf(options.csrfSecret, csrfHeader, auth)) {
         return c.json({ error: "Invalid CSRF token" }, 403);
       }
-      await store.revokeSessionByBrowser(auth.record.id, "browser_logout", nowFn());
+      await store.revokeSessionByBrowser(auth.record, "browser_logout", nowFn());
       clearSessionCookies(c);
       return c.json({ signedOut: true });
     } catch (error) {
@@ -655,7 +661,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   app.get("/api/mobile/devices", async (c) => {
     try {
       const mobileUser = await requireMobileAuth(c);
-      const devices = await store.listDevicesForUser(mobileUser.userId, nowFn());
+      const devices = await store.listDevicesForUser(mobileUser.owner, nowFn());
       return c.json({ devices });
     } catch (error) {
       return handleApiError(c, error);
@@ -811,7 +817,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       const mobileUser = await requireMobileAuth(c);
       const sessionId = c.req.param("id");
       const revoked = await store.revokeSessionForUser(
-        mobileUser.userId,
+        mobileUser.owner,
         sessionId,
         "mobile_revoked",
         nowFn(),
@@ -832,7 +838,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       const sessionId = typeof body?.sessionId === "string" ? body.sessionId.trim() : "";
       if (!sessionId) return c.json({ error: "Missing sessionId" }, 422);
       const revoked = await store.revokeSessionForUser(
-        mobileUser.userId,
+        mobileUser.owner,
         sessionId,
         "mobile_revoked",
         nowFn(),
@@ -850,7 +856,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     try {
       const mobileUser = await requireMobileAuth(c);
       const revokedCount = await store.revokeAllSessionsForUser(
-        mobileUser.userId,
+        mobileUser.owner,
         "mobile_revoked_all",
         nowFn(),
       );
@@ -873,7 +879,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         clearSessionCookies(c);
         return c.json({ error: "Session expired or revoked", code: "unauthenticated" }, 401);
       }
-      await store.touchSessionActivity(auth.record.id, now);
+      await store.touchSessionActivity(auth.record, now);
       return await handler(auth, now);
     } catch (error) {
       if (error instanceof ProviderReauthRequiredError) {
@@ -961,7 +967,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         const hub = await store.getAccountHub(auth.record, now);
         return c.json(hub);
       }
-      const devices = await store.listDevicesForUser(auth.record.userId, now);
+      const devices = await store.listDevicesForUser(sessionOwner(auth.record), now);
       return c.json({
         profile: {
           id: auth.record.userId,
@@ -997,7 +1003,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       if (fullName.trim().length > 80) {
         return c.json({ error: "Name must be 80 characters or fewer." }, 422);
       }
-      const profile = await store.updateProfileName(auth.record.userId, fullName);
+      const profile = await store.updateProfileName(auth.record, fullName);
       return c.json({ profile });
     }),
   );
@@ -1009,7 +1015,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       }
       const body = await c.req.json().catch(() => ({}));
       const notificationPreferences = await store.updateNotificationPreferences(
-        auth.record.userId,
+        auth.record,
         body ?? {},
       );
       return c.json({ notificationPreferences });
@@ -1024,7 +1030,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       const accountId = c.req.param("id");
       const body = await c.req.json().catch(() => ({}));
       const linkedAccount = await store.updateLinkedAccountNotifications(
-        auth.record.userId,
+        auth.record,
         accountId,
         Boolean(body?.notificationsEnabled),
       );
@@ -1036,7 +1042,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     withMutatingWebSession(c, async (auth, now) => {
       const targetId = c.req.param("id");
       const revoked = await store.revokeSessionForUser(
-        auth.record.userId,
+        sessionOwner(auth.record),
         targetId,
         targetId === auth.record.id ? "browser_logout" : "web_hub_revoked",
         now,
@@ -1051,7 +1057,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   app.post("/api/account/web-sessions/revoke-all", (c) =>
     withMutatingWebSession(c, async (auth, now) => {
       const revokedCount = await store.revokeAllSessionsForUser(
-        auth.record.userId,
+        sessionOwner(auth.record),
         "web_hub_revoked_all",
         now,
       );
@@ -1065,7 +1071,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       if (!store.exportUserData) {
         return c.json({ error: "Data export is not available in this store" }, 501);
       }
-      const exportPayload = await store.exportUserData(auth.record.userId);
+      const exportPayload = await store.exportUserData(auth.record);
       return c.json({ exportPayload });
     }),
   );

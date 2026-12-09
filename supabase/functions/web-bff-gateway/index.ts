@@ -8,6 +8,7 @@ import {
   parseNotificationPreferences,
 } from "../_shared/notification-delivery.ts";
 import { sanitizeProviderSecret } from "../_shared/provider-secret.ts";
+import { signSessionAssertion, verifySessionAssertion } from "../_shared/session-assertion.ts";
 
 const QR_CHALLENGE_TTL_MS = 60 * 1000;
 // Matches the web server's own store: an unused session ends after two weeks,
@@ -176,6 +177,46 @@ async function fetchAllOwnedRows(
     cursor = nextCursor;
   }
   return rows;
+}
+
+type Actor = { userId: string; sessionId: string | null };
+
+/**
+ * Who a session-scoped call acts for. The ids come from the session assertion
+ * this gateway signed when the session cookie authenticated, or, where
+ * `allowMobile`, from the app's Gradey ID token. Never from ids the BFF sends:
+ * the shared gateway secret alone must not be able to name a user or session.
+ */
+async function resolveActor(
+  supabase: ReturnType<typeof adminClient>,
+  body: Record<string, unknown>,
+  nowMs: number,
+  allowMobile = false,
+): Promise<Actor | null> {
+  const claims = verifySessionAssertion(providerSecretKey(), body.assertion, nowMs);
+  if (claims) {
+    const { data, error } = await supabase
+      .from("web_sessions")
+      .select("id,expires_at")
+      .eq("id", claims.sessionId)
+      .eq("user_id", claims.userId)
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data || Date.parse(String(data.expires_at)) <= nowMs) return null;
+    return { userId: claims.userId, sessionId: claims.sessionId };
+  }
+  const mobileToken = body.mobileAccessToken;
+  if (allowMobile && typeof mobileToken === "string" && mobileToken && mobileToken.length <= 8192) {
+    const { data, error } = await supabase.auth.getUser(mobileToken);
+    if (error || !data.user) return null;
+    return { userId: data.user.id, sessionId: null };
+  }
+  return null;
+}
+
+function sessionRevoked(): Response {
+  return json({ error: "Session is no longer active", code: "session_revoked" }, 401);
 }
 
 Deno.serve(async (req) => {
@@ -442,6 +483,14 @@ Deno.serve(async (req) => {
 
       if (!row) return json({ result: null });
       const session = mapSession(row);
+      const withAssertion = (record: ReturnType<typeof mapSession>) => ({
+        ...record,
+        gatewayAssertion: signSessionAssertion(
+          providerSecretKey(),
+          { sessionId: record.id, userId: record.userId },
+          nowMs,
+        ),
+      });
 
       if (
         Date.parse(session.expiresAt) <= nowMs ||
@@ -484,7 +533,7 @@ Deno.serve(async (req) => {
         if (rotated) {
           return json({
             result: {
-              record: mapSession(rotated),
+              record: withAssertion(mapSession(rotated)),
               rotatedSessionToken: nextToken,
               rotatedCsrfToken: nextCsrf,
             },
@@ -492,7 +541,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      return json({ result: { record: session } });
+      return json({ result: { record: withAssertion(session) } });
     }
 
     // Liveness by id, for the web server's open event streams. A stream holds
@@ -512,11 +561,12 @@ Deno.serve(async (req) => {
     }
 
     if (action === "read-secret") {
-      const sessionId = String(body.sessionId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return json({ secret: null });
       const { data: session } = await supabase
         .from("web_sessions")
         .select("secret_id,expires_at")
-        .eq("id", sessionId)
+        .eq("id", actor.sessionId)
         .is("revoked_at", null)
         .maybeSingle();
       if (!session?.secret_id) return json({ secret: null });
@@ -534,8 +584,10 @@ Deno.serve(async (req) => {
     }
 
     if (action === "update-secret") {
-      const sessionId = String(body.sessionId ?? "");
-      const userId = String(body.userId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const sessionId = actor.sessionId;
+      const userId = actor.userId;
       const payload = (body.payload ?? {}) as Record<string, unknown>;
       const { data: session } = await supabase
         .from("web_sessions")
@@ -558,7 +610,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "touch-session") {
-      const sessionId = String(body.sessionId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return json({ ok: false });
+      const sessionId = actor.sessionId;
       await supabase
         .from("web_sessions")
         .update({ last_active_at: nowIso })
@@ -568,17 +622,12 @@ Deno.serve(async (req) => {
     }
 
     if (action === "revoke-session") {
-      const sessionId = String(body.sessionId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
       const reason = typeof body.reason === "string" ? body.reason : "browser_logout";
-      const { data } = await supabase
-        .from("web_sessions")
-        .select("user_id")
-        .eq("id", sessionId)
-        .maybeSingle();
-      if (data?.user_id) {
+      if (actor?.sessionId) {
         await supabase.rpc("revoke_web_session", {
-          p_user_id: String(data.user_id),
-          p_session_id: sessionId,
+          p_user_id: actor.userId,
+          p_session_id: actor.sessionId,
           p_reason: reason,
         });
       }
@@ -586,8 +635,10 @@ Deno.serve(async (req) => {
     }
 
     if (action === "revoke-user-session") {
-      const userId = String(body.userId ?? "");
-      const sessionId = String(body.sessionId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs, true);
+      if (!actor) return sessionRevoked();
+      const userId = actor.userId;
+      const sessionId = String(body.targetSessionId ?? "");
       const reason = typeof body.reason === "string" ? body.reason : "web_hub_revoked";
       if (!userId || !sessionId) return json({ revoked: false }, 422);
       const { data, error } = await supabase.rpc("revoke_web_session", {
@@ -600,7 +651,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "revoke-all-user-sessions") {
-      const userId = String(body.userId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs, true);
+      if (!actor) return sessionRevoked();
+      const userId = actor.userId;
       const reason = typeof body.reason === "string" ? body.reason : "web_hub_revoked_all";
       if (!userId) return json({ revokedCount: 0 }, 422);
       const { data, error } = await supabase.rpc("revoke_all_web_sessions", {
@@ -612,8 +665,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "list-user-devices") {
-      const userId = String(body.userId ?? "");
-      if (!userId) return json({ devices: [] });
+      const actor = await resolveActor(supabase, body, nowMs, true);
+      if (!actor) return sessionRevoked();
+      const userId = actor.userId;
       const { data, error } = await supabase
         .from("web_sessions")
         .select("*")
@@ -628,9 +682,10 @@ Deno.serve(async (req) => {
     }
 
     if (action === "get-account-hub") {
-      const userId = String(body.userId ?? "");
-      const currentSessionId = String(body.sessionId ?? "");
-      if (!userId) return json({ error: "Missing userId" }, 422);
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const userId = actor.userId;
+      const currentSessionId = actor.sessionId;
 
       const [profileRes, authUserRes, accountsRes, prefsRes, sessionsRes] =
         await Promise.all([
@@ -707,7 +762,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "update-profile-name") {
-      const userId = String(body.userId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const userId = actor.userId;
       const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
       if (!userId) return json({ error: "Missing userId" }, 422);
       if (fullName.length > 80) {
@@ -753,7 +810,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "update-notification-preferences") {
-      const userId = String(body.userId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const userId = actor.userId;
       const input =
         body.preferences && typeof body.preferences === "object"
           ? (body.preferences as Record<string, unknown>)
@@ -787,7 +846,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "update-linked-account-notifications") {
-      const userId = String(body.userId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const userId = actor.userId;
       const accountId = String(body.accountId ?? "");
       const enabled = Boolean(body.notificationsEnabled);
       if (!userId || !accountId) return json({ error: "Missing parameters" }, 422);
@@ -807,7 +868,9 @@ Deno.serve(async (req) => {
     }
 
     if (action === "export-user-data") {
-      const userId = String(body.userId ?? "");
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const userId = actor.userId;
       if (!userId) return json({ error: "Missing userId" }, 422);
 
       const [

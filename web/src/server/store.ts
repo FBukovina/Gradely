@@ -94,6 +94,27 @@ export interface StoredWebSession {
   expiresAt: string;
   revokedAt: string | null;
   revokeReason: string | null;
+  /**
+   * Set by the gateway store: the gateway's signed proof of this session,
+   * sent back on every later gateway call so the gateway never has to trust
+   * a user or session id from this server.
+   */
+  gatewayAssertion?: string;
+}
+
+/**
+ * Whose sessions a call manages: a signed-in browser session, or the app with
+ * its Gradey ID token. The gateway store forwards that proof; the stores that
+ * talk to the database directly only read `userId`.
+ */
+export interface SessionOwner {
+  userId: string;
+  session?: StoredWebSession;
+  mobileAccessToken?: string;
+}
+
+export function sessionOwner(session: StoredWebSession): SessionOwner {
+  return { userId: session.userId, session };
 }
 
 export interface ClaimedWebSessionResult {
@@ -258,29 +279,33 @@ export interface WebDeviceStore {
     allowRotation?: boolean;
     now?: Date;
   }): Promise<AuthenticatedWebSessionResult | null>;
-  readSessionProviderSecret(sessionId: string): Promise<Record<string, unknown> | null>;
+  readSessionProviderSecret(session: StoredWebSession): Promise<Record<string, unknown> | null>;
   updateSessionProviderSecret(
-    sessionId: string,
-    userId: string,
+    session: StoredWebSession,
     payload: Record<string, unknown>,
   ): Promise<void>;
-  touchSessionActivity(sessionId: string, now?: Date): Promise<void>;
-  listDevicesForUser(userId: string, now?: Date): Promise<LinkedWebDevice[]>;
-  revokeSessionByBrowser(sessionId: string, reason?: string, now?: Date): Promise<void>;
-  revokeSessionForUser(userId: string, sessionId: string, reason?: string, now?: Date): Promise<boolean>;
-  revokeAllSessionsForUser(userId: string, reason?: string, now?: Date): Promise<number>;
+  touchSessionActivity(session: StoredWebSession, now?: Date): Promise<void>;
+  listDevicesForUser(owner: SessionOwner, now?: Date): Promise<LinkedWebDevice[]>;
+  revokeSessionByBrowser(session: StoredWebSession, reason?: string, now?: Date): Promise<void>;
+  revokeSessionForUser(
+    owner: SessionOwner,
+    sessionId: string,
+    reason?: string,
+    now?: Date,
+  ): Promise<boolean>;
+  revokeAllSessionsForUser(owner: SessionOwner, reason?: string, now?: Date): Promise<number>;
   getAccountHub?(session: StoredWebSession, now?: Date): Promise<GradeyAccountHubResponse>;
-  updateProfileName?(userId: string, fullName: string): Promise<GradeyAccountProfile>;
+  updateProfileName?(session: StoredWebSession, fullName: string): Promise<GradeyAccountProfile>;
   updateNotificationPreferences?(
-    userId: string,
+    session: StoredWebSession,
     preferences: Partial<GradeyNotificationPreferences>,
   ): Promise<GradeyNotificationPreferences>;
   updateLinkedAccountNotifications?(
-    userId: string,
+    session: StoredWebSession,
     accountId: string,
     notificationsEnabled: boolean,
   ): Promise<GradeyLinkedAccount>;
-  exportUserData?(userId: string): Promise<Record<string, unknown>>;
+  exportUserData?(session: StoredWebSession): Promise<Record<string, unknown>>;
 }
 
 export function toWebSessionSummary(s: StoredWebSession): WebSessionSummary {
@@ -1117,7 +1142,8 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     return { record: session };
   }
 
-  async readSessionProviderSecret(sessionId: string): Promise<Record<string, unknown> | null> {
+  async readSessionProviderSecret(session: StoredWebSession): Promise<Record<string, unknown> | null> {
+    const sessionId = session.id;
     const row = this.db
       .prepare(
         `SELECT s.ciphertext
@@ -1131,10 +1157,11 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
   }
 
   async updateSessionProviderSecret(
-    sessionId: string,
-    userId: string,
+    session: StoredWebSession,
     payload: Record<string, unknown>,
   ): Promise<void> {
+    const sessionId = session.id;
+    const userId = session.userId;
     const row = this.db
       .prepare(
         "SELECT secret_id FROM web_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
@@ -1151,7 +1178,8 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       .run(ciphertext, new Date().toISOString(), row.secret_id, userId);
   }
 
-  async touchSessionActivity(sessionId: string, now: Date = new Date()): Promise<void> {
+  async touchSessionActivity(session: StoredWebSession, now: Date = new Date()): Promise<void> {
+    const sessionId = session.id;
     const row = this.db
       .prepare("SELECT last_active_at FROM web_sessions WHERE id = ? AND revoked_at IS NULL")
       .get(sessionId) as { last_active_at: string } | undefined;
@@ -1162,7 +1190,8 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       .run(now.toISOString(), sessionId);
   }
 
-  async listDevicesForUser(userId: string, now: Date = new Date()): Promise<LinkedWebDevice[]> {
+  async listDevicesForUser(owner: SessionOwner, now: Date = new Date()): Promise<LinkedWebDevice[]> {
+    const userId = owner.userId;
     const rows = this.db
       .prepare(
         `SELECT * FROM web_sessions
@@ -1206,19 +1235,21 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
   }
 
   async revokeSessionByBrowser(
-    sessionId: string,
+    session: StoredWebSession,
     reason = "browser_logout",
     now: Date = new Date(),
   ): Promise<void> {
+    const sessionId = session.id;
     this.revokeSessionInternal(sessionId, reason, now.toISOString());
   }
 
   async revokeSessionForUser(
-    userId: string,
+    owner: SessionOwner,
     sessionId: string,
     reason = "mobile_revoked",
     now: Date = new Date(),
   ): Promise<boolean> {
+    const userId = owner.userId;
     const row = this.db
       .prepare("SELECT id FROM web_sessions WHERE id = ? AND user_id = ?")
       .get(sessionId, userId) as { id: string } | undefined;
@@ -1227,10 +1258,11 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
   }
 
   async revokeAllSessionsForUser(
-    userId: string,
+    owner: SessionOwner,
     reason = "mobile_revoked_all",
     now: Date = new Date(),
   ): Promise<number> {
+    const userId = owner.userId;
     const nowIso = now.toISOString();
     const active = this.db
       .prepare("SELECT id FROM web_sessions WHERE user_id = ? AND revoked_at IS NULL")
@@ -1251,7 +1283,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     const prefs = this.db
       .prepare("SELECT * FROM local_notification_preferences WHERE user_id = ?")
       .get(session.userId) as Record<string, any> | undefined;
-    const devices = await this.listDevicesForUser(session.userId, now);
+    const devices = await this.listDevicesForUser(sessionOwner(session), now);
 
     return {
       profile: {
@@ -1293,7 +1325,8 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     };
   }
 
-  async updateProfileName(userId: string, fullName: string): Promise<GradeyAccountProfile> {
+  async updateProfileName(session: StoredWebSession, fullName: string): Promise<GradeyAccountProfile> {
+    const userId = session.userId;
     const trimmed = fullName.trim();
     if (trimmed.length > 80) {
       throw new PairingStoreError("Name must be 80 characters or fewer.", 422, "name_too_long");
@@ -1317,9 +1350,10 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
   }
 
   async updateNotificationPreferences(
-    userId: string,
+    session: StoredWebSession,
     preferences: Partial<GradeyNotificationPreferences>,
   ): Promise<GradeyNotificationPreferences> {
+    const userId = session.userId;
     const cur = this.db
       .prepare("SELECT * FROM local_notification_preferences WHERE user_id = ?")
       .get(userId) as Record<string, any> | undefined;
@@ -1396,7 +1430,8 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     return next;
   }
 
-  async exportUserData(userId: string): Promise<Record<string, unknown>> {
+  async exportUserData(session: StoredWebSession): Promise<Record<string, unknown>> {
+    const userId = session.userId;
     const sessions = this.db
       .prepare(
         `SELECT id, user_id, provider, base_url, student_name, class_name, school_name,
@@ -1793,7 +1828,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     if (challenge.status === "claimed" || challenge.claimedAt != null) {
       if (challenge.webSessionId && challenge.scannerUserId) {
         await this.revokeSessionForUser(
-          challenge.scannerUserId,
+          { userId: challenge.scannerUserId },
           challenge.webSessionId,
           "challenge_replay_detected",
           now,
@@ -1860,7 +1895,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
             .eq("id", challenge.id);
           if (challenge.scannerUserId) {
             await this.revokeSessionForUser(
-              challenge.scannerUserId,
+              { userId: challenge.scannerUserId },
               challenge.webSessionId,
               "confirmation_code_failed",
               now,
@@ -1955,7 +1990,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
           matchedPreviousGrace = true;
         } else {
           await this.revokeSessionForUser(
-            String(prev.data.user_id),
+            { userId: String(prev.data.user_id) },
             String(prev.data.id),
             "rotated_token_reuse",
             now,
@@ -1972,7 +2007,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       Date.parse(session.expiresAt) <= nowMs ||
       Date.parse(session.lastActiveAt) + WEB_SESSION_IDLE_TTL_MS <= nowMs
     ) {
-      await this.revokeSessionForUser(session.userId, session.id, "session_expired", now);
+      await this.revokeSessionForUser(sessionOwner(session), session.id, "session_expired", now);
       return null;
     }
 
@@ -2015,16 +2050,16 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     return { record: session };
   }
 
-  async readSessionProviderSecret(sessionId: string): Promise<Record<string, unknown> | null> {
-    const { data: session } = await this.supabase
+  async readSessionProviderSecret(session: StoredWebSession): Promise<Record<string, unknown> | null> {
+    const { data: row } = await this.supabase
       .from("web_sessions")
       .select("secret_id")
-      .eq("id", sessionId)
+      .eq("id", session.id)
       .is("revoked_at", null)
       .maybeSingle();
-    if (!session?.secret_id) return null;
+    if (!row?.secret_id) return null;
     const { data: secret, error } = await this.supabase.rpc("read_provider_secret", {
-      p_secret_id: session.secret_id,
+      p_secret_id: row.secret_id,
       p_key: this.providerSecretKey,
     });
     if (error || !secret) return null;
@@ -2032,30 +2067,30 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
   }
 
   async updateSessionProviderSecret(
-    sessionId: string,
-    userId: string,
+    session: StoredWebSession,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    const { data: session } = await this.supabase
+    const { data: row } = await this.supabase
       .from("web_sessions")
       .select("secret_id")
-      .eq("id", sessionId)
-      .eq("user_id", userId)
+      .eq("id", session.id)
+      .eq("user_id", session.userId)
       .is("revoked_at", null)
       .maybeSingle();
-    if (!session?.secret_id) {
+    if (!row?.secret_id) {
       throw new PairingStoreError("Session is no longer active", 401, "session_revoked");
     }
     const { error } = await this.supabase.rpc("update_provider_secret", {
-      p_secret_id: session.secret_id,
-      p_user_id: userId,
+      p_secret_id: row.secret_id,
+      p_user_id: session.userId,
       p_payload: sanitizeProviderSecret(payload),
       p_key: this.providerSecretKey,
     });
     if (error) throw new Error(error.message);
   }
 
-  async touchSessionActivity(sessionId: string, now: Date = new Date()): Promise<void> {
+  async touchSessionActivity(session: StoredWebSession, now: Date = new Date()): Promise<void> {
+    const sessionId = session.id;
     await this.supabase
       .from("web_sessions")
       .update({ last_active_at: now.toISOString() })
@@ -2063,7 +2098,8 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .is("revoked_at", null);
   }
 
-  async listDevicesForUser(userId: string, now: Date = new Date()): Promise<LinkedWebDevice[]> {
+  async listDevicesForUser(owner: SessionOwner, now: Date = new Date()): Promise<LinkedWebDevice[]> {
+    const userId = owner.userId;
     const { data, error } = await this.supabase
       .from("web_sessions")
       .select("*")
@@ -2076,25 +2112,26 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
   }
 
   async revokeSessionByBrowser(
-    sessionId: string,
+    session: StoredWebSession,
     reason = "browser_logout",
     _now: Date = new Date(),
   ): Promise<void> {
     const { data } = await this.supabase
       .from("web_sessions")
       .select("user_id")
-      .eq("id", sessionId)
+      .eq("id", session.id)
       .maybeSingle();
     if (!data?.user_id) return;
-    await this.revokeSessionForUser(String(data.user_id), sessionId, reason);
+    await this.revokeSessionForUser({ userId: String(data.user_id) }, session.id, reason);
   }
 
   async revokeSessionForUser(
-    userId: string,
+    owner: SessionOwner,
     sessionId: string,
     reason = "mobile_revoked",
     _now: Date = new Date(),
   ): Promise<boolean> {
+    const userId = owner.userId;
     const { data, error } = await this.supabase.rpc("revoke_web_session", {
       p_user_id: userId,
       p_session_id: sessionId,
@@ -2108,11 +2145,12 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
   }
 
   async revokeAllSessionsForUser(
-    userId: string,
+    owner: SessionOwner,
     reason = "mobile_revoked_all",
     now: Date = new Date(),
   ): Promise<number> {
-    const active = await this.listDevicesForUser(userId, now);
+    const userId = owner.userId;
+    const active = await this.listDevicesForUser(owner, now);
     const { data, error } = await this.supabase.rpc("revoke_all_web_sessions", {
       p_user_id: userId,
       p_reason: reason,
@@ -2166,6 +2204,25 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
       );
     }
     return data as T;
+  }
+
+  // The gateway reads who is asking from the assertion it signed, or from the
+  // app's Gradey ID token. sessionId/userId only serve a gateway deployed
+  // before it checked assertions; a current gateway ignores them.
+  private sessionProof(session: StoredWebSession): Record<string, unknown> {
+    return {
+      assertion: session.gatewayAssertion,
+      sessionId: session.id,
+      userId: session.userId,
+    };
+  }
+
+  private ownerProof(owner: SessionOwner): Record<string, unknown> {
+    return {
+      assertion: owner.session?.gatewayAssertion,
+      mobileAccessToken: owner.mobileAccessToken,
+      userId: owner.userId,
+    };
   }
 
   async isSessionActive(sessionId: string): Promise<boolean> {
@@ -2256,48 +2313,50 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
     return res.result;
   }
 
-  async readSessionProviderSecret(sessionId: string): Promise<Record<string, unknown> | null> {
-    const res = await this.invoke<{ secret: Record<string, unknown> | null }>("read-secret", {
-      sessionId,
-    });
+  async readSessionProviderSecret(session: StoredWebSession): Promise<Record<string, unknown> | null> {
+    const res = await this.invoke<{ secret: Record<string, unknown> | null }>(
+      "read-secret",
+      this.sessionProof(session),
+    );
     return res.secret;
   }
 
   async updateSessionProviderSecret(
-    sessionId: string,
-    userId: string,
+    session: StoredWebSession,
     payload: Record<string, unknown>,
   ): Promise<void> {
     await this.invoke("update-secret", {
-      sessionId,
-      userId,
+      ...this.sessionProof(session),
       payload: sanitizeProviderSecret(payload),
     });
   }
 
-  async touchSessionActivity(sessionId: string): Promise<void> {
-    await this.invoke("touch-session", { sessionId });
+  async touchSessionActivity(session: StoredWebSession): Promise<void> {
+    await this.invoke("touch-session", this.sessionProof(session));
   }
 
-  async listDevicesForUser(userId: string): Promise<LinkedWebDevice[]> {
-    const res = await this.invoke<{ devices: LinkedWebDevice[] }>("list-user-devices", {
-      userId,
-    });
+  async listDevicesForUser(owner: SessionOwner): Promise<LinkedWebDevice[]> {
+    const res = await this.invoke<{ devices: LinkedWebDevice[] }>(
+      "list-user-devices",
+      this.ownerProof(owner),
+    );
     return res.devices ?? [];
   }
 
-  async revokeSessionByBrowser(sessionId: string, reason = "browser_logout"): Promise<void> {
-    await this.invoke("revoke-session", { sessionId, reason });
-    this.events.emitSession({ sessionId, type: "revoked", reason });
+  async revokeSessionByBrowser(session: StoredWebSession, reason = "browser_logout"): Promise<void> {
+    await this.invoke("revoke-session", { ...this.sessionProof(session), reason });
+    this.events.emitSession({ sessionId: session.id, type: "revoked", reason });
   }
 
   async revokeSessionForUser(
-    userId: string,
+    owner: SessionOwner,
     sessionId: string,
     reason = "web_hub_revoked",
   ): Promise<boolean> {
     const res = await this.invoke<{ revoked: boolean }>("revoke-user-session", {
-      userId,
+      ...this.ownerProof(owner),
+      targetSessionId: sessionId,
+      // An older gateway reads the target from sessionId.
       sessionId,
       reason,
     });
@@ -2308,12 +2367,12 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
   }
 
   async revokeAllSessionsForUser(
-    userId: string,
+    owner: SessionOwner,
     reason = "web_hub_revoked_all",
   ): Promise<number> {
-    const devices = await this.listDevicesForUser(userId);
+    const devices = await this.listDevicesForUser(owner);
     const res = await this.invoke<{ revokedCount: number }>("revoke-all-user-sessions", {
-      userId,
+      ...this.ownerProof(owner),
       reason,
     });
     for (const dev of devices) {
@@ -2323,29 +2382,29 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
   }
 
   async getAccountHub(session: StoredWebSession): Promise<GradeyAccountHubResponse> {
-    const res = await this.invoke<{ hub: GradeyAccountHubResponse }>("get-account-hub", {
-      userId: session.userId,
-      sessionId: session.id,
-    });
+    const res = await this.invoke<{ hub: GradeyAccountHubResponse }>(
+      "get-account-hub",
+      this.sessionProof(session),
+    );
     return res.hub;
   }
 
-  async updateProfileName(userId: string, fullName: string): Promise<GradeyAccountProfile> {
+  async updateProfileName(session: StoredWebSession, fullName: string): Promise<GradeyAccountProfile> {
     const res = await this.invoke<{ profile: GradeyAccountProfile }>("update-profile-name", {
-      userId,
+      ...this.sessionProof(session),
       fullName,
     });
     return res.profile;
   }
 
   async updateNotificationPreferences(
-    userId: string,
+    session: StoredWebSession,
     preferences: Partial<GradeyNotificationPreferences>,
   ): Promise<GradeyNotificationPreferences> {
     const res = await this.invoke<{ notificationPreferences: GradeyNotificationPreferences }>(
       "update-notification-preferences",
       {
-        userId,
+        ...this.sessionProof(session),
         preferences,
       },
     );
@@ -2353,14 +2412,14 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
   }
 
   async updateLinkedAccountNotifications(
-    userId: string,
+    session: StoredWebSession,
     accountId: string,
     notificationsEnabled: boolean,
   ): Promise<GradeyLinkedAccount> {
     const res = await this.invoke<{ linkedAccount: GradeyLinkedAccount }>(
       "update-linked-account-notifications",
       {
-        userId,
+        ...this.sessionProof(session),
         accountId,
         notificationsEnabled,
       },
@@ -2368,10 +2427,11 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
     return res.linkedAccount;
   }
 
-  async exportUserData(userId: string): Promise<Record<string, unknown>> {
-    const res = await this.invoke<{ exportPayload: Record<string, unknown> }>("export-user-data", {
-      userId,
-    });
+  async exportUserData(session: StoredWebSession): Promise<Record<string, unknown>> {
+    const res = await this.invoke<{ exportPayload: Record<string, unknown> }>(
+      "export-user-data",
+      this.sessionProof(session),
+    );
     return res.exportPayload;
   }
 }

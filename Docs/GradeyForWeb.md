@@ -58,6 +58,7 @@ sequenceDiagram
 - **Session rotation & theft detection**: Active web session cookies rotate every 15 minutes with a 30-second overlap grace window for concurrent tab requests. Reusing a rotated-out cookie after the grace window revokes the session immediately.
 - **CSRF & hijacking protection**: State-changing browser endpoints enforce `SameSite=Lax`, `Origin` / `Sec-Fetch-Site` validation, and HMAC-SHA256 `X-CSRF-Token` verification. OS family mismatches across requests are rejected.
 - **Instant remote revocation**: Revoking one or all web sessions in `Settings → Linked Devices` deletes the encrypted provider secret, marks `revoked_at`, and pushes a `revoked` SSE event to sign out open browser tabs immediately.
+- **Gateway proof, not trusted ids**: When a session cookie authenticates, `web-bff-gateway` signs a 15-minute session assertion (HMAC-SHA256, key derived from `PROVIDER_SECRET_KEY`, which never leaves Supabase). Every later session or account call must present that assertion, or the app's Gradey ID token for linked-device management, and the gateway takes the user and session from it. A leaked `WEB_BFF_GATEWAY_SECRET` alone therefore cannot name a user or read anyone's school tokens. Only the boolean `session-active` stream check still goes by session id.
 
 ---
 

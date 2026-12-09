@@ -148,7 +148,7 @@ describe("QR pairing confirmation code", () => {
       expect((await locked.json()).code).toBe("confirmation_code_locked");
 
       expect((await claim(approved.confirmationCode)).status).not.toBe(200);
-      expect(await h.store.listDevicesForUser(USER_ID)).toHaveLength(0);
+      expect(await h.store.listDevicesForUser({ userId: USER_ID })).toHaveLength(0);
     } finally {
       h.cleanup();
     }

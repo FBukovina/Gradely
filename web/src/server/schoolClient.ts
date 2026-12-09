@@ -242,7 +242,7 @@ export class SchoolProviderProxy {
     }
 
     if (response.status === 401) {
-      await this.store.revokeSessionByBrowser(session.id, "provider_token_rejected", now);
+      await this.store.revokeSessionByBrowser(session, "provider_token_rejected", now);
       throw new ProviderReauthRequiredError();
     }
     if (!response.ok) {
@@ -279,7 +279,7 @@ export class SchoolProviderProxy {
     forceRefresh: boolean,
     now: Date,
   ): Promise<Record<string, unknown>> {
-    const secret = await this.store.readSessionProviderSecret(session.id);
+    const secret = await this.store.readSessionProviderSecret(session);
     if (!secret) {
       throw new ProviderReauthRequiredError();
     }
@@ -313,7 +313,7 @@ export class SchoolProviderProxy {
     session: StoredWebSession,
     now: Date,
   ): Promise<Record<string, unknown>> {
-    const current = await this.store.readSessionProviderSecret(session.id);
+    const current = await this.store.readSessionProviderSecret(session);
     if (!current) {
       throw new ProviderReauthRequiredError();
     }
@@ -322,7 +322,7 @@ export class SchoolProviderProxy {
     );
     const refreshToken = String(current.refreshToken ?? "").trim();
     if (!refreshToken) {
-      await this.store.revokeSessionByBrowser(session.id, "missing_refresh_token", now);
+      await this.store.revokeSessionByBrowser(session, "missing_refresh_token", now);
       throw new ProviderReauthRequiredError();
     }
 
@@ -345,7 +345,7 @@ export class SchoolProviderProxy {
     });
 
     if (response.status === 400 || response.status === 401) {
-      await this.store.revokeSessionByBrowser(session.id, "bakalari_refresh_rejected", now);
+      await this.store.revokeSessionByBrowser(session, "bakalari_refresh_rejected", now);
       throw new ProviderReauthRequiredError();
     }
     if (!response.ok) {
@@ -366,7 +366,7 @@ export class SchoolProviderProxy {
           : now.toISOString(),
     };
 
-    await this.store.updateSessionProviderSecret(session.id, session.userId, nextSecret);
+    await this.store.updateSessionProviderSecret(session, nextSecret);
     return nextSecret;
   }
 

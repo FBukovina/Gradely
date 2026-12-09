@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Paints the Gradey Club app icons from the regular one.
 
-Same method as make-christmas-icon.py: every green background pixel is
+Same method as make-app-icons.py's repaint(): every green background pixel is
 repainted on a light-to-deep gradient of the Club colour, keeping its
 brightness so the edges against the black lines stay clean. The paper, the
 lines and the red A+ are left alone.
@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "Gradely" / "Assets.xcassets"
-SOURCE = ASSETS / "AppIcon.appiconset" / "IMG_0362.png"
+SOURCE = ASSETS / "AppIconStandard.appiconset" / "standard-1024.png"
 INVITE_PUBLIC = ROOT / "club-invite" / "public"
 FONT = ROOT / "GradelyShared" / "Fonts" / "SpaceGrotesk-Bold.ttf"
 
@@ -53,9 +53,9 @@ APPICON_CONTENTS = {
 }
 
 
-def christmas_module():
-    path = ROOT / "Scripts" / "make-christmas-icon.py"
-    spec = importlib.util.spec_from_file_location("christmas_icon", path)
+def app_icons_module():
+    path = ROOT / "Scripts" / "make-app-icons.py"
+    spec = importlib.util.spec_from_file_location("app_icons", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -105,12 +105,11 @@ def invite_images(gold: Image.Image) -> None:
 
 
 def main() -> None:
-    christmas = christmas_module()
+    icons = app_icons_module()
     source = Image.open(SOURCE)
     painted = {}
     for name, (light, deep) in COLOURS.items():
-        christmas.LIGHT_RED, christmas.DEEP_RED = light, deep
-        art = christmas.repaint(source)
+        art = icons.repaint(source, light, deep)
         painted[name] = art
         slug = name.lower()
 
@@ -124,7 +123,7 @@ def main() -> None:
 
         dock_dir = ASSETS / f"ClubDockIcon{name}.imageset"
         dock_dir.mkdir(exist_ok=True)
-        christmas.dock_tile(art).save(dock_dir / f"club-{slug}-dock.png", optimize=True)
+        icons.dock_tile(art).save(dock_dir / f"club-{slug}-dock.png", optimize=True)
         write_json(dock_dir / "Contents.json", {
             "images": [{"filename": f"club-{slug}-dock.png", "idiom": "mac"}],
             "info": {"author": "xcode", "version": 1},

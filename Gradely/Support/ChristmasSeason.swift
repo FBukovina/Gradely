@@ -49,6 +49,29 @@ enum ChristmasSeason {
         return true
     }
 
+    #if os(macOS)
+    /// The per-app system accent: 0 is red. AppKit draws the sidebar
+    /// selection, focus rings and its own controls in the accent colour,
+    /// which `.tint` doesn't reach, so without it they stay the green
+    /// `AccentColor` all season.
+    static let systemAccentKey = "AppleAccentColor"
+
+    /// Asks AppKit for the red system accent while the season is on and
+    /// hands the user's own accent back after it. AppKit reads the accent
+    /// once, before the first window, so this runs from `GradelyApp.init`
+    /// and a change made while Gradey is open shows from its next launch.
+    static func applySystemAccent() {
+        let defaults = UserDefaults.standard
+        let ownValue = Bundle.main.bundleIdentifier
+            .flatMap { defaults.persistentDomain(forName: $0)?[systemAccentKey] }
+        if isActive {
+            if (ownValue as? Int) != 0 { defaults.set(0, forKey: systemAccentKey) }
+        } else if ownValue != nil {
+            defaults.removeObject(forKey: systemAccentKey)
+        }
+    }
+    #endif
+
     private static func currentValue() -> Bool {
         let stored = UserDefaults.standard.string(forKey: overrideKey) ?? ""
         switch Override(rawValue: stored) ?? .auto {

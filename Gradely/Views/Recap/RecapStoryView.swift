@@ -64,7 +64,6 @@ struct RecapStoryView: View {
         #if os(iOS)
         .statusBarHidden()
         #endif
-        .gradelyMacSheetSize(minWidth: 420, idealWidth: 440, minHeight: 760, idealHeight: 800)
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
@@ -294,13 +293,77 @@ private struct RecapProgressBar: View {
 }
 
 extension View {
-    /// Full screen on iOS, a sheet on the Mac.
+    /// Full screen on iOS. On the Mac the Recap window opens instead: a sheet
+    /// as tall as the story ran past Gradey's window and covered all of it.
     @ViewBuilder
     func recapStory(item: Binding<RecapPeriod?>, store: RecapStore) -> some View {
         #if os(macOS)
-        sheet(item: item) { RecapStoryView(store: store, period: $0) }
+        modifier(RecapWindowOpener(item: item))
         #else
         fullScreenCover(item: item) { RecapStoryView(store: store, period: $0) }
         #endif
     }
 }
+
+#if os(macOS)
+/// The recap the Mac's Recap window shows. There is one such window;
+/// opening another recap swaps the story inside it.
+@MainActor @Observable
+final class RecapWindowModel {
+    static let shared = RecapWindowModel()
+    static let windowID = "recap"
+
+    var period: RecapPeriod?
+
+    /// Closes the window, for a sign-out or a switch to another school.
+    func close() {
+        period = nil
+    }
+}
+
+/// Root of the Recap window scene in `GradelyApp`.
+struct RecapWindowContent: View {
+    let store: RecapStore
+    @Environment(\.dismissWindow) private var dismissWindow
+    /// Stays on the last recap while the window closes; an empty window
+    /// would shrink first and reopen at that size.
+    @State private var shown: RecapPeriod?
+    private let model = RecapWindowModel.shared
+
+    var body: some View {
+        ZStack {
+            if let shown {
+                RecapStoryView(store: store, period: shown)
+                    .id(shown)
+            }
+        }
+        // Shaped like the story on a phone.
+        .frame(minWidth: 360, idealWidth: 420, maxWidth: 640, minHeight: 600, idealHeight: 760, maxHeight: .infinity)
+        .onAppear { shown = model.period }
+        .onChange(of: model.period) { _, period in
+            if let period {
+                shown = period
+            } else {
+                dismissWindow(id: RecapWindowModel.windowID)
+            }
+        }
+        .onDisappear { model.period = nil }
+    }
+}
+
+/// Hands a recap picked in a window over to the Recap window and clears the
+/// pick again, so the same recap can be opened twice in a row.
+private struct RecapWindowOpener: ViewModifier {
+    @Binding var item: RecapPeriod?
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onChange(of: item) { _, period in
+            guard let period else { return }
+            RecapWindowModel.shared.period = period
+            openWindow(id: RecapWindowModel.windowID)
+            item = nil
+        }
+    }
+}
+#endif

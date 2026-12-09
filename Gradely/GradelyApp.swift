@@ -26,6 +26,8 @@ struct GradelyApp: App {
         GradelyFont.registerIfNeeded()
         #if os(iOS)
         GradelyFont.applyUIKitAppearance()
+        #elseif os(macOS)
+        ChristmasSeason.applySystemAccent()
         #endif
         GradeyFirebaseConfiguration.configureIfNeeded()
         RevenueCatConfiguration.configureIfNeeded()
@@ -73,6 +75,20 @@ struct GradelyApp: App {
                 }
             }
         }
+
+        // Gradey Recap on the Mac: a window shaped like the phone story, so
+        // the main window stays in view. It only opens from a recap.
+        Window(Text(verbatim: "Gradey Recap"), id: RecapWindowModel.windowID) {
+            RecapWindowContent(store: environment.schoolSnapshotStore.recapStore)
+                .appLanguage(languageStore)
+                .font(.gradely(.body))
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultSize(width: 420, height: 760)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
 
         Settings {
             MacSettingsWindow()

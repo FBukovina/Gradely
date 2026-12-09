@@ -385,6 +385,9 @@ struct ContentView: View {
                 plannerTarget = nil
                 isVavruskaPresented = false
                 recapPeriod = nil
+                #if os(macOS)
+                RecapWindowModel.shared.close()
+                #endif
                 siriSubjectID = nil
                 siriLessonTarget = nil
                 gradeyAIViewModel.reset()
@@ -420,6 +423,9 @@ struct ContentView: View {
             isGradeyAIPresented = false
             plannerTarget = nil
             recapPeriod = nil
+            #if os(macOS)
+            RecapWindowModel.shared.close()
+            #endif
             gradeyAIViewModel.reset()
             selectedTab = .today
             schoolAccountRevision = UUID()

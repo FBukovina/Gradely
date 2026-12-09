@@ -36980,6 +36980,151 @@
         }
       }
     },
+    "settings.linkedDevices.confirm.linkWarning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This request didn't come from Gradey's scanner. Link only if the QR code is on a screen in front of you. If someone sent it to you, cancel."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tahle žádost nepřišla ze skeneru v Gradey. Propoj jen tehdy, když máš QR kód na obrazovce před sebou. Pokud ti ho někdo poslal, zruš to."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this request didn't come from Gradey's scanner. link only if the qr code is on a screen in front of you. if someone sent it to you, cancel."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tahle žádost nepřišla ze skeneru v Gradey. propoj jen tehdy, když máš qr kód na obrazovce před sebou. pokud ti ho někdo poslal, zruš to."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.code.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter this code in your browser"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadej tento kód v prohlížeči"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enter this code in your browser"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zadej tento kód v prohlížeči"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.code.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type it on the Gradey for Web page that showed the QR code. The browser signs in once the code matches."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opiš ho na stránce Gradey pro web, která ukázala QR kód. Prohlížeč se přihlásí, až bude kód sedět."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "type it on the Gradey for web page that showed the qr code. the browser signs in once the code matches."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "opiš ho na stránce Gradey pro web, která ukázala qr kód. prohlížeč se přihlásí, až bude kód sedět."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.code.warning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never send this code to anyone. If someone is asking you for it, unlink the browser."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenhle kód nikomu neposílej. Pokud ho po tobě někdo chce, propojení zruš."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "never send this code to anyone. if someone is asking you for it, unlink the browser."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tenhle kód nikomu neposílej. pokud ho po tobě někdo chce, propojení zruš."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.code.unlink" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink this browser"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zrušit propojení"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unlink this browser"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zrušit propojení"
+          }
+        }
+      }
+    },
     "settings.linkedDevices.confirm.approve" : {
       "extractionState" : "manual",
       "localizations" : {

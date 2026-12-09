@@ -359,6 +359,31 @@ select {
   animation: fadeIn 0.18s ease-out;
 }
 
+.qr-overlay:has(.qr-code-input) {
+  background: #ffffff;
+}
+
+.qr-code-input {
+  width: 100%;
+  max-width: 190px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1.5px solid rgba(11, 18, 17, 0.2);
+  border-radius: var(--radius-md, 12px);
+  background: #ffffff;
+  color: #0b1211;
+  font: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-align: center;
+}
+
+.qr-code-input:focus {
+  outline: none;
+  border-color: var(--brand-on-white, #0b1211);
+}
+
 .qr-expiry {
   display: flex;
   align-items: center;

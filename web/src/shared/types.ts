@@ -215,6 +215,8 @@ export interface QRChallengeStatusResponse {
   challengeId: string;
   status: PairingChallengeStatus;
   expiresAt: string;
+  /** Approved from an app that shows a code the browser has to send back. */
+  requiresCode?: boolean;
 }
 
 export interface MobileChallengePreview {

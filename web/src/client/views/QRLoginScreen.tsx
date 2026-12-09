@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { webApi } from "../api.ts";
+import { ApiError, webApi } from "../api.ts";
 import { translate, type WebLocale } from "../../shared/i18n.ts";
 import { formatChristmasCountdown, type ChristmasOverride } from "../../shared/schoolMath.ts";
 import type { PairingChallengeStatus, WebSessionSummary } from "../../shared/types.ts";
@@ -37,12 +37,16 @@ export function QRLoginScreen({
   const [expiresAtMs, setExpiresAtMs] = useState<number | null>(null);
   const [ttlSeconds, setTtlSeconds] = useState<number>(60);
   const [secondsLeft, setSecondsLeft] = useState<number>(60);
-  const [status, setStatus] = useState<PairingChallengeStatus | "loading" | "claiming" | "error">(
-    "loading",
-  );
+  const [status, setStatus] = useState<
+    PairingChallengeStatus | "loading" | "claiming" | "code" | "error"
+  >("loading");
+  const [confirmCode, setConfirmCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [isSubmittingCode, setIsSubmittingCode] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [gradeyIdModalOpen, setGradeyIdModalOpen] = useState(false);
   const claimingRef = useRef<string | null>(null);
+  const submittingCodeRef = useRef(false);
   const mountedRef = useRef(true);
 
   const t = useCallback(
@@ -76,6 +80,8 @@ export function QRLoginScreen({
         setExpiresAtMs(expMs);
         setTtlSeconds(created.ttlSeconds || 60);
         setSecondsLeft(Math.max(1, Math.ceil((expMs - Date.now()) / 1000)));
+        setConfirmCode("");
+        setCodeError(null);
         setStatus("pending");
       } catch {
         if (!mountedRef.current) return;
@@ -104,6 +110,35 @@ export function QRLoginScreen({
     [loadNewChallenge, onAuthenticated],
   );
 
+  const submitConfirmCode = useCallback(
+    async (id: string, code: string) => {
+      if (code.length !== 6 || submittingCodeRef.current) return;
+      submittingCodeRef.current = true;
+      setIsSubmittingCode(true);
+      setCodeError(null);
+      try {
+        const res = await webApi.claimQRChallenge(id, code);
+        if (!mountedRef.current) return;
+        onAuthenticated(res.session);
+      } catch (error) {
+        if (!mountedRef.current) return;
+        const errorCode = error instanceof ApiError ? error.code : undefined;
+        if (errorCode === "confirmation_code_invalid" || errorCode === "confirmation_code_busy") {
+          setConfirmCode("");
+          setCodeError(t("login.code.wrong"));
+        } else if (errorCode === "confirmation_code_locked") {
+          void loadNewChallenge(t("login.code.locked"));
+        } else {
+          void loadNewChallenge(t("login.code.expired"));
+        }
+      } finally {
+        submittingCodeRef.current = false;
+        if (mountedRef.current) setIsSubmittingCode(false);
+      }
+    },
+    [loadNewChallenge, onAuthenticated, t],
+  );
+
   useEffect(() => {
     mountedRef.current = true;
     void loadNewChallenge(reauthNotice ?? null);
@@ -117,10 +152,12 @@ export function QRLoginScreen({
     if (!challengeId || (status !== "pending" && status !== "scanned")) return;
 
     let pollTimer: ReturnType<typeof setInterval> | null = null;
-    const handleRemoteStatus = (nextStatus: PairingChallengeStatus) => {
+    const handleRemoteStatus = (nextStatus: PairingChallengeStatus, requiresCode = false) => {
       if (!mountedRef.current) return;
       if (nextStatus === "scanned") {
         setStatus("scanned");
+      } else if (nextStatus === "approved" && requiresCode) {
+        setStatus("code");
       } else if (nextStatus === "approved") {
         void claimApprovedChallenge(challengeId);
       } else if (nextStatus === "rejected") {
@@ -135,7 +172,7 @@ export function QRLoginScreen({
       pollTimer = setInterval(async () => {
         try {
           const polled = await webApi.pollQRChallenge(challengeId);
-          handleRemoteStatus(polled.status);
+          handleRemoteStatus(polled.status, polled.requiresCode === true);
         } catch {
           // Handled by countdown auto-regeneration
         }
@@ -352,6 +389,46 @@ export function QRLoginScreen({
                   {t("login.scanned.body")}
                 </div>
               </div>
+            )}
+
+            {status === "code" && challengeId && (
+              <form
+                className="qr-overlay"
+                data-testid="qr-confirm-code-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitConfirmCode(challengeId, confirmCode);
+                }}
+              >
+                <Icon name="security-check" size={28} color="var(--brand-on-white)" />
+                <div style={{ fontSize: "15px", fontWeight: 700 }}>{t("login.code.title")}</div>
+                <div style={{ fontSize: "13px", color: "rgba(11, 18, 17, 0.68)" }}>
+                  {t("login.code.body")}
+                </div>
+                <input
+                  className="qr-code-input tabular"
+                  data-testid="qr-confirm-code-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  maxLength={7}
+                  aria-label={t("login.code.title")}
+                  placeholder="000000"
+                  value={confirmCode}
+                  disabled={isSubmittingCode}
+                  onChange={(event) => {
+                    const digits = event.target.value.replace(/\D/g, "").slice(0, 6);
+                    setConfirmCode(digits);
+                    if (digits.length === 6) void submitConfirmCode(challengeId, digits);
+                  }}
+                />
+                {codeError && (
+                  <div role="alert" style={{ fontSize: "13px", fontWeight: 600, color: "#d83e4f" }}>
+                    {codeError}
+                  </div>
+                )}
+              </form>
             )}
 
             {status === "claiming" && (

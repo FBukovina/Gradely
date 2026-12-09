@@ -344,7 +344,7 @@ struct GradeyAccountHubView: View {
                     await linkedDevicesViewModel.refresh()
                     if let payload = initialPairingPayload {
                         onConsumedPairingPayload()
-                        await linkedDevicesViewModel.inspect(payload)
+                        await linkedDevicesViewModel.inspect(payload, openedFromLink: true)
                     }
                 }
                 await refreshNotificationAuthorization()

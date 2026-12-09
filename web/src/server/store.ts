@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -26,6 +26,23 @@ import {
 
 export const QR_CHALLENGE_TTL_MS = 60_000;
 export const MAX_QR_FAILED_ATTEMPTS = 5;
+// Time the approver has to type the confirmation code into the browser.
+export const CONFIRM_CODE_TTL_MS = 5 * 60 * 1000;
+export const MAX_CONFIRM_CODE_ATTEMPTS = 5;
+
+export function generateConfirmCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+}
+
+export function confirmCodeHash(challengeId: string, code: string): string {
+  return sha256Hex(`${challengeId}:${code}`);
+}
+
+/** The six digits of a typed confirmation code, or "" when it is not one. */
+export function normalizeConfirmCode(raw: unknown): string {
+  const digits = typeof raw === "string" ? raw.replace(/\D/g, "") : "";
+  return digits.length === 6 ? digits : "";
+}
 export const WEB_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days max
 export const WEB_SESSION_IDLE_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days idle
 export const WEB_SESSION_ROTATION_INTERVAL_MS = 15 * 60 * 1000; // Rotate cookie every 15m
@@ -49,6 +66,8 @@ export interface PairingChallengeRecord {
   approvedAt: string | null;
   claimedAt: string | null;
   expiresAt: string;
+  /** The browser has to send the code shown in the app to claim the session. */
+  requiresCode?: boolean;
 }
 
 export interface StoredWebSession {
@@ -101,6 +120,13 @@ export interface ApproveChallengeInput {
   className?: string | null;
   schoolName?: string | null;
   tokenPayload: Record<string, unknown>;
+  /** The approving app can show a confirmation code and asked for one. */
+  requireConfirmCode?: boolean;
+}
+
+export interface ApprovedWebDevice extends LinkedWebDevice {
+  confirmationCode?: string;
+  confirmationExpiresAt?: string;
 }
 
 export class PairingStoreError extends Error {
@@ -119,6 +145,7 @@ export type ChallengeEventPayload = {
   challengeId: string;
   status: PairingChallengeStatus;
   expiresAt: string;
+  requiresCode?: boolean;
 };
 
 export type SessionEventPayload = {
@@ -217,11 +244,12 @@ export interface WebDeviceStore {
   approveChallengeFromMobile(
     input: ApproveChallengeInput,
     now?: Date,
-  ): Promise<LinkedWebDevice>;
+  ): Promise<ApprovedWebDevice>;
   claimChallengeForBrowser(params: {
     challengeId: string;
     browserSecret: string | undefined;
     userAgentFamily: string;
+    confirmCode?: string;
     now?: Date;
   }): Promise<ClaimedWebSessionResult>;
   authenticateWebSession(params: {
@@ -399,6 +427,17 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
         updated_at TEXT NOT NULL
       );
     `);
+    // Databases created before the confirmation code lack these columns.
+    for (const column of [
+      "confirm_code_hash TEXT",
+      "confirm_failed_attempts INTEGER NOT NULL DEFAULT 0",
+    ]) {
+      try {
+        this.db.exec(`ALTER TABLE web_pairing_challenges ADD COLUMN ${column}`);
+      } catch {
+        // Already there.
+      }
+    }
   }
 
   private mapChallenge(row: Record<string, any>): PairingChallengeRecord {
@@ -420,6 +459,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       approvedAt: row.approved_at ? String(row.approved_at) : null,
       claimedAt: row.claimed_at ? String(row.claimed_at) : null,
       expiresAt: String(row.expires_at),
+      requiresCode: Boolean(row.confirm_code_hash),
     };
   }
 
@@ -673,7 +713,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
   async approveChallengeFromMobile(
     input: ApproveChallengeInput,
     now: Date = new Date(),
-  ): Promise<LinkedWebDevice> {
+  ): Promise<ApprovedWebDevice> {
     const challenge = this.verifyChallengeSecretFromMobile(
       input.challengeId,
       input.qrSecret,
@@ -698,6 +738,11 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       baseURL: input.baseURL,
     });
     const ciphertext = encryptProviderSecret(sanitized, this.providerSecretKey);
+
+    const confirmationCode = input.requireConfirmCode ? generateConfirmCode() : null;
+    const challengeExpiresAt = confirmationCode
+      ? new Date(now.getTime() + CONFIRM_CODE_TTL_MS).toISOString()
+      : challenge.expiresAt;
 
     // Unclaimed placeholder token hash until the bound browser redeems the challenge.
     const unclaimedHash = sha256Hex(`unclaimed:${randomUUID()}:${generateOpaqueToken(32)}`);
@@ -758,10 +803,17 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       this.db
         .prepare(
           `UPDATE web_pairing_challenges
-           SET status = 'approved', web_session_id = ?, approved_at = ?
+           SET status = 'approved', web_session_id = ?, approved_at = ?,
+               confirm_code_hash = ?, confirm_failed_attempts = 0, expires_at = ?
            WHERE id = ? AND status = 'scanned'`,
         )
-        .run(sessionId, nowIso, challenge.id);
+        .run(
+          sessionId,
+          nowIso,
+          confirmationCode ? confirmCodeHash(challenge.id, confirmationCode) : null,
+          challengeExpiresAt,
+          challenge.id,
+        );
 
       this.db
         .prepare(
@@ -788,19 +840,26 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     this.events.emitChallenge({
       challengeId: challenge.id,
       status: "approved",
-      expiresAt: challenge.expiresAt,
+      expiresAt: challengeExpiresAt,
+      requiresCode: confirmationCode != null,
     });
 
     const created = this.db
       .prepare("SELECT * FROM web_sessions WHERE id = ?")
       .get(sessionId) as Record<string, any>;
-    return toLinkedWebDevice(this.mapSession(created));
+    return {
+      ...toLinkedWebDevice(this.mapSession(created)),
+      ...(confirmationCode
+        ? { confirmationCode, confirmationExpiresAt: challengeExpiresAt }
+        : {}),
+    };
   }
 
   async claimChallengeForBrowser(params: {
     challengeId: string;
     browserSecret: string | undefined;
     userAgentFamily: string;
+    confirmCode?: string;
     now?: Date;
   }): Promise<ClaimedWebSessionResult> {
     const now = params.now ?? new Date();
@@ -864,6 +923,54 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
         .get(challenge.webSessionId) as Record<string, any> | undefined;
       if (!sessionRow) {
         throw new PairingStoreError("Web session was revoked.", 410, "session_revoked");
+      }
+
+      if (row.confirm_code_hash) {
+        const confirmCode = normalizeConfirmCode(params.confirmCode);
+        if (!confirmCode) {
+          throw new PairingStoreError(
+            "Enter the code shown in Gradey",
+            409,
+            "confirmation_code_required",
+          );
+        }
+        if (
+          !safeCompareHex(
+            confirmCodeHash(challenge.id, confirmCode),
+            String(row.confirm_code_hash),
+          )
+        ) {
+          const usedAttempts = Number(row.confirm_failed_attempts ?? 0) + 1;
+          const locked = usedAttempts >= MAX_CONFIRM_CODE_ATTEMPTS;
+          this.db
+            .prepare(
+              `UPDATE web_pairing_challenges
+               SET confirm_failed_attempts = ?, status = ?
+               WHERE id = ?`,
+            )
+            .run(usedAttempts, locked ? "expired" : "approved", challenge.id);
+          if (locked) {
+            this.revokeSessionInternal(
+              challenge.webSessionId,
+              "confirmation_code_failed",
+              nowIso,
+            );
+          }
+          // The failed attempt has to survive the error below.
+          this.db.exec("COMMIT");
+          committed = true;
+          throw locked
+            ? new PairingStoreError(
+                "Too many wrong codes. Scan a new QR code.",
+                410,
+                "confirmation_code_locked",
+              )
+            : new PairingStoreError(
+                "That code does not match",
+                403,
+                "confirmation_code_invalid",
+              );
+        }
       }
 
       const sessionToken = generateOpaqueToken(32);
@@ -1348,6 +1455,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       approvedAt: row.approved_at ?? null,
       claimedAt: row.claimed_at ?? null,
       expiresAt: String(row.expires_at),
+      requiresCode: Boolean(row.confirm_code_hash),
     };
   }
 
@@ -1561,7 +1669,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
   async approveChallengeFromMobile(
     input: ApproveChallengeInput,
     now: Date = new Date(),
-  ): Promise<LinkedWebDevice> {
+  ): Promise<ApprovedWebDevice> {
     const challenge = await this.verifyChallengeSecret(input.challengeId, input.qrSecret, now);
     if (challenge.status !== "scanned" || challenge.scannerUserId !== input.userId) {
       throw new PairingStoreError("Scan the QR code again before approving.", 409, "challenge_not_scanned");
@@ -1608,12 +1716,23 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       throw new Error(sessionError?.message ?? "Failed to create web session");
     }
 
+    const confirmationCode = input.requireConfirmCode ? generateConfirmCode() : null;
+    const challengeExpiresAt = confirmationCode
+      ? new Date(now.getTime() + CONFIRM_CODE_TTL_MS).toISOString()
+      : challenge.expiresAt;
     const { data: approvedRow, error: approveError } = await this.supabase
       .from("web_pairing_challenges")
       .update({
         status: "approved",
         web_session_id: sessionRow.id,
         approved_at: now.toISOString(),
+        ...(confirmationCode
+          ? {
+              confirm_code_hash: confirmCodeHash(challenge.id, confirmationCode),
+              confirm_failed_attempts: 0,
+              expires_at: challengeExpiresAt,
+            }
+          : {}),
       })
       .eq("id", challenge.id)
       .eq("status", "scanned")
@@ -1644,16 +1763,23 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     this.events.emitChallenge({
       challengeId: challenge.id,
       status: "approved",
-      expiresAt: challenge.expiresAt,
+      expiresAt: challengeExpiresAt,
+      requiresCode: confirmationCode != null,
     });
 
-    return toLinkedWebDevice(this.mapSession(sessionRow));
+    return {
+      ...toLinkedWebDevice(this.mapSession(sessionRow)),
+      ...(confirmationCode
+        ? { confirmationCode, confirmationExpiresAt: challengeExpiresAt }
+        : {}),
+    };
   }
 
   async claimChallengeForBrowser(params: {
     challengeId: string;
     browserSecret: string | undefined;
     userAgentFamily: string;
+    confirmCode?: string;
     now?: Date;
   }): Promise<ClaimedWebSessionResult> {
     const now = params.now ?? new Date();
@@ -1684,6 +1810,74 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     }
     if (!userAgentOsCompatible(challenge.userAgentFamily, params.userAgentFamily)) {
       throw new PairingStoreError("Browser environment mismatch", 403, "environment_mismatch");
+    }
+
+    if (challenge.requiresCode) {
+      const confirmCode = normalizeConfirmCode(params.confirmCode);
+      if (!confirmCode) {
+        throw new PairingStoreError(
+          "Enter the code shown in Gradey",
+          409,
+          "confirmation_code_required",
+        );
+      }
+      const { data: codeRow, error: codeErr } = await this.supabase
+        .from("web_pairing_challenges")
+        .select("confirm_code_hash,confirm_failed_attempts")
+        .eq("id", challenge.id)
+        .maybeSingle();
+      if (codeErr || !codeRow) {
+        throw new PairingStoreError("Challenge not found", 404, "challenge_not_found");
+      }
+      // Reserve the attempt before comparing, so parallel guesses cannot share one slot.
+      const usedAttempts = Number(codeRow.confirm_failed_attempts ?? 0);
+      const { data: reserved } = await this.supabase
+        .from("web_pairing_challenges")
+        .update({ confirm_failed_attempts: usedAttempts + 1 })
+        .eq("id", challenge.id)
+        .eq("status", "approved")
+        .eq("confirm_failed_attempts", usedAttempts)
+        .lt("confirm_failed_attempts", MAX_CONFIRM_CODE_ATTEMPTS)
+        .select("id")
+        .maybeSingle();
+      if (!reserved) {
+        throw new PairingStoreError(
+          "Too many attempts. Try again shortly.",
+          429,
+          "confirmation_code_busy",
+        );
+      }
+      if (
+        !safeCompareHex(
+          confirmCodeHash(challenge.id, confirmCode),
+          String(codeRow.confirm_code_hash),
+        )
+      ) {
+        if (usedAttempts + 1 >= MAX_CONFIRM_CODE_ATTEMPTS) {
+          await this.supabase
+            .from("web_pairing_challenges")
+            .update({ status: "expired" })
+            .eq("id", challenge.id);
+          if (challenge.scannerUserId) {
+            await this.revokeSessionForUser(
+              challenge.scannerUserId,
+              challenge.webSessionId,
+              "confirmation_code_failed",
+              now,
+            );
+          }
+          throw new PairingStoreError(
+            "Too many wrong codes. Scan a new QR code.",
+            410,
+            "confirmation_code_locked",
+          );
+        }
+        throw new PairingStoreError(
+          "That code does not match",
+          403,
+          "confirmation_code_invalid",
+        );
+      }
     }
 
     const { data: claimed, error: claimErr } = await this.supabase
@@ -2034,11 +2228,13 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
     challengeId: string;
     browserSecret: string | undefined;
     userAgentFamily: string;
+    confirmCode?: string;
   }): Promise<ClaimedWebSessionResult> {
     const res = await this.invoke<{ claimed: ClaimedWebSessionResult }>("claim-challenge", {
       challengeId: params.challengeId,
       browserSecret: params.browserSecret ?? "",
       userAgentFamily: params.userAgentFamily,
+      confirmCode: params.confirmCode ?? "",
     });
     return res.claimed;
   }

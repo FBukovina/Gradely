@@ -94,7 +94,7 @@ export const webApi = {
 
   subscribeQRChallenge(
     challengeId: string,
-    onStatus: (status: PairingChallengeStatus) => void,
+    onStatus: (status: PairingChallengeStatus, requiresCode: boolean) => void,
     onError: () => void,
   ): () => void {
     const source = new EventSource(
@@ -104,7 +104,7 @@ export const webApi = {
     const handler = (event: MessageEvent) => {
       try {
         const parsed = JSON.parse(event.data) as QRChallengeStatusResponse;
-        if (parsed?.status) onStatus(parsed.status);
+        if (parsed?.status) onStatus(parsed.status, parsed.requiresCode === true);
       } catch {
         // Ignore malformed frame
       }
@@ -120,7 +120,7 @@ export const webApi = {
     };
   },
 
-  async claimQRChallenge(challengeId: string): Promise<{
+  async claimQRChallenge(challengeId: string, code?: string): Promise<{
     authenticated: true;
     csrfToken: string;
     session: WebSessionSummary;
@@ -131,7 +131,7 @@ export const webApi = {
       session: WebSessionSummary;
     }>(`/api/auth/qr/challenges/${encodeURIComponent(challengeId)}/claim`, {
       method: "POST",
-      body: "{}",
+      body: JSON.stringify(code ? { code } : {}),
     });
     currentCsrfToken = res.csrfToken;
     return res;

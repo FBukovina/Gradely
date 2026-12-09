@@ -42,7 +42,8 @@ struct LinkedDevicesSettingsDetail: View {
             }
         )) { approval in
             LinkWebDeviceConfirmationSheet(
-                approval: approval,
+                // The live value: approving adds the confirmation code to it.
+                approval: viewModel.pendingApproval ?? approval,
                 schoolSummary: schoolSummary,
                 isApproving: viewModel.isApproving,
                 errorMessage: viewModel.errorMessage,
@@ -51,6 +52,12 @@ struct LinkedDevicesSettingsDetail: View {
                 },
                 onCancel: {
                     await viewModel.cancelPendingApproval()
+                },
+                onDone: {
+                    viewModel.finishConfirmation()
+                },
+                onUnlink: {
+                    await viewModel.unlinkConfirmedDevice()
                 }
             )
         }
@@ -328,12 +335,86 @@ private struct LinkWebDeviceConfirmationSheet: View {
     let errorMessage: String?
     let onApprove: () async -> Void
     let onCancel: () async -> Void
+    let onDone: () -> Void
+    let onUnlink: () async -> Void
 
     var body: some View {
         ModalNavigationContainer {
             ZStack {
                 SettingsBackground()
 
+                if let confirmation = approval.confirmation {
+                    confirmationCodeContent(confirmation)
+                } else {
+                    approvalContent
+                }
+            }
+            .settingsModalNavigationChrome()
+        }
+        .gradelyMacSheetSize(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+    }
+
+    /// Shown after approving: the code the browser asks for.
+    private func confirmationCodeContent(
+        _ confirmation: LinkedDevicesViewModel.Confirmation
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.xl) {
+                SettingsModalHeader(title: "settings.linkedDevices.code.title") {
+                    onDone()
+                }
+
+                Text("settings.linkedDevices.code.body")
+                    .font(.gradely(.subheadline))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(verbatim: confirmation.displayCode)
+                    .font(.gradely(.largeTitle).weight(.bold))
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, Spacing.md)
+                    .textSelection(.disabled)
+                    .accessibilityIdentifier("webPairingConfirmationCode")
+
+                Label {
+                    Text("settings.linkedDevices.code.warning")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    GradelyIcon("alert-circle", size: 16)
+                        .foregroundStyle(.orange)
+                }
+                .font(.gradely(.footnote))
+                .foregroundStyle(.secondary)
+
+                VStack(spacing: Spacing.md) {
+                    Button {
+                        onDone()
+                    } label: {
+                        Text("action.done")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("webPairingCodeDoneButton")
+
+                    Button {
+                        Task { await onUnlink() }
+                    } label: {
+                        Text("settings.linkedDevices.code.unlink")
+                            .font(.gradely(.subheadline).weight(.semibold))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, minHeight: ControlMetrics.minHeight)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("webPairingCodeUnlinkButton")
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var approvalContent: some View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.xl) {
                         SettingsModalHeader(title: "settings.linkedDevices.confirm.title") {
@@ -379,6 +460,18 @@ private struct LinkWebDeviceConfirmationSheet: View {
                                     )
                                 }
                             }
+                        }
+
+                        if approval.openedFromLink {
+                            Label {
+                                Text("settings.linkedDevices.confirm.linkWarning")
+                                    .fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                GradelyIcon("alert-circle", size: 16)
+                                    .foregroundStyle(.orange)
+                            }
+                            .font(.gradely(.footnote).weight(.semibold))
+                            .accessibilityIdentifier("webPairingLinkWarning")
                         }
 
                         Label {
@@ -435,10 +528,6 @@ private struct LinkWebDeviceConfirmationSheet: View {
                     .frame(maxWidth: 520)
                     .frame(maxWidth: .infinity)
                 }
-            }
-            .settingsModalNavigationChrome()
-        }
-        .gradelyMacSheetSize(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
     }
 }
 

@@ -329,6 +329,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         challengeId: challenge.id,
         status: challenge.status,
         expiresAt: challenge.expiresAt,
+        requiresCode: challenge.requiresCode === true,
       });
     } catch (error) {
       return handleApiError(c, error);
@@ -357,7 +358,12 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
           st === "approved" || st === "expired" || st === "rejected" || st === "claimed";
 
         let lastEmittedStatus = initial.status;
-        const emitStatus = (ev: { challengeId: string; status: string; expiresAt: string }) => {
+        const emitStatus = (ev: {
+          challengeId: string;
+          status: string;
+          expiresAt: string;
+          requiresCode?: boolean;
+        }) => {
           if (closed) return;
           lastEmittedStatus = ev.status as typeof initial.status;
           void stream
@@ -393,6 +399,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
                     challengeId: latest.id,
                     status: latest.status,
                     expiresAt: latest.expiresAt,
+                    requiresCode: latest.requiresCode === true,
                   });
                 }
               } catch {
@@ -441,6 +448,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
             challengeId: initial.id,
             status: initial.status,
             expiresAt: initial.expiresAt,
+            requiresCode: initial.requiresCode === true,
           }),
         });
 
@@ -470,11 +478,13 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       const challengeId = c.req.param("id");
       const browserSecret = readBrowserPairingSecret(c);
       const device = parseBrowserDeviceMetadata(c.req.raw.headers);
+      const claimBody = await c.req.json().catch(() => ({}));
 
       const claimed = await store.claimChallengeForBrowser({
         challengeId,
         browserSecret,
         userAgentFamily: device.userAgentFamily,
+        confirmCode: typeof claimBody?.code === "string" ? claimBody.code.slice(0, 32) : undefined,
         now,
       });
 
@@ -761,8 +771,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         );
       }
 
-      const device = await store.approveChallengeFromMobile(
+      const { confirmationCode, confirmationExpiresAt, ...device } =
+        await store.approveChallengeFromMobile(
         {
+          requireConfirmCode: c.req.header("x-gradey-pairing-confirm") === "code-v1",
           challengeId,
           qrSecret,
           userId: mobileUser.userId,
@@ -785,7 +797,10 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         nowFn(),
       );
 
-      return c.json({ device });
+      return c.json({
+        device,
+        ...(confirmationCode ? { confirmationCode, confirmationExpiresAt } : {}),
+      });
     } catch (error) {
       return handleApiError(c, error);
     }

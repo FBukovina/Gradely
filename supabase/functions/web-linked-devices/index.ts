@@ -15,6 +15,10 @@ import { canonicalSchoolBaseURL } from "../_shared/school-account-identity.ts";
 
 const MAX_FAILED_ATTEMPTS = 5;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Time the approver has to type the confirmation code into the browser.
+const CONFIRM_CODE_TTL_MS = 5 * 60 * 1000;
+const CONFIRM_CODE_HEADER = "x-gradey-pairing-confirm";
+const CONFIRM_CODE_VERSION = "code-v1";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -194,6 +198,19 @@ Deno.serve(async (req) => {
           return json({ error: "Scan the QR code again before approving." }, 409);
         }
 
+        // Apps that can show a confirmation code ask for one. Older apps link
+        // without it until WEB_PAIRING_REQUIRE_CODE is switched on.
+        const wantsConfirmCode =
+          req.headers.get(CONFIRM_CODE_HEADER) === CONFIRM_CODE_VERSION;
+        if (
+          !wantsConfirmCode &&
+          Deno.env.get("WEB_PAIRING_REQUIRE_CODE") === "true"
+        ) {
+          return json({
+            error: "Update Gradey to link a web device.",
+          }, 426);
+        }
+
         const provider = body?.provider;
         if (provider !== "bakalari" && provider !== "eduPage") {
           return json({ error: "Unsupported school provider." }, 422);
@@ -282,12 +299,24 @@ Deno.serve(async (req) => {
           .single();
         if (sessionError) throw sessionError;
 
+        const confirmationCode = wantsConfirmCode ? generateConfirmCode() : null;
+        const confirmationExpiresAt = new Date(now + CONFIRM_CODE_TTL_MS)
+          .toISOString();
         const { data: approvedChallenge, error: approveError } = await supabase
           .from("web_pairing_challenges")
           .update({
             status: "approved",
             web_session_id: sessionRow.id,
             approved_at: new Date().toISOString(),
+            ...(confirmationCode
+              ? {
+                confirm_code_hash: await sha256Hex(
+                  `${challenge.id}:${confirmationCode}`,
+                ),
+                confirm_failed_attempts: 0,
+                expires_at: confirmationExpiresAt,
+              }
+              : {}),
           })
           .eq("id", challenge.id)
           .eq("status", "scanned")
@@ -329,6 +358,9 @@ Deno.serve(async (req) => {
             lastActiveAt: sessionRow.last_active_at,
             expiresAt: sessionRow.expires_at,
           },
+          ...(confirmationCode
+            ? { confirmationCode, confirmationExpiresAt }
+            : {}),
         });
       }
     }
@@ -345,6 +377,16 @@ async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+/** Six uniformly random decimal digits. */
+function generateConfirmCode(): string {
+  const limit = Math.floor(0x100000000 / 1_000_000) * 1_000_000;
+  const buffer = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(buffer);
+  } while (buffer[0] >= limit);
+  return String(buffer[0] % 1_000_000).padStart(6, "0");
 }
 
 function safeHexEqual(a: string, b: string): boolean {

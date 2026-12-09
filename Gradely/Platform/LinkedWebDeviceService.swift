@@ -110,6 +110,13 @@ struct LinkedWebDevice: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A freshly approved browser, with the code the user types into it when the
+/// server asked for one. A browser the user cannot see never learns the code.
+struct WebPairingApproval: Equatable, Sendable {
+    let device: LinkedWebDevice
+    let confirmationCode: String?
+}
+
 enum LinkedWebDeviceError: LocalizedError, Equatable {
     case invalidQRCode
     case missingSchoolSession
@@ -162,7 +169,7 @@ protocol LinkedWebDeviceClient {
         schoolSession: StoredSession,
         user: UserResponse?,
         gradeySession: GradeyAuthSession
-    ) async throws -> LinkedWebDevice
+    ) async throws -> WebPairingApproval
     func revokeDevice(id: String, gradeySession: GradeyAuthSession) async throws
     func revokeAllDevices(gradeySession: GradeyAuthSession) async throws -> Int
 }
@@ -220,7 +227,7 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
         schoolSession: StoredSession,
         user: UserResponse?,
         gradeySession: GradeyAuthSession
-    ) async throws -> LinkedWebDevice {
+    ) async throws -> WebPairingApproval {
         let dedicatedPayload = try await makeDedicatedWebSessionPayload(from: schoolSession)
         let studentName = user?.fullName
             ?? schoolSession.eduPage?.activeStudent?.fullName
@@ -246,7 +253,11 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
             gradeySession: gradeySession,
             body: request
         )
-        return response.device
+        let code = response.confirmationCode?.filter(\.isNumber)
+        return WebPairingApproval(
+            device: response.device,
+            confirmationCode: code?.isEmpty == false ? code : nil
+        )
     }
 
     func revokeDevice(id: String, gradeySession: GradeyAuthSession) async throws {
@@ -409,6 +420,8 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
         request.setValue(gradeySession.authorizationHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("tokens-only-v1", forHTTPHeaderField: "x-gradey-provider-session")
+        // Tells the server this build can show a pairing confirmation code.
+        request.setValue("code-v1", forHTTPHeaderField: "x-gradey-pairing-confirm")
         for (key, value) in extraHeaders {
             request.setValue(value, forHTTPHeaderField: key)
         }
@@ -453,7 +466,7 @@ final class LinkedWebDeviceRepository {
         _ payload: QRPairingPayload,
         schoolSession: StoredSession,
         user: UserResponse?
-    ) async throws -> LinkedWebDevice {
+    ) async throws -> WebPairingApproval {
         let session = try await authClient.validSession()
         return try await client.approveChallenge(
             payload,
@@ -480,7 +493,23 @@ final class LinkedDevicesViewModel {
     struct PendingApproval: Identifiable, Equatable {
         let payload: QRPairingPayload
         let preview: WebPairingChallengePreview
+        /// The request arrived as a `gradey://pair` link (another app, a
+        /// message, the system camera) instead of Gradey's own scanner.
+        var openedFromLink = false
+        /// Set once approved: the code to type into the browser.
+        var confirmation: Confirmation?
         var id: String { payload.challengeID }
+    }
+
+    struct Confirmation: Equatable {
+        let code: String
+        let device: LinkedWebDevice
+
+        /// "123 456"
+        var displayCode: String {
+            guard code.count == 6 else { return code }
+            return "\(code.prefix(3)) \(code.suffix(3))"
+        }
     }
 
     var devices: [LinkedWebDevice] = []
@@ -524,14 +553,18 @@ final class LinkedDevicesViewModel {
     }
 
     @discardableResult
-    func inspect(_ payload: QRPairingPayload) async -> Bool {
+    func inspect(_ payload: QRPairingPayload, openedFromLink: Bool = false) async -> Bool {
         errorMessage = nil
         isInspectingQR = true
         defer { isInspectingQR = false }
 
         do {
             let preview = try await repository.inspectChallenge(payload)
-            pendingApproval = PendingApproval(payload: payload, preview: preview)
+            pendingApproval = PendingApproval(
+                payload: payload,
+                preview: preview,
+                openedFromLink: openedFromLink
+            )
             return true
         } catch {
             errorMessage = userFacingMessage(for: error)
@@ -542,7 +575,22 @@ final class LinkedDevicesViewModel {
     func cancelPendingApproval() async {
         guard let current = pendingApproval else { return }
         pendingApproval = nil
+        // Already approved: closing the code screen leaves the link in place.
+        guard current.confirmation == nil else { return }
         try? await repository.rejectChallenge(current.payload)
+    }
+
+    /// Closes the confirmation code screen.
+    func finishConfirmation() {
+        guard pendingApproval?.confirmation != nil else { return }
+        pendingApproval = nil
+    }
+
+    /// "This wasn't me" on the code screen: takes the just-approved browser back.
+    func unlinkConfirmedDevice() async {
+        guard let device = pendingApproval?.confirmation?.device else { return }
+        pendingApproval = nil
+        await revoke(device)
     }
 
     func confirmPendingApproval() async -> Bool {
@@ -558,12 +606,17 @@ final class LinkedDevicesViewModel {
 
         do {
             let user = await schoolRepository.loadUser()
-            let linked = try await repository.approveChallenge(
+            let approval = try await repository.approveChallenge(
                 current.payload,
                 schoolSession: schoolSession,
                 user: user
             )
-            pendingApproval = nil
+            let linked = approval.device
+            if let code = approval.confirmationCode {
+                pendingApproval?.confirmation = Confirmation(code: code, device: linked)
+            } else {
+                pendingApproval = nil
+            }
             devices.removeAll { $0.id == linked.id }
             devices.insert(linked, at: 0)
             return true
@@ -642,7 +695,7 @@ final class MockLinkedWebDeviceClient: LinkedWebDeviceClient {
         schoolSession: StoredSession,
         user: UserResponse?,
         gradeySession: GradeyAuthSession
-    ) async throws -> LinkedWebDevice {
+    ) async throws -> WebPairingApproval {
         let now = Date()
         let created = LinkedWebDevice(
             id: payload.challengeID,
@@ -658,7 +711,7 @@ final class MockLinkedWebDeviceClient: LinkedWebDeviceClient {
             expiresAt: now.addingTimeInterval(30 * 86_400)
         )
         devices.insert(created, at: 0)
-        return created
+        return WebPairingApproval(device: created, confirmationCode: "482915")
     }
 
     func revokeDevice(id: String, gradeySession: GradeyAuthSession) async throws {
@@ -683,6 +736,7 @@ private struct DevicesListResponse: Decodable {
 
 private struct ApproveDeviceResponse: Decodable {
     let device: LinkedWebDevice
+    let confirmationCode: String?
 }
 
 private struct RevokeAllResponse: Decodable {

@@ -95,6 +95,8 @@ describe("gateway store proofs", () => {
     ]);
     for (const call of sessionCalls) {
       expect(call.assertion).toBe(ASSERTION);
+      expect(call.userId).toBeUndefined();
+      expect(call.sessionId).toBeUndefined();
     }
   });
 
@@ -127,5 +129,6 @@ describe("gateway store proofs", () => {
     expect(response.status).toBe(200);
     expect(last()).toMatchObject({ action: "list-user-devices", mobileAccessToken: "mobile-jwt" });
     expect(last().assertion).toBeUndefined();
+    expect(last().userId).toBeUndefined();
   });
 });

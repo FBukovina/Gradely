@@ -2207,21 +2207,15 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
   }
 
   // The gateway reads who is asking from the assertion it signed, or from the
-  // app's Gradey ID token. sessionId/userId only serve a gateway deployed
-  // before it checked assertions; a current gateway ignores them.
+  // app's Gradey ID token, never from ids this server sends.
   private sessionProof(session: StoredWebSession): Record<string, unknown> {
-    return {
-      assertion: session.gatewayAssertion,
-      sessionId: session.id,
-      userId: session.userId,
-    };
+    return { assertion: session.gatewayAssertion };
   }
 
   private ownerProof(owner: SessionOwner): Record<string, unknown> {
     return {
       assertion: owner.session?.gatewayAssertion,
       mobileAccessToken: owner.mobileAccessToken,
-      userId: owner.userId,
     };
   }
 
@@ -2356,8 +2350,6 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
     const res = await this.invoke<{ revoked: boolean }>("revoke-user-session", {
       ...this.ownerProof(owner),
       targetSessionId: sessionId,
-      // An older gateway reads the target from sessionId.
-      sessionId,
       reason,
     });
     if (res.revoked) {

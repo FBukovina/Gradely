@@ -4,6 +4,7 @@ import { providerSecretKey, requireUser } from "../_shared/client.ts";
 import { corsHeaders, errorResponse, handleOptions, json } from "../_shared/http.ts";
 import { handleSchoolPasskeyAction, schoolPasskeysAllowedFor } from "../_shared/school-passkeys.ts";
 import {
+  requestPasskeyAlert,
   requestSchoolSignInRearm,
   supabaseGradeyPasskeyStore,
   supabasePasskeyChallengeStore,
@@ -33,6 +34,7 @@ Deno.serve(async (req) => {
         store: supabaseGradeyPasskeyStore(supabase, providerSecretKey()),
         challenges: supabasePasskeyChallengeStore(supabase),
         requestRearm: requestSchoolSignInRearm,
+        notify: requestPasskeyAlert,
         rp: passkeyRelyingPartyFromEnv((name) => Deno.env.get(name)),
         userId: user.id,
         allowed: schoolPasskeysAllowedFor(Deno.env.get("SCHOOL_PASSKEY_USER_IDS"), user.id),

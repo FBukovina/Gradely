@@ -1,3 +1,4 @@
+import { passkeyAlertPayload } from "../_shared/passkey-alerts.ts";
 import { adminClient, providerSecretKey } from "../_shared/client.ts";
 import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
 import {
@@ -59,13 +60,15 @@ let cachedAPNSJWT: { value: string; expiresAt: number } | null = null;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Silent push to the person's iPhones and iPads: a passkey just used their
- * waiting school sign-in, so a device that holds the school password should
- * park a new one. Nothing is shown; the app does the work in the background.
+ * Sends one payload to every live iOS device of the person (iPhones and
+ * iPads), and retires tokens APNs rejects.
  */
-async function sendSchoolSignInRearm(
+async function sendToPersonIOSDevices(
   supabase: ReturnType<typeof adminClient>,
   userID: string,
+  payload: unknown,
+  collapseID: string,
+  kind: { pushType: "alert" | "background"; priority: "10" | "5" },
 ) {
   const { data, error } = await supabase
     .from("device_push_tokens")
@@ -78,14 +81,7 @@ async function sendSchoolSignInRearm(
   for (const device of (data ?? []) as DeviceRow[]) {
     try {
       const token = await readDeviceToken(supabase, device.token_secret_id);
-      const response = await sendAPNS(
-        token,
-        device.environment,
-        { aps: { "content-available": 1 }, gradey: { rearm: "school-sign-in" } },
-        crypto.randomUUID(),
-        `rearm-${userID}`,
-        { pushType: "background", priority: "5" },
-      );
+      const response = await sendAPNS(token, device.environment, payload, crypto.randomUUID(), collapseID, kind);
       if (response.ok) {
         result.sent += 1;
         continue;
@@ -104,7 +100,48 @@ async function sendSchoolSignInRearm(
       result.failed += 1;
     }
   }
+  return result;
+}
+
+/**
+ * Silent push to the person's iPhones and iPads: a passkey just used their
+ * waiting school sign-in, so a device that holds the school password should
+ * park a new one. Nothing is shown; the app does the work in the background.
+ */
+async function sendSchoolSignInRearm(
+  supabase: ReturnType<typeof adminClient>,
+  userID: string,
+) {
+  const result = await sendToPersonIOSDevices(
+    supabase,
+    userID,
+    { aps: { "content-available": 1 }, gradey: { rearm: "school-sign-in" } },
+    `rearm-${userID}`,
+    { pushType: "background", priority: "5" },
+  );
   console.log(JSON.stringify({ event: "school_sign_in_rearm_push", ...result }));
+  return result;
+}
+
+/**
+ * A visible security alert: the person's passkey signed in a new browser or
+ * device, or a passkey was added. Sent whatever the mark notification
+ * settings say, because it is about the account, not about marks.
+ */
+async function sendPasskeyAlert(
+  supabase: ReturnType<typeof adminClient>,
+  userID: string,
+  payload: Record<string, unknown>,
+) {
+  const result = await sendToPersonIOSDevices(
+    supabase,
+    userID,
+    payload,
+    `passkey-${crypto.randomUUID().slice(0, 18)}`,
+    { pushType: "alert", priority: "10" },
+  );
+  const event = (payload.gradey as Record<string, unknown> | undefined)?.securityAlert;
+  console.log(JSON.stringify({ event: "passkey_alert_push", alert: event, ...result }));
   return result;
 }
 
@@ -119,6 +156,14 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (body?.kind === "passkey-alert") {
+      const userID = typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
+        ? body.userId
+        : null;
+      const payload = passkeyAlertPayload(body.alert);
+      if (!userID || !payload) return json({ error: "Missing user or alert" }, 400);
+      return json(await sendPasskeyAlert(adminClient(), userID, payload));
+    }
     if (body?.kind === "school-sign-in-rearm") {
       const userID = typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
         ? body.userId

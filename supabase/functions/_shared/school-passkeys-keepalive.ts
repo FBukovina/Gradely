@@ -15,8 +15,11 @@ import { requireSafeProviderURL } from "./provider-url.ts";
 export const RESTORE_REFRESH_AFTER_MS = 20 * 60 * 60 * 1000;
 /** How long a refresh may hold its family before another run may try. */
 export const RESTORE_LEASE_MS = 2 * 60 * 1000;
-/** Families of users whose devices stopped asking for this long are dropped. */
-export const RESTORE_STALE_AFTER_MS = 180 * 24 * 60 * 60 * 1000;
+/**
+ * A waiting school sign-in is dropped when no device of the person has opened
+ * Gradey for this long: it shouldn't sit on the server for months unwatched.
+ */
+export const RESTORE_STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface LeasedRestoreFamily {
   slot_id: string;

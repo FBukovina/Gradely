@@ -3,12 +3,15 @@
 // so the passkey alone identifies the person. Only people on the rollout list
 // (SCHOOL_PASSKEY_USER_IDS) get a session.
 import type { GradeyPasskeyStore, PasskeyChallengeStore } from "./gradey-passkeys.ts";
+import type { PasskeyAlert } from "./passkey-alerts.ts";
 import { stringValue, verifyPasskeyAssertion } from "./gradey-passkeys.ts";
 import { type SchoolPasskeyResult, takeSchoolSignIn } from "./school-passkeys.ts";
 import { PASSKEY_CHALLENGE_TTL_MS, type PasskeyRelyingParty, passkeyLoginOptions } from "./webauthn.ts";
 
-/** Login challenges across everyone per minute before new ones are refused. */
-export const MAX_LOGIN_CHALLENGES_PER_MINUTE = 60;
+/** Login challenges one client (IP) may start per minute. */
+export const MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE = 10;
+/** Login challenges across everyone per minute: a ceiling, well above real use. */
+export const MAX_LOGIN_CHALLENGES_PER_MINUTE = 600;
 
 export interface PasskeySignInContext {
   store: GradeyPasskeyStore;
@@ -18,6 +21,10 @@ export interface PasskeySignInContext {
   /** A Gradey ID session for the person, in GoTrue's token response shape; null when none can be made. */
   mintSession(userId: string): Promise<Record<string, unknown> | null>;
   requestRearm(userId: string): Promise<void>;
+  /** Tells the person's iPhones and iPads that a new device signed in. */
+  notify(userId: string, alert: PasskeyAlert): Promise<void>;
+  /** Hash of the caller's IP, for the per-client rate limit; null when unknown. */
+  clientHash: string | null;
   now: Date;
 }
 
@@ -39,10 +46,16 @@ export async function handlePasskeySignIn(
   switch (action) {
     case "options": {
       if (ctx.challenges.countLoginChallengesSince) {
-        const recent = await ctx.challenges.countLoginChallengesSince(
-          new Date(ctx.now.getTime() - 60_000).toISOString(),
-        );
-        if (recent >= MAX_LOGIN_CHALLENGES_PER_MINUTE) {
+        const since = new Date(ctx.now.getTime() - 60_000).toISOString();
+        const fromClient = ctx.clientHash
+          ? await ctx.challenges.countLoginChallengesSince(since, ctx.clientHash)
+          : 0;
+        const overall = fromClient >= MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE
+          ? 0
+          : await ctx.challenges.countLoginChallengesSince(since);
+        if (
+          fromClient >= MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE || overall >= MAX_LOGIN_CHALLENGES_PER_MINUTE
+        ) {
           return fail(429, "rate_limited", "Too many attempts. Try again shortly.");
         }
       }
@@ -54,6 +67,7 @@ export async function handlePasskeySignIn(
         purpose: "login",
         linked_account_id: null,
         webauthn_user_id: null,
+        client_hash: ctx.clientHash,
         expires_at: new Date(ctx.now.getTime() + PASSKEY_CHALLENGE_TTL_MS).toISOString(),
       });
       return ok({ challengeId, options });
@@ -93,11 +107,17 @@ export async function handlePasskeySignIn(
         return fail(409, "gradey_sign_in_unavailable", "Sign in with Apple, then use your passkey for the school");
       }
       const handover = await takeSchoolSignIn(ctx, userId);
+      // A new device holds a Gradey ID session now: the person hears about it.
+      await ctx.notify(userId, { event: "device_sign_in" });
+      const schoolStatus = "error" in handover
+        ? String(handover.error.body.code ?? "passkey_not_ready")
+        : "handed_over";
+      console.log(JSON.stringify({ event: "passkey_sign_in", via: "app", schoolStatus }));
       if ("error" in handover) {
         // Signed in to Gradey ID all the same; the app asks for the school next.
-        return ok({ session, schoolStatus: String(handover.error.body.code ?? "passkey_not_ready") });
+        return ok({ session, schoolStatus });
       }
-      return ok({ session, schoolStatus: "handed_over", ...handover.body });
+      return ok({ session, schoolStatus, ...handover.body });
     }
 
     default:

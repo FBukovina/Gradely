@@ -18,6 +18,7 @@ import {
   stringValue,
   verifyPasskeyAssertion,
 } from "./gradey-passkeys.ts";
+import type { PasskeyAlert } from "./passkey-alerts.ts";
 import {
   PASSKEY_CHALLENGE_TTL_MS,
   type PasskeyRelyingParty,
@@ -42,6 +43,8 @@ export interface SchoolPasskeyContext {
   headers: Headers;
   /** Asks the person's devices with the password to park a new family. */
   requestRearm(userId: string): Promise<void>;
+  /** Tells the person's iPhones and iPads about a new passkey or a new device. */
+  notify(userId: string, alert: PasskeyAlert): Promise<void>;
 }
 
 export interface SchoolPasskeyResult {
@@ -136,6 +139,7 @@ export async function handleSchoolPasskeyAction(
         web_session_id: null,
       });
       if (inserted === "exists") return fail(409, "passkey_exists", "This passkey is already saved");
+      await ctx.notify(ctx.userId, { event: "passkey_added" });
       const armed = parked ? await ctx.store.arm(ctx.userId, parked.account.id, parked.payload) : false;
       return ok({ passkey: passkeySummary(inserted), armed, ...(await statusBody(ctx)) });
     }
@@ -198,6 +202,9 @@ export async function handleSchoolPasskeyAction(
       }
       const handover = await takeSchoolSignIn(ctx, ctx.userId);
       if ("error" in handover) return handover.error;
+      // The school sign-in went to a new device: the person hears about it.
+      await ctx.notify(ctx.userId, { event: "device_sign_in" });
+      console.log(JSON.stringify({ event: "passkey_sign_in", via: "app_school_step" }));
       return ok({ passkeyId: assertion.passkey.id, ...handover.body });
     }
 

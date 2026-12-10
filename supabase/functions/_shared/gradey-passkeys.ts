@@ -8,6 +8,7 @@
 // The waiting school sign-in ("slot") is a Bakaláři token family a device with
 // the school password made and parked here. School passwords never reach the
 // server: slots hold tokens only, and any body with a password is refused.
+import { alertDeviceLabel, type PasskeyAlert } from "./passkey-alerts.ts";
 import {
   hasDedicatedBakalariRestoreSession,
   sanitizeProviderSecret,
@@ -109,6 +110,8 @@ export interface PasskeyChallengeRow {
   purpose: "register" | "restore" | "login";
   linked_account_id: string | null;
   webauthn_user_id: string | null;
+  /** Hash of the caller's IP for login challenges, for a per-client rate limit. */
+  client_hash?: string | null;
 }
 
 export interface PasskeyChallengeStore {
@@ -120,8 +123,8 @@ export interface PasskeyChallengeStore {
     purpose: PasskeyChallengeRow["purpose"],
     nowIso: string,
   ): Promise<PasskeyChallengeRow | null>;
-  /** Login challenges made since the given time, for a rough rate limit. */
-  countLoginChallengesSince?(sinceIso: string): Promise<number>;
+  /** Login challenges made since the given time, from one client when given, for rate limits. */
+  countLoginChallengesSince?(sinceIso: string, clientHash?: string | null): Promise<number>;
 }
 
 /**
@@ -292,14 +295,15 @@ export interface WebPasskeyLoginDeps {
   /**
    * A sleeping session of the person that this browser may wake: the one with
    * this browser's key, else the one the passkey was saved in. Null when none
-   * is asleep, live and on this system.
+   * is asleep, live and on this system. `byKey` says this browser's own key
+   * matched; without it the browser may be another one, and the person is told.
    */
   findSleepingSession(
     userId: string,
     browserKeyHash: string | null,
     hintSessionId: string | null,
     device: WebDevice,
-  ): Promise<string | null>;
+  ): Promise<{ id: string; byKey: boolean } | null>;
   wakeSession(sessionId: string, browserKeyHash: string | null, device: WebDevice): Promise<ClaimedWebSession | null>;
   createSessionFromSchoolSignIn(input: {
     userId: string;
@@ -313,6 +317,8 @@ export interface WebPasskeyLoginDeps {
   /** Asks the person's devices with the password to park a new family. */
   requestRearm(userId: string): Promise<void>;
   nowIso: string;
+  /** Tells the person's iPhones and iPads that a browser was signed in. */
+  notify(userId: string, alert: PasskeyAlert): Promise<void>;
 }
 
 export type WebPasskeyLoginResult =
@@ -353,8 +359,15 @@ export async function finishWebPasskeyLogin(
     input.device,
   );
   if (sleeping) {
-    const woken = await deps.wakeSession(sleeping, input.browserKeyHash, input.device);
-    if (woken) return { ok: true, claimed: woken, via: "woken" };
+    const woken = await deps.wakeSession(sleeping.id, input.browserKeyHash, input.device);
+    if (woken) {
+      // Woken by the passkey's old hint rather than this browser's own key:
+      // it may be another browser, so the person hears about it.
+      if (!sleeping.byKey) {
+        await deps.notify(userId, { event: "web_sign_in", device: alertDeviceLabel(input.device.deviceLabel) });
+      }
+      return { ok: true, claimed: woken, via: "woken" };
+    }
   }
 
   if (!deps.schoolSignInAllowed(userId)) {
@@ -401,5 +414,6 @@ export async function finishWebPasskeyLogin(
     device: input.device,
   });
   await deps.requestRearm(userId);
+  await deps.notify(userId, { event: "web_sign_in", device: alertDeviceLabel(input.device.deviceLabel) });
   return { ok: true, claimed, via: "school_sign_in" };
 }

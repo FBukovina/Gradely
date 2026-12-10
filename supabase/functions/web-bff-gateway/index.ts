@@ -16,7 +16,11 @@ import {
   schoolPasskeysAllowedFor,
   type WebDevice,
 } from "../_shared/gradey-passkeys.ts";
-import { requestSchoolSignInRearm, supabaseGradeyPasskeyStore } from "../_shared/school-passkeys-store.ts";
+import {
+  requestPasskeyAlert,
+  requestSchoolSignInRearm,
+  supabaseGradeyPasskeyStore,
+} from "../_shared/school-passkeys-store.ts";
 import {
   PASSKEY_CHALLENGE_TTL_MS,
   PASSKEY_IDLE_TTL_MS,
@@ -906,6 +910,7 @@ Deno.serve(async (req) => {
       if (inserted === "exists") {
         return json({ error: "This passkey is already saved", code: "passkey_exists" }, 409);
       }
+      await requestPasskeyAlert(actor.userId, { event: "passkey_added" });
       const { error: untilErr } = await supabase
         .from("web_sessions")
         .update({ passkey_until: new Date(nowMs + PASSKEY_IDLE_TTL_MS).toISOString() })
@@ -1002,7 +1007,7 @@ Deno.serve(async (req) => {
           );
           const own = keyHash ? rows.find((candidate) => candidate.browser_key_hash === keyHash) : undefined;
           const chosen = own ?? rows[0];
-          return chosen ? String(chosen.id) : null;
+          return chosen ? { id: String(chosen.id), byKey: chosen === own } : null;
         },
         wakeSession: async (sessionId, keyHash, dev) => {
           const tokens = await issueTokens();
@@ -1086,6 +1091,7 @@ Deno.serve(async (req) => {
         },
         schoolSignInAllowed,
         requestRearm: requestSchoolSignInRearm,
+        notify: requestPasskeyAlert,
       }, { response: body.response, browserKeyHash, device });
       if (!result.ok) {
         return json({
@@ -1094,6 +1100,7 @@ Deno.serve(async (req) => {
           ...(result.credentialId !== undefined ? { credentialId: result.credentialId } : {}),
         }, result.status);
       }
+      console.log(JSON.stringify({ event: "passkey_sign_in", via: `web_${result.via}`, os: device.osName }));
       return json({ claimed: result.claimed });
     }
 

@@ -1,6 +1,180 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "New sign-in to Gradey for Web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nové přihlášení do Gradey pro web"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nové přihlášení do Gradey pro web"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New sign-in to Gradey for Web"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "new sign-in to Gradey for web"
+          }
+        }
+      }
+    },
+    "Your passkey signed in to Gradey for Web in %@. Not you? Remove the passkey in Gradey Settings and sign that browser out." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tvůj přístupový klíč přihlásil Gradey pro web v prohlížeči %@. Pokud to nejsi ty, odeber v Nastavení Gradey přístupový klíč a odhlas ten prohlížeč."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tvůj přístupový klíč přihlásil Gradey pro web v prohlížeči %@. pokud to nejsi ty, odeber v nastavení Gradey přístupový klíč a odhlas ten prohlížeč."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your passkey signed in to Gradey for Web in %@. Not you? Remove the passkey in Gradey Settings and sign that browser out."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "your passkey signed in to Gradey for web in %@. not you? remove the passkey in Gradey settings and sign that browser out."
+          }
+        }
+      }
+    },
+    "Gradey signed in on a new device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey se přihlásilo na novém zařízení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey se přihlásilo na novém zařízení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey signed in on a new device"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey signed in on a new device"
+          }
+        }
+      }
+    },
+    "Your passkey signed Gradey in on a new iPhone, iPad or Mac. Not you? Remove the passkey in Gradey Settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tvůj přístupový klíč přihlásil Gradey na novém iPhonu, iPadu nebo Macu. Pokud to nejsi ty, odeber přístupový klíč v Nastavení Gradey."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tvůj přístupový klíč přihlásil Gradey na novém iphonu, ipadu nebo macu. pokud to nejsi ty, odeber přístupový klíč v nastavení Gradey."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your passkey signed Gradey in on a new iPhone, iPad or Mac. Not you? Remove the passkey in Gradey Settings."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "your passkey signed Gradey in on a new iphone, ipad or mac. not you? remove the passkey in Gradey settings."
+          }
+        }
+      }
+    },
+    "Passkey added to Gradey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový přístupový klíč v Gradey"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nový přístupový klíč v Gradey"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passkey added to Gradey"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "passkey added to Gradey"
+          }
+        }
+      }
+    },
+    "A passkey was added to your Gradey ID. Not you? Remove it in Gradey Settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "K tvému Gradey ID přibyl přístupový klíč. Pokud to nejsi ty, odeber ho v Nastavení Gradey."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "k tvému Gradey ID přibyl přístupový klíč. pokud to nejsi ty, odeber ho v nastavení Gradey."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A passkey was added to your Gradey ID. Not you? Remove it in Gradey Settings."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a passkey was added to your Gradey ID. not you? remove it in Gradey settings."
+          }
+        }
+      }
+    },
     "schoolPasskey.error.unknown" : {
       "extractionState" : "manual",
       "localizations" : {

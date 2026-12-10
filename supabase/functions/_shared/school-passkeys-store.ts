@@ -1,6 +1,7 @@
 // Postgres side of Gradey passkeys: gradey_passkeys, gradey_passkey_users,
 // school_sign_in_slots and school_passkey_challenges, plus the atomic RPCs
 // from the 20261210220000_gradey_passkeys migration.
+import type { PasskeyAlert } from "./passkey-alerts.ts";
 import type { adminClient } from "./client.ts";
 import type {
   GradeyPasskeyRow,
@@ -10,7 +11,7 @@ import type {
   PasskeyChallengeStore,
   SchoolSignInSlotRow,
 } from "./gradey-passkeys.ts";
-import { newWebAuthnUserId } from "./gradey-passkeys.ts";
+import { newWebAuthnUserId, schoolPasskeysAllowedFor } from "./gradey-passkeys.ts";
 import type { KeepAliveStore, LeasedRestoreFamily } from "./school-passkeys-keepalive.ts";
 
 type Supabase = ReturnType<typeof adminClient>;
@@ -182,12 +183,14 @@ export function supabasePasskeyChallengeStore(supabase: Supabase): PasskeyChalle
       return (data ?? null) as PasskeyChallengeRow | null;
     },
 
-    async countLoginChallengesSince(sinceIso) {
-      const { count, error } = await supabase
+    async countLoginChallengesSince(sinceIso, clientHash) {
+      let query = supabase
         .from("school_passkey_challenges")
         .select("id", { count: "exact", head: true })
         .eq("purpose", "login")
         .gte("created_at", sinceIso);
+      if (clientHash) query = query.eq("client_hash", clientHash);
+      const { count, error } = await query;
       if (error) throw error;
       return count ?? 0;
     },
@@ -247,6 +250,64 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
       return data === true;
     },
   };
+}
+
+/**
+ * Shows a security alert on the person's iPhones and iPads (a new browser or
+ * device signed in with their passkey, or a passkey was added). Best effort:
+ * a failed push never blocks the sign-in.
+ */
+export async function requestPasskeyAlert(userId: string, alert: PasskeyAlert): Promise<void> {
+  // Rollout list only until the app build with the alert texts is out.
+  if (!schoolPasskeysAllowedFor(Deno.env.get("SCHOOL_PASSKEY_USER_IDS"), userId)) return;
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceRoleKey) return;
+  const send = (async () => {
+    try {
+      const response = await fetch(`${url}/functions/v1/send-apns`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${serviceRoleKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "passkey-alert", userId, alert }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) console.warn(JSON.stringify({ event: "passkey_alert_push_failed", status: response.status }));
+    } catch (error) {
+      console.warn(JSON.stringify({
+        event: "passkey_alert_push_failed",
+        reason: error instanceof Error ? error.message : "unknown",
+      }));
+    }
+  })();
+  // The sign-in doesn't wait for APNs: the edge runtime finishes the push
+  // after the response is sent.
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil?(promise: Promise<unknown>): void } }).EdgeRuntime;
+  if (runtime?.waitUntil) {
+    runtime.waitUntil(send);
+    return;
+  }
+  await send;
+}
+
+/**
+ * Keyed hash of the caller's IP, for per-client rate limits: the address
+ * itself is never stored, and without the server's key the hash can't be
+ * turned back into one. Null when the edge gave no address.
+ */
+export async function clientHashOf(req: Request): Promise<string | null> {
+  const ip = req.headers.get("cf-connecting-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!ip || !secret) return null;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(`gradey-client-limit:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(ip));
+  return Array.from(new Uint8Array(mac), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /**

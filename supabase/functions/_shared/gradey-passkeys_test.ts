@@ -12,7 +12,8 @@ import {
   personalRegistrationOptions,
   type WebPasskeyLoginDeps,
 } from "./gradey-passkeys.ts";
-import { handlePasskeySignIn } from "./passkey-sign-in.ts";
+import { alertDeviceLabel, PASSKEY_ALERT_KEYS, type PasskeyAlert, passkeyAlertPayload } from "./passkey-alerts.ts";
+import { handlePasskeySignIn, MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE } from "./passkey-sign-in.ts";
 import { sanitizeProviderSecret } from "./provider-secret.ts";
 import {
   handleSchoolPasskeyAction,
@@ -165,8 +166,10 @@ class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliv
     row.used_at = nowIso;
     return row;
   }
-  async countLoginChallengesSince(sinceIso: string) {
-    return this.challenges.filter((row) => row.purpose === "login" && row.expires_at > sinceIso).length;
+  async countLoginChallengesSince(sinceIso: string, clientHash?: string | null) {
+    return this.challenges.filter((row) =>
+      row.purpose === "login" && row.expires_at > sinceIso && (!clientHash || row.client_hash === clientHash)
+    ).length;
   }
 
   // Keep-alive side
@@ -250,6 +253,11 @@ function setup(allowed: (userId: string) => boolean = () => true) {
   const requestRearm = async (userId: string) => {
     rearms.push(userId);
   };
+  const alerts: Array<{ userId: string } & PasskeyAlert> = [];
+  const notify = async (userId: string, alert: PasskeyAlert) => {
+    alerts.push({ userId, ...alert });
+  };
+  const client = { hash: "a".repeat(64) as string | null };
   const call = (userId: string, action: string, body: Record<string, unknown> = {}, tokensOnly = true) =>
     handleSchoolPasskeyAction(
       {
@@ -261,6 +269,7 @@ function setup(allowed: (userId: string) => boolean = () => true) {
         now: store.now,
         headers: new Headers(tokensOnly ? { [TOKENS_ONLY_HEADER]: TOKENS_ONLY_VALUE } : {}),
         requestRearm,
+        notify,
       },
       action,
       { action, ...body },
@@ -274,12 +283,14 @@ function setup(allowed: (userId: string) => boolean = () => true) {
         allowedFor: allowed,
         mintSession: async (userId) => ({ access_token: `gradey-${userId}`, refresh_token: "r", user: { id: userId } }),
         requestRearm,
+        notify,
+        clientHash: client.hash,
         now: store.now,
       },
       action,
       { action, ...body },
     );
-  return { store, call, signIn, rearms };
+  return { store, call, signIn, rearms, alerts, client };
 }
 
 type Harness = ReturnType<typeof setup>;
@@ -361,7 +372,10 @@ async function webLogin(
     consumeChallenge: async () => ({ challenge: "bG9naW4tY2hhbGxlbmdl" }),
     findSleepingSession: async (userId, keyHash, hint) => {
       const mine = sessions.filter((s) => s.userId === userId && s.asleep && s.family === family);
-      return (mine.find((s) => keyHash && s.browserKeyHash === keyHash) ?? mine.find((s) => s.id === hint))?.id ?? null;
+      const own = mine.find((s) => keyHash && s.browserKeyHash === keyHash);
+      if (own) return { id: own.id, byKey: true };
+      const hinted = mine.find((s) => s.id === hint);
+      return hinted ? { id: hinted.id, byKey: false } : null;
     },
     wakeSession: async (sessionId, keyHash) => {
       const session = sessions.find((s) => s.id === sessionId)!;
@@ -377,6 +391,9 @@ async function webLogin(
     schoolSignInAllowed: allowed,
     requestRearm: async (userId) => {
       h.rearms.push(userId);
+    },
+    notify: async (userId, alert) => {
+      h.alerts.push({ userId, ...alert });
     },
   };
   const response = await authenticator.login({ challenge: "bG9naW4tY2hhbGxlbmdl", rpId: RP.rpID }, ORIGIN);
@@ -499,6 +516,101 @@ Deno.test("people off the rollout list only wake their own browsers", async () =
   sessions.push({ id: "web-alice", userId: ALICE, browserKeyHash: null, asleep: true, family: "safari:macos" });
   const woken = await webLogin(h, authenticator, sessions, null, () => false);
   assert(woken.ok && woken.via === "woken", "the browser the passkey was saved in still wakes");
+  equal(h.alerts, [{ userId: ALICE, event: "web_sign_in", device: "Safari · macOS" }], "woken by hint: told");
+});
+
+Deno.test("waking a session from a browser without its key is reported, its own browser is not", async () => {
+  const h = setup();
+  const { authenticator } = await webPasskey(h, ALICE, "web-home");
+  const sessions: FakeWebSession[] = [{
+    id: "web-home",
+    userId: ALICE,
+    browserKeyHash: "key-home",
+    asleep: true,
+    family: "safari:macos",
+  }];
+  const home = await webLogin(h, authenticator, sessions, "key-home", () => false);
+  assert(home.ok && home.via === "woken", "its own browser wakes it");
+  equal(h.alerts, [], "waking your own browser is not news");
+
+  sessions[0].asleep = true;
+  const other = await webLogin(h, authenticator, sessions, "key-other", () => false);
+  assert(other.ok && other.via === "woken", "the passkey's hint still wakes it");
+  equal(h.alerts, [{ userId: ALICE, event: "web_sign_in", device: "Safari · macOS" }], "and the person is told");
+});
+
+Deno.test("the person hears about every new browser, device and passkey", async () => {
+  const h = setup();
+  const { authenticator } = await appPasskey(h);
+  equal(h.alerts, [{ userId: ALICE, event: "passkey_added" }], "passkey added");
+
+  const sessions: FakeWebSession[] = [];
+  const web = await webLogin(h, authenticator, sessions, "key-school-pc");
+  assert(web.ok && web.via === "school_sign_in", "new browser");
+  equal(h.alerts.at(-1), { userId: ALICE, event: "web_sign_in", device: "Safari · macOS" }, "new browser told");
+
+  sessions[0].asleep = true;
+  const count = h.alerts.length;
+  const again = await webLogin(h, authenticator, sessions, "key-school-pc");
+  assert(again.ok && again.via === "woken", "same browser wakes");
+  equal(h.alerts.length, count, "own browser waking: no alert");
+
+  await h.call(ALICE, "arm", { linkedAccountId: ALICE_SCHOOL, tokenPayload: deviceTokens() });
+  const started = await h.signIn("options");
+  const app = await h.signIn("verify", {
+    challengeId: started.body.challengeId,
+    // deno-lint-ignore no-explicit-any
+    response: await authenticator.login(started.body.options as any, ORIGIN),
+  });
+  equal(app.status, 200, "new device signed in");
+  equal(h.alerts.at(-1), { userId: ALICE, event: "device_sign_in" }, "new device told");
+
+  await h.call(ALICE, "arm", { linkedAccountId: ALICE_SCHOOL, tokenPayload: deviceTokens() });
+  const restored = await restore(h, authenticator);
+  equal(restored.status, 200, "school step on a device signed in with Apple");
+  equal(h.alerts.at(-1), { userId: ALICE, event: "device_sign_in" }, "that device told too");
+  equal(h.alerts.length, count + 2, "one alert each");
+});
+
+Deno.test("one client can't use up passkey sign-in for everyone", async () => {
+  const h = setup();
+  for (let i = 0; i < MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE; i += 1) {
+    equal((await h.signIn("options")).status, 200, `challenge ${i + 1}`);
+  }
+  const limited = await h.signIn("options");
+  equal(limited.status, 429, "this client waits");
+  equal(limited.body.code, "rate_limited", "code");
+  h.client.hash = "b".repeat(64);
+  equal((await h.signIn("options")).status, 200, "another client still gets in");
+  h.client.hash = null;
+  equal((await h.signIn("options")).status, 200, "unknown client falls back to the shared ceiling");
+});
+
+Deno.test("every alert text is in the app's string catalog", async () => {
+  const catalog = JSON.parse(
+    await Deno.readTextFile(new URL("../../../Gradely/Resources/Localizable.xcstrings", import.meta.url)),
+  ).strings;
+  for (const keys of Object.values(PASSKEY_ALERT_KEYS)) {
+    for (const key of [keys.title, keys.body]) {
+      for (const locale of ["en", "cs", "en-CO", "cs-US"]) {
+        assert(catalog[key]?.localizations?.[locale]?.stringUnit?.value, `${locale}: ${key}`);
+      }
+      equal(catalog[key].localizations.en.stringUnit.value, key, "English text is the key");
+    }
+  }
+});
+
+Deno.test("alert text from a browser's user agent can't carry a link", () => {
+  equal(alertDeviceLabel("Safari · macOS"), "Safari · macOS", "normal names stay");
+  const spoofed = alertDeviceLabel("Chrome: open https://gradey-login.example/x?y=1 now");
+  assert(!/[.:/?=]/.test(spoofed), `no link characters: ${spoofed}`);
+  assert(spoofed.length <= 40, "short");
+  equal(alertDeviceLabel(""), "Web Browser", "fallback");
+  equal(passkeyAlertPayload({ event: "drop_tables" }), null, "unknown alerts refused");
+  // deno-lint-ignore no-explicit-any
+  const payload = passkeyAlertPayload({ event: "web_sign_in", device: "Edge · Windows" }) as any;
+  equal(payload.aps.alert["loc-key"], PASSKEY_ALERT_KEYS.web_sign_in.body, "app-localized text");
+  equal(payload.aps.alert["loc-args"], ["Edge · Windows"], "browser name");
 });
 
 Deno.test("a web passkey signs the app in on a new device", async () => {
@@ -715,7 +827,7 @@ Deno.test("the keep-alive refreshes parked sign-ins and drops dead or forgotten 
     now: forgotten,
     refresh: () => Promise.reject(new Error("must not ask")),
   });
-  equal(stale.dropped, 1, "unused for 180 days");
+  equal(stale.dropped, 1, "unused for 30 days");
   equal(h.store.secrets.size, 0, "no tokens left");
 });
 

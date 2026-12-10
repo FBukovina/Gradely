@@ -7,7 +7,9 @@ import { schoolPasskeysAllowedFor } from "../_shared/gradey-passkeys.ts";
 import { corsHeaders, errorResponse, handleOptions, json } from "../_shared/http.ts";
 import { handlePasskeySignIn } from "../_shared/passkey-sign-in.ts";
 import {
+  clientHashOf,
   mintGradeySession,
+  requestPasskeyAlert,
   requestSchoolSignInRearm,
   supabaseGradeyPasskeyStore,
   supabasePasskeyChallengeStore,
@@ -40,6 +42,8 @@ Deno.serve(async (req) => {
         allowedFor: (userId) => schoolPasskeysAllowedFor(Deno.env.get("SCHOOL_PASSKEY_USER_IDS"), userId),
         mintSession: (userId) => mintGradeySession(supabase, userId),
         requestRearm: requestSchoolSignInRearm,
+        notify: requestPasskeyAlert,
+        clientHash: await clientHashOf(req),
         now: new Date(),
       },
       typeof body.action === "string" ? body.action : "",

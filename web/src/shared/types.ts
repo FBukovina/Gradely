@@ -160,11 +160,19 @@ export interface ScheduledDay {
   isToday: boolean;
 }
 
+export interface TimetableEntityRef {
+  id: string;
+  abbrev: string;
+  name: string;
+}
+
 export interface TimetableWeek {
   weekStart: string;
   kind: TimetableKind;
   hours: TimetableHour[];
   days: ScheduledDay[];
+  /** The week's subject list, with raw ids. Absence estimates resolve substitutions with it. */
+  subjects?: TimetableEntityRef[];
 }
 
 export interface SchoolAttachment {

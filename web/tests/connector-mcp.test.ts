@@ -107,14 +107,14 @@ function fakeBakalari(): typeof fetch {
   };
 }
 
-function harness(allowedUserIds: string[] | "all" = [USER_ID]) {
+function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof fetch = fakeBakalari()) {
   let now = new Date("2026-11-25T07:00:00.000Z");
   const dir = mkdtempSync(join(tmpdir(), "gradey-connector-"));
   const store = new SqliteWebDeviceStore(join(dir, "test.sqlite"), MASTER_KEY);
   const app = createGradeyWebApp({
     store,
     csrfSecret: CSRF_KEY,
-    schoolProxy: new SchoolProviderProxy(store, fakeBakalari()),
+    schoolProxy: new SchoolProviderProxy(store, bakalari),
     forceSecureCookies: true,
     allowedOrigins: [ORIGIN],
     now: () => now,
@@ -172,6 +172,52 @@ function authorizeUrl(clientId: string, challenge: string, extra: Record<string,
 }
 
 const CHATGPT = { redirect: REDIRECT, name: "ChatGPT", host: "chatgpt.com" };
+
+/**
+ * A school that hides absence per subject: Wednesdays have maths and Czech,
+ * 18 November was missed in full, 11 November only in part.
+ */
+function schoolHidingSubjectAbsence(timetableRequests: string[]): typeof fetch {
+  const base = fakeBakalari();
+  return async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.toString());
+    if (url.pathname === "/api/3/absence/student") {
+      return Response.json({
+        PercentageThreshold: 0.25,
+        Absences: [
+          { Date: "2026-11-18T00:00:00+01:00", Unsolved: 0, Ok: 2, Missed: 0, Late: 0, Soon: 0, School: 0, DistanceTeaching: 0 },
+          { Date: "2026-11-11T00:00:00+01:00", Unsolved: 1, Ok: 0, Missed: 0, Late: 0, Soon: 0, School: 0, DistanceTeaching: 0 },
+        ],
+        AbsencesPerSubject: [],
+      });
+    }
+    if (url.pathname === "/api/3/timetable/actual") {
+      const monday = url.searchParams.get("date")!;
+      timetableRequests.push(monday);
+      const wednesday = new Date(`${monday}T12:00:00Z`);
+      wednesday.setUTCDate(wednesday.getUTCDate() + 2);
+      return Response.json({
+        Hours: [1, 2].map((id) => ({ Id: id, Caption: String(id), BeginTime: "08:00", EndTime: "08:45" })),
+        Subjects: [
+          { Id: "6", Abbrev: "M", Name: "Matematika" },
+          { Id: "7", Abbrev: "ČJ", Name: "Český jazyk" },
+        ],
+        Days: [
+          {
+            DayOfWeek: 3,
+            Date: `${wednesday.toISOString().slice(0, 10)}T00:00:00+01:00`,
+            DayType: "WorkDay",
+            Atoms: [
+              { HourId: 1, SubjectId: "6", GroupIds: [], CycleIds: [], HomeworkIds: [] },
+              { HourId: 2, SubjectId: "7", GroupIds: [], CycleIds: [], HomeworkIds: [] },
+            ],
+          },
+        ],
+      });
+    }
+    return base(input, init);
+  };
+}
 
 /** Runs the consent page: QR challenge, approval in the app, then the claim. */
 async function connect(h: Harness, clientId: string, challenge: string, assistant = CHATGPT) {
@@ -485,6 +531,48 @@ describe("Gradey as an MCP server for AI assistants", () => {
       const list = await mcp(h, ((await refreshed.json()) as Record<string, any>).access_token, "tools/list");
       expect(list.status).toBe(200);
       expect(((await list.json()) as Record<string, any>).result.tools.length).toBeGreaterThan(0);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("estimates absence per subject from the timetable when the school hides it", async () => {
+    const timetableRequests: string[] = [];
+    const h = harness([USER_ID], schoolHidingSubjectAbsence(timetableRequests));
+    try {
+      const client = await register(h);
+      const { verifier, challenge } = pkce();
+      const completed = await connect(h, client.client_id, challenge);
+      const code = new URL((await completed.json()).redirectTo).searchParams.get("code")!;
+      const tokens = (await (
+        await tokenRequest(h, {
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: REDIRECT,
+          client_id: client.client_id,
+          code_verifier: verifier,
+          resource: `${ORIGIN}/mcp`,
+        })
+      ).json()) as Record<string, any>;
+
+      const absence = await callTool(h, tokens.access_token, "get_absence");
+      // 1 September to today (25 November): 13 Wednesdays.
+      expect(new Set(timetableRequests).size).toBe(13);
+      expect(absence.subjectsSource).toBe("timetable");
+      expect(absence.subjectsNote).toContain("estimated");
+      expect(absence.subjects).toEqual([
+        expect.objectContaining({ subject: "Český jazyk", missedLessons: 1, totalLessons: 13 }),
+        expect.objectContaining({ subject: "Matematika", missedLessons: 1, totalLessons: 13 }),
+      ]);
+      expect(absence.unassignedDays).toEqual([
+        { date: "2026-11-11", missedLessons: 1, lessonsThatDay: ["1. Matematika", "2. Český jazyk"] },
+      ]);
+
+      // Settled weeks come from memory the next time.
+      const before = timetableRequests.length;
+      const overview = await callTool(h, tokens.access_token, "get_overview");
+      expect(overview.absenceWarningsNote).toContain("Estimated");
+      expect(timetableRequests.length - before).toBeLessThanOrEqual(3);
     } finally {
       h.cleanup();
     }

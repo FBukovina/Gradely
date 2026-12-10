@@ -26,6 +26,14 @@ const SCHOOL_REQUEST_TIMEOUT_MS = 18_000;
 // Waits between re-reads of the stored secret after Bakaláři rejects a
 // refresh token another server instance may have redeemed a moment earlier.
 const REFRESH_RACE_RECHECK_MS = [300, 700, 1500];
+// Semester timetables for absence estimates: a few weeks at a time, and kept
+// briefly so repeated questions don't refetch the whole semester. A week two
+// weeks past its Monday rarely changes (the app calls that settled).
+const TIMETABLE_WEEK_CONCURRENCY = 4;
+const TIMETABLE_WEEK_FRESH_MS = 15 * 60 * 1000;
+const TIMETABLE_WEEK_SETTLED_MS = 12 * 60 * 60 * 1000;
+const TIMETABLE_WEEK_SETTLED_AFTER_DAYS = 14;
+const TIMETABLE_WEEK_CACHE_LIMIT = 600;
 
 export class ProviderReauthRequiredError extends Error {
   constructor(message = "School session expired. Re-link this browser from Gradey.") {
@@ -34,6 +42,12 @@ export class ProviderReauthRequiredError extends Error {
 }
 
 export type FetchLike = typeof fetch;
+
+export interface TimetableWeeksResult {
+  weeks: TimetableWeek[];
+  /** Mondays of the weeks that couldn't be loaded. */
+  failedWeekStarts: string[];
+}
 
 interface BakalariTokens {
   accessToken: string;
@@ -46,6 +60,8 @@ export class SchoolProviderProxy {
   // Per-session single-flight lock so concurrent requests never redeem the same
   // single-use Bakaláři refresh token in parallel.
   private readonly refreshLocks = new Map<string, Promise<Record<string, unknown>>>();
+  // Actual timetables by session and week, for absence estimates.
+  private readonly timetableWeekCache = new Map<string, { week: TimetableWeek; fetchedAt: number }>();
 
   constructor(
     private readonly store: WebDeviceStore,
@@ -206,6 +222,67 @@ export class SchoolProviderProxy {
         ? await this.bakalariGet(session, "api/3/timetable/permanent", {}, now)
         : await this.bakalariGet(session, "api/3/timetable/actual", { date: monday }, now);
     return mapRawTimetableToWeek(raw, monday, kind, now);
+  }
+
+  /**
+   * Actual timetables of many weeks, for estimating absence per subject.
+   * A week that fails is reported, not thrown, unless the school session
+   * itself has to be linked again.
+   */
+  async fetchTimetableWeeks(
+    session: StoredWebSession,
+    weekStarts: string[],
+    now: Date = new Date(),
+  ): Promise<TimetableWeeksResult> {
+    if (session.provider === "eduPage") return { weeks: [], failedWeekStarts: [] };
+    const nowMs = now.getTime();
+    const settledBefore = shiftIsoDays(pragueDateString(now), -TIMETABLE_WEEK_SETTLED_AFTER_DAYS);
+    const results = new Map<string, TimetableWeek>();
+    const failed: string[] = [];
+    const missing: string[] = [];
+
+    for (const weekStart of weekStarts) {
+      const cached = this.timetableWeekCache.get(`${session.id}|${weekStart}`);
+      const maxAge = weekStart <= settledBefore ? TIMETABLE_WEEK_SETTLED_MS : TIMETABLE_WEEK_FRESH_MS;
+      if (cached && nowMs - cached.fetchedAt < maxAge) results.set(weekStart, cached.week);
+      else missing.push(weekStart);
+    }
+
+    let next = 0;
+    let reauth: ProviderReauthRequiredError | null = null;
+    const worker = async () => {
+      while (next < missing.length && !reauth) {
+        const weekStart = missing[next++];
+        if (weekStart === undefined) break;
+        try {
+          const week = await this.fetchTimetable(session, weekStart, "weekly", now);
+          results.set(weekStart, week);
+          this.rememberTimetableWeek(`${session.id}|${weekStart}`, week, nowMs);
+        } catch (error) {
+          if (error instanceof ProviderReauthRequiredError) reauth = error;
+          else failed.push(weekStart);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(TIMETABLE_WEEK_CONCURRENCY, missing.length) }, worker),
+    );
+    if (reauth) throw reauth;
+
+    return {
+      weeks: weekStarts.flatMap((weekStart) => results.get(weekStart) ?? []),
+      failedWeekStarts: failed.sort(),
+    };
+  }
+
+  private rememberTimetableWeek(key: string, week: TimetableWeek, fetchedAt: number) {
+    this.timetableWeekCache.delete(key);
+    this.timetableWeekCache.set(key, { week, fetchedAt });
+    while (this.timetableWeekCache.size > TIMETABLE_WEEK_CACHE_LIMIT) {
+      const oldest = this.timetableWeekCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.timetableWeekCache.delete(oldest);
+    }
   }
 
   async fetchHomeworks(

@@ -13,12 +13,18 @@ import {
   subjectAverage,
   sumAbsenceDays,
 } from "../../shared/schoolMath.ts";
+import {
+  absenceTermFor,
+  estimateAbsencesPerSubject,
+  type UnassignedAbsenceDay,
+} from "../../shared/absenceFallback.ts";
 import type {
   AbsenceSnapshot,
   HomeworkItem,
   MarkItem,
   ScheduledDay,
   ScheduledLesson,
+  SubjectInfo,
   SubjectMarks,
   TimetableWeek,
   UserProfile,
@@ -74,7 +80,19 @@ export function createGradeyMcpServer(ctx: ConnectorToolContext): McpServer {
         const subjects = overview.marks.subjects;
         const nextDay = overview.timetable ? nextSchoolDay(overview.timetable, today) : null;
         const dueSoonUntil = shiftIsoDays(today, 7);
-        const absenceRisks = buildSubjectAbsenceRisks(overview.absences).filter(
+        let perSubject: SubjectAbsence = {
+          source: "unavailable",
+          snapshot: overview.absences,
+          unassignedDays: [],
+          missingWeeks: [],
+        };
+        try {
+          perSubject = await subjectAbsence(ctx, overview.absences, now, subjects.map((s) => s.subjectInfo));
+        } catch (error) {
+          if (error instanceof ProviderReauthRequiredError) throw error;
+          console.error("[gradey-connector] absence estimate failed:", error instanceof Error ? error.message : error);
+        }
+        const absenceRisks = buildSubjectAbsenceRisks(perSubject.snapshot).filter(
           (row) => row.level === "watch" || row.level === "high" || row.level === "overLimit",
         );
         return {
@@ -109,6 +127,12 @@ export function createGradeyMcpServer(ctx: ConnectorToolContext): McpServer {
             level: row.level,
             lessonsLeftBeforeLimit: row.missesUntilLimit,
           })),
+          ...(perSubject.source === "timetable"
+            ? {
+                absenceWarningsNote:
+                  "Estimated from the timetable: this school doesn't publish absence per subject. get_absence explains how.",
+              }
+            : {}),
           unavailableSections: Object.keys(overview.partialErrors),
         };
       }),
@@ -261,13 +285,14 @@ export function createGradeyMcpServer(ctx: ConnectorToolContext): McpServer {
     {
       title: "Absence",
       description:
-        "Absence this school year: totals, each subject's missed share against the school's limit with how many more lessons can be missed, and the most recent days with absence.",
+        "Absence this school year: totals, each subject's missed share against the school's limit with how many more lessons can be missed, and the most recent days with absence. When the school doesn't publish absence per subject, the subjects are estimated from this semester's timetable, as in the Gradey app.",
       annotations: { title: "Absence", ...READ_ONLY },
     },
     () =>
       run(async () => {
-        const absences = await ctx.proxy.fetchAbsences(ctx.session, ctx.now());
-        return absenceSummary(absences);
+        const now = ctx.now();
+        const absences = await ctx.proxy.fetchAbsences(ctx.session, now);
+        return absenceSummary(absences, await subjectAbsence(ctx, absences, now));
       }),
   );
 
@@ -412,9 +437,76 @@ function homeworkSummary(hw: HomeworkItem) {
   };
 }
 
-function absenceSummary(snapshot: AbsenceSnapshot) {
-  const totals = sumAbsenceDays(snapshot.absences);
-  const recent = [...snapshot.absences]
+type SubjectAbsenceSource = "school" | "timetable" | "unavailable";
+
+interface SubjectAbsence {
+  /** Where the per-subject rows come from. */
+  source: SubjectAbsenceSource;
+  /** The absence snapshot with the per-subject rows to use. */
+  snapshot: AbsenceSnapshot;
+  unassignedDays: UnassignedAbsenceDay[];
+  /** Mondays of weeks whose timetable couldn't be loaded. */
+  missingWeeks: string[];
+}
+
+/**
+ * Bakaláři's per-subject absence, or, when the school hides it, the app's
+ * estimate from this semester's actual timetables.
+ */
+async function subjectAbsence(
+  ctx: ConnectorToolContext,
+  snapshot: AbsenceSnapshot,
+  now: Date,
+  markSubjects: SubjectInfo[] = [],
+): Promise<SubjectAbsence> {
+  if (snapshot.absencesPerSubject.length > 0) {
+    return { source: "school", snapshot, unassignedDays: [], missingWeeks: [] };
+  }
+  const unavailable = (missingWeeks: string[] = []): SubjectAbsence => ({
+    source: "unavailable",
+    snapshot,
+    unassignedDays: [],
+    missingWeeks,
+  });
+  if (snapshot.absences.length === 0 || ctx.session.provider !== "bakalari") return unavailable();
+
+  const term = absenceTermFor(snapshot.absences, pragueDateString(now));
+  const loaded = await ctx.proxy.fetchTimetableWeeks(ctx.session, term.weekStarts, now);
+  const estimate = estimateAbsencesPerSubject(snapshot, loaded.weeks, term, markSubjects);
+  if (estimate.absencesPerSubject.length === 0) return unavailable(loaded.failedWeekStarts);
+  return {
+    source: "timetable",
+    snapshot: { ...snapshot, absencesPerSubject: estimate.absencesPerSubject },
+    unassignedDays: estimate.unassignedDays,
+    missingWeeks: loaded.failedWeekStarts,
+  };
+}
+
+function subjectAbsenceNote(perSubject: SubjectAbsence, hasAbsence: boolean): string | null {
+  if (perSubject.source === "timetable") {
+    return [
+      "This school doesn't publish absence per subject in Bakaláři, so Gradey estimated it from this semester's actual timetable, as the Gradey app does:",
+      "a day missed in full counts for every lesson taught that day, and cancelled lessons don't count.",
+      "Days when only some lessons were missed are listed in unassignedDays and not counted per subject, because the timetable can't tell which lessons they were.",
+      "Lessons the student picked for those days in the Gradey app aren't known here.",
+      perSubject.missingWeeks.length > 0
+        ? "Some weeks' timetables couldn't be loaded (missingWeeks), so the numbers are incomplete."
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  if (perSubject.source === "unavailable" && hasAbsence) {
+    return "This school doesn't publish absence per subject in Bakaláři, and it couldn't be estimated from the timetable right now.";
+  }
+  return null;
+}
+
+function absenceSummary(rawSnapshot: AbsenceSnapshot, perSubject: SubjectAbsence) {
+  const snapshot = perSubject.snapshot;
+  const totals = sumAbsenceDays(rawSnapshot.absences);
+  const note = subjectAbsenceNote(perSubject, totals.total > 0);
+  const recent = [...rawSnapshot.absences]
     .filter((entry) => entry.unsolved + entry.ok + entry.missed + entry.late + entry.soon > 0)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 14);
@@ -429,6 +521,8 @@ function absenceSummary(snapshot: AbsenceSnapshot) {
       schoolEvents: totals.school,
       distanceTeaching: totals.distanceTeaching,
     },
+    subjectsSource: perSubject.source,
+    ...(note ? { subjectsNote: note } : {}),
     subjects: buildSubjectAbsenceRisks(snapshot).map((row) => ({
       subject: row.subjectName,
       missedLessons: row.missedLessons,
@@ -437,6 +531,16 @@ function absenceSummary(snapshot: AbsenceSnapshot) {
       level: row.level,
       lessonsLeftBeforeLimit: row.missesUntilLimit,
     })),
+    ...(perSubject.source === "timetable"
+      ? {
+          unassignedDays: perSubject.unassignedDays.map((entry) => ({
+            date: entry.date,
+            missedLessons: entry.missedLessons,
+            lessonsThatDay: entry.lessons.map((lesson) => `${lesson.hour}. ${lesson.subject}`),
+          })),
+        }
+      : {}),
+    ...(perSubject.missingWeeks.length > 0 ? { missingWeeks: perSubject.missingWeeks } : {}),
     recentDays: recent.map((entry) => ({
       date: day(entry.date),
       excused: entry.ok,

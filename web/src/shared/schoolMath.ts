@@ -688,6 +688,7 @@ export function mapRawTimetableToWeek(
     kind,
     hours,
     days,
+    subjects: [...subjects.values()],
   };
 }
 

@@ -79,8 +79,10 @@ export async function signInWithPasskey(): Promise<WebSessionSummary> {
     return res.session;
   } catch (error) {
     const code = error instanceof ApiError ? error.code ?? "" : "";
-    // These passkeys will never sign in again; let the passkey manager forget them.
-    if (code === "passkey_unknown" || code === "passkey_expired" || code === "provider_reauth_required") {
+    // Only a passkey the server doesn't know will never sign in again. Every
+    // other answer (nothing waiting yet, school signed out) leaves it alone:
+    // the same synced passkey signs in to the app and other browsers.
+    if (code === "passkey_unknown") {
       void forgetPasskeyCredential(response.id);
     }
     throw new PasskeySignInError(code || "passkey_failed", response.id);

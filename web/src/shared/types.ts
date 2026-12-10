@@ -274,9 +274,13 @@ export interface LinkedWebDevice {
   hasPasskey?: boolean;
 }
 
-/** A passkey that signs one linked browser back in. */
+/** A passkey of the person: it signs in to Gradey on the web and in the app. */
 export interface WebPasskey {
   id: string;
+  /** Where it was made: in a browser or in the Gradey app. */
+  createdFrom: "web" | "app";
+  /** Saved while signed in to this browser. */
+  thisBrowser: boolean;
   createdAt: string;
   lastUsedAt: string | null;
   /** Synced through a passkey manager such as iCloud Keychain. */
@@ -287,6 +291,11 @@ export interface WebPasskeyStatus {
   /** The server can register and check passkeys. */
   available: boolean;
   passkeys: WebPasskey[];
+  /**
+   * A browser that never linked can sign in with a passkey right now. Null when
+   * the server doesn't offer that to this person (or keeps no waiting sign-in).
+   */
+  schoolSignInReady?: boolean | null;
 }
 
 /** A started passkey registration or sign-in: the browser answers `options`. */

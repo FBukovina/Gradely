@@ -14,7 +14,8 @@ import { randomBytes } from "node:crypto";
 export const PASSKEY_CHALLENGE_TTL_MS = 2 * 60 * 1000;
 /** A passkey that is not used for this long can no longer wake its session. */
 export const PASSKEY_IDLE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-export const MAX_PASSKEYS_PER_SESSION = 5;
+/** Passkeys one person can keep (one per passkey manager is the usual). */
+export const MAX_PASSKEYS_PER_USER = 10;
 
 export interface PasskeyRelyingParty {
   rpID: string;

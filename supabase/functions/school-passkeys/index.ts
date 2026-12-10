@@ -1,9 +1,13 @@
-// Passkey sign-in to the school on a new device (Gradey app). Every action
-// needs a Gradey ID session; see _shared/school-passkeys.ts for the flow.
+// Gradey app side of passkeys. Every action needs a Gradey ID session; see
+// _shared/gradey-passkeys.ts and _shared/school-passkeys.ts for the flow.
 import { providerSecretKey, requireUser } from "../_shared/client.ts";
 import { corsHeaders, errorResponse, handleOptions, json } from "../_shared/http.ts";
 import { handleSchoolPasskeyAction, schoolPasskeysAllowedFor } from "../_shared/school-passkeys.ts";
-import { supabaseSchoolPasskeyStore } from "../_shared/school-passkeys-store.ts";
+import {
+  requestSchoolSignInRearm,
+  supabaseGradeyPasskeyStore,
+  supabasePasskeyChallengeStore,
+} from "../_shared/school-passkeys-store.ts";
 import { passkeyRelyingPartyFromEnv } from "../_shared/webauthn.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -26,7 +30,9 @@ Deno.serve(async (req) => {
     }
     const result = await handleSchoolPasskeyAction(
       {
-        store: supabaseSchoolPasskeyStore(supabase, providerSecretKey()),
+        store: supabaseGradeyPasskeyStore(supabase, providerSecretKey()),
+        challenges: supabasePasskeyChallengeStore(supabase),
+        requestRearm: requestSchoolSignInRearm,
         rp: passkeyRelyingPartyFromEnv((name) => Deno.env.get(name)),
         userId: user.id,
         allowed: schoolPasskeysAllowedFor(Deno.env.get("SCHOOL_PASSKEY_USER_IDS"), user.id),

@@ -505,6 +505,16 @@ final class GradeyAppDelegate: NSObject, UIApplicationDelegate {
             await PushRegistrationService.shared.handleDeviceToken(deviceToken)
         }
     }
+
+    /// A silent push: a passkey just used the waiting school sign-in, so a
+    /// device with the school password parks a new one.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+    ) async -> UIBackgroundFetchResult {
+        guard SchoolSignInRearm.isRearmPush(userInfo) else { return .noData }
+        return await SchoolSignInRearm.shared.run() ? .newData : .noData
+    }
 }
 #elseif os(macOS)
 final class GradeyMacAppDelegate: NSObject, NSApplicationDelegate {

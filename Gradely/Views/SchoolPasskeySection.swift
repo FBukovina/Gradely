@@ -19,32 +19,29 @@ final class SchoolPasskeysViewModel {
         self.schoolRepository = schoolRepository
     }
 
-    /// Passkeys exist only for Bakaláři schools and when the server offers them.
+    /// The server offers passkeys to this person, and the school is Bakaláři.
     var isOffered: Bool {
         status?.available == true && (session?.provider ?? .bakalari) == .bakalari
     }
 
-    var passkeys: [SchoolPasskey] {
+    var passkeys: [GradeyPasskey] {
         status?.passkeys ?? []
     }
 
-    var currentPasskey: SchoolPasskey? {
-        status?.passkey(for: session?.linkedAccountID)
-    }
-
-    /// Why this device cannot create a passkey, when it cannot.
-    var createBlocker: LocalizedStringKey? {
-        guard let session, session.linkedAccountID != nil else {
-            return "settings.schoolPasskey.needsLink"
-        }
-        guard SchoolPasskeyRepository.hasPassword(session) else {
-            return "settings.schoolPasskey.needsPassword"
-        }
-        return nil
+    /// Waiting school sign-ins only matter once there is a passkey to take them.
+    var signIns: [SchoolSignInSlot] {
+        passkeys.isEmpty ? [] : status?.signIns ?? []
     }
 
     var showsCreateButton: Bool {
-        currentPasskey == nil
+        passkeys.isEmpty
+    }
+
+    /// Nothing waits for a new device, and this device can't prepare it.
+    var showsNoPasswordNote: Bool {
+        !passkeys.isEmpty
+            && !(status?.hasReadySignIn ?? false)
+            && !SchoolPasskeyRepository.canPark(session)
     }
 
     func refresh() async {
@@ -55,8 +52,8 @@ final class SchoolPasskeysViewModel {
             let fresh = try await repository.status()
             status = fresh
             // A device with the password parks a new sign-in as soon as the
-            // user looks, instead of at the next check-in.
-            if await repository.rearmIfWaiting(status: fresh, session: session) {
+            // user looks, instead of at the next app open.
+            if fresh.hasPasskey, await repository.armIfNeeded(session: session, force: true) {
                 status = (try? await repository.status()) ?? fresh
             }
         } catch {
@@ -66,11 +63,11 @@ final class SchoolPasskeysViewModel {
     }
 
     func create() async {
-        guard !isCreating, let session else { return }
+        guard !isCreating else { return }
         isCreating = true
         defer { isCreating = false }
         do {
-            _ = try await repository.create(for: session)
+            try await repository.create(for: session)
             status = try? await repository.status()
         } catch SchoolPasskeyError.cancelled {
             return
@@ -79,7 +76,7 @@ final class SchoolPasskeysViewModel {
         }
     }
 
-    func remove(_ passkey: SchoolPasskey) async {
+    func remove(_ passkey: GradeyPasskey) async {
         removingIDs.insert(passkey.id)
         defer { removingIDs.remove(passkey.id) }
         do {
@@ -99,11 +96,11 @@ final class SchoolPasskeysViewModel {
     }
 }
 
-/// Settings → Linked devices: a passkey that signs a new iPhone, iPad or Mac in
-/// to the school without the school password.
+/// Settings → Linked devices: the person's Gradey passkey. It signs in on the
+/// web and on a new iPhone, iPad or Mac without the school password.
 struct SchoolPasskeySection: View {
     @Bindable var viewModel: SchoolPasskeysViewModel
-    @State private var passkeyPendingRemoval: SchoolPasskey?
+    @State private var passkeyPendingRemoval: GradeyPasskey?
 
     var body: some View {
         // A VStack, not a Group: an empty Group would drop the .task below.
@@ -156,8 +153,25 @@ struct SchoolPasskeySection: View {
                             }
                             passkeyRow(passkey)
                         }
+                        ForEach(viewModel.signIns) { signIn in
+                            SettingsRowDivider()
+                            signInRow(signIn)
+                        }
                     }
                 }
+            }
+
+            if viewModel.showsNoPasswordNote {
+                Label {
+                    Text("settings.schoolPasskey.noPasswordHere")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    GradelyIcon("alert-02", size: 14)
+                        .foregroundStyle(Color.gradelySystemOrange)
+                }
+                .font(.gradely(.footnote))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Spacing.xs)
             }
 
             if viewModel.showsCreateButton {
@@ -175,49 +189,28 @@ struct SchoolPasskeySection: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(viewModel.createBlocker != nil || viewModel.isCreating)
+                .disabled(viewModel.isCreating)
                 .accessibilityIdentifier("schoolPasskeyCreateButton")
-
-                if let blocker = viewModel.createBlocker {
-                    Label {
-                        Text(blocker)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        GradelyIcon("alert-02", size: 14)
-                            .foregroundStyle(Color.gradelySystemOrange)
-                    }
-                    .font(.gradely(.footnote))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, Spacing.xs)
-                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schoolPasskeySection")
     }
 
-    private func passkeyRow(_ passkey: SchoolPasskey) -> some View {
+    private func passkeyRow(_ passkey: GradeyPasskey) -> some View {
         let isRemoving = viewModel.removingIDs.contains(passkey.id)
 
         return HStack(alignment: .center, spacing: Spacing.md) {
             SettingsIcon(name: "key-01")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: rowTitle(passkey))
+                Text("settings.schoolPasskey.rowTitle")
                     .font(.gradely(.body).weight(.semibold))
                     .foregroundStyle(.primary)
-
-                Label {
-                    Text(passkey.ready ? "settings.schoolPasskey.ready" : "settings.schoolPasskey.waiting")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Circle()
-                        .fill(passkey.ready ? Color.green : Color.gradelySystemOrange)
-                        .frame(width: 7, height: 7)
-                }
-                .labelStyle(StatusDotLabelStyle())
-                .font(.gradely(.caption))
-                .foregroundStyle(.secondary)
+                Text(passkey.isFromApp ? "settings.schoolPasskey.fromApp" : "settings.schoolPasskey.fromWeb")
+                    .font(.gradely(.caption))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -264,11 +257,40 @@ struct SchoolPasskeySection: View {
         .accessibilityIdentifier("schoolPasskeyRow-\(passkey.id)")
     }
 
-    private func rowTitle(_ passkey: SchoolPasskey) -> String {
-        let parts = [passkey.displayName, passkey.schoolName]
+    /// Whether a new browser or device can sign in to this school account now.
+    private func signInRow(_ signIn: SchoolSignInSlot) -> some View {
+        HStack(alignment: .center, spacing: Spacing.md) {
+            SettingsIcon(name: "mortarboard-02")
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: signInTitle(signIn))
+                    .font(.gradely(.body).weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Label {
+                    Text(signIn.ready ? "settings.schoolPasskey.ready" : "settings.schoolPasskey.waiting")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Circle()
+                        .fill(signIn.ready ? Color.green : Color.gradelySystemOrange)
+                        .frame(width: 7, height: 7)
+                }
+                .labelStyle(StatusDotLabelStyle())
+                .font(.gradely(.caption))
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .settingsRowInsets(vertical: Spacing.md)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("schoolSignInRow-\(signIn.linkedAccountID)")
+    }
+
+    private func signInTitle(_ signIn: SchoolSignInSlot) -> String {
+        let parts = [signIn.displayName, signIn.schoolName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        return parts.isEmpty ? AppL10n.string("settings.schoolPasskey.rowTitle") : parts.joined(separator: " · ")
+        return parts.isEmpty ? AppL10n.string("settings.schoolPasskey.signInTitle") : parts.joined(separator: " · ")
     }
 }
 

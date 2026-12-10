@@ -1,37 +1,91 @@
-// Postgres side of school passkeys: tables school_passkeys and
-// school_passkey_challenges, plus the atomic RPCs from the
-// 20261210180000_school_passkeys migration.
+// Postgres side of Gradey passkeys: gradey_passkeys, gradey_passkey_users,
+// school_sign_in_slots and school_passkey_challenges, plus the atomic RPCs
+// from the 20261210220000_gradey_passkeys migration.
 import type { adminClient } from "./client.ts";
-import type { KeepAliveStore, LeasedRestoreFamily } from "./school-passkeys-keepalive.ts";
 import type {
+  GradeyPasskeyRow,
+  GradeyPasskeyStore,
   LinkedAccountRow,
-  SchoolPasskeyChallengeRow,
-  SchoolPasskeyRow,
-  SchoolPasskeyStore,
-} from "./school-passkeys.ts";
+  PasskeyChallengeRow,
+  PasskeyChallengeStore,
+  SchoolSignInSlotRow,
+} from "./gradey-passkeys.ts";
+import { newWebAuthnUserId } from "./gradey-passkeys.ts";
+import type { KeepAliveStore, LeasedRestoreFamily } from "./school-passkeys-keepalive.ts";
 
 type Supabase = ReturnType<typeof adminClient>;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function supabaseSchoolPasskeyStore(supabase: Supabase, secretKey: string): SchoolPasskeyStore {
+export function supabaseGradeyPasskeyStore(supabase: Supabase, secretKey: string): GradeyPasskeyStore {
   return {
     async listPasskeys(userId) {
       const { data, error } = await supabase
-        .from("school_passkeys")
+        .from("gradey_passkeys")
         .select("*")
         .eq("user_id", userId)
         .order("created_at", { ascending: true });
       if (error) throw error;
-      return (data ?? []) as SchoolPasskeyRow[];
+      return (data ?? []) as GradeyPasskeyRow[];
     },
 
-    async checkIn(userId, nowIso) {
-      const { error } = await supabase
-        .from("school_passkeys")
-        .update({ checked_in_at: nowIso })
-        .eq("user_id", userId);
+    async findPasskey(credentialId) {
+      const { data, error } = await supabase
+        .from("gradey_passkeys")
+        .select("*")
+        .eq("credential_id", credentialId)
+        .maybeSingle();
       if (error) throw error;
+      return (data ?? null) as GradeyPasskeyRow | null;
+    },
+
+    async userHandle(userId) {
+      const { error: insertErr } = await supabase
+        .from("gradey_passkey_users")
+        .upsert({ user_id: userId, webauthn_user_id: newWebAuthnUserId() }, {
+          onConflict: "user_id",
+          ignoreDuplicates: true,
+        });
+      if (insertErr) throw insertErr;
+      const { data, error } = await supabase
+        .from("gradey_passkey_users")
+        .select("webauthn_user_id")
+        .eq("user_id", userId)
+        .single();
+      if (error || !data) throw error ?? new Error("Missing passkey user handle");
+      return String(data.webauthn_user_id);
+    },
+
+    async insertPasskey(passkey) {
+      const { data, error } = await supabase
+        .from("gradey_passkeys")
+        .insert(passkey)
+        .select("*")
+        .single();
+      if (error?.code === "23505") return "exists";
+      if (error || !data) throw error ?? new Error("Failed to save the passkey");
+      return data as GradeyPasskeyRow;
+    },
+
+    async recordUse(passkeyId, counter, backedUp, nowIso) {
+      const { error } = await supabase
+        .from("gradey_passkeys")
+        .update({ sign_count: counter, backed_up: backedUp, last_used_at: nowIso })
+        .eq("id", passkeyId);
+      if (error) throw error;
+    },
+
+    async deletePasskey(passkeyId, userId) {
+      if (!UUID_PATTERN.test(passkeyId)) return null;
+      const { data, error } = await supabase
+        .from("gradey_passkeys")
+        .delete()
+        .eq("id", passkeyId)
+        .eq("user_id", userId)
+        .select("*")
+        .maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as GradeyPasskeyRow | null;
     },
 
     async linkedAccounts(userId) {
@@ -44,6 +98,60 @@ export function supabaseSchoolPasskeyStore(supabase: Supabase, secretKey: string
       return (data ?? []) as LinkedAccountRow[];
     },
 
+    async listSlots(userId) {
+      const { data, error } = await supabase
+        .from("school_sign_in_slots")
+        .select("id,user_id,linked_account_id,secret_id,armed_at,disarm_reason,last_used_at")
+        .eq("user_id", userId);
+      if (error) throw error;
+      return (data ?? []) as SchoolSignInSlotRow[];
+    },
+
+    async checkIn(userId, nowIso) {
+      const { error } = await supabase
+        .from("school_sign_in_slots")
+        .update({ checked_in_at: nowIso })
+        .eq("user_id", userId);
+      if (error) throw error;
+    },
+
+    async arm(userId, linkedAccountId, payload) {
+      const { data, error } = await supabase.rpc("arm_school_sign_in", {
+        p_user_id: userId,
+        p_linked_account_id: linkedAccountId,
+        p_payload: payload,
+        p_key: secretKey,
+      });
+      if (error) throw error;
+      return data === true;
+    },
+
+    async take(userId) {
+      const { data, error } = await supabase.rpc("take_school_sign_in", {
+        p_user_id: userId,
+        p_key: secretKey,
+      });
+      if (error?.message?.includes("school_sign_in_busy")) return "busy";
+      if (error) throw error;
+      if (!data || typeof data !== "object") return null;
+      const record = data as Record<string, unknown>;
+      const payload = record.payload;
+      if (typeof record.linkedAccountId !== "string" || !payload || typeof payload !== "object") return null;
+      return { linkedAccountId: record.linkedAccountId, payload: payload as Record<string, unknown> };
+    },
+
+    async dropSlots(userId) {
+      const { error } = await supabase
+        .from("school_sign_in_slots")
+        .delete()
+        .eq("user_id", userId);
+      if (error) throw error;
+    },
+  };
+}
+
+export function supabasePasskeyChallengeStore(supabase: Supabase): PasskeyChallengeStore {
+  return {
     async insertChallenge(row) {
       // Old challenges are useless; clearing them here keeps the table small.
       await supabase
@@ -61,72 +169,27 @@ export function supabaseSchoolPasskeyStore(supabase: Supabase, secretKey: string
 
     async consumeChallenge(id, userId, purpose, nowIso) {
       if (!UUID_PATTERN.test(id)) return null;
-      const { data, error } = await supabase
+      let query = supabase
         .from("school_passkey_challenges")
         .update({ used_at: nowIso })
         .eq("id", id)
-        .eq("user_id", userId)
         .eq("purpose", purpose)
         .is("used_at", null)
-        .gt("expires_at", nowIso)
-        .select("*")
-        .maybeSingle();
+        .gt("expires_at", nowIso);
+      query = userId == null ? query.is("user_id", null) : query.eq("user_id", userId);
+      const { data, error } = await query.select("*").maybeSingle();
       if (error) throw error;
-      return (data ?? null) as SchoolPasskeyChallengeRow | null;
+      return (data ?? null) as PasskeyChallengeRow | null;
     },
 
-    async insertPasskey(passkey) {
-      const { data, error } = await supabase
-        .from("school_passkeys")
-        .insert(passkey)
-        .select("*")
-        .single();
-      if (error?.code === "23505") return "exists";
-      if (error || !data) throw error ?? new Error("Failed to save the passkey");
-      return data as SchoolPasskeyRow;
-    },
-
-    async recordUse(passkeyId, counter, backedUp, nowIso) {
-      const { error } = await supabase
-        .from("school_passkeys")
-        .update({ sign_count: counter, backed_up: backedUp, last_used_at: nowIso, checked_in_at: nowIso })
-        .eq("id", passkeyId);
+    async countLoginChallengesSince(sinceIso) {
+      const { count, error } = await supabase
+        .from("school_passkey_challenges")
+        .select("id", { count: "exact", head: true })
+        .eq("purpose", "login")
+        .gte("created_at", sinceIso);
       if (error) throw error;
-    },
-
-    async arm(passkeyId, userId, payload) {
-      const { data, error } = await supabase.rpc("arm_school_passkey", {
-        p_passkey_id: passkeyId,
-        p_user_id: userId,
-        p_payload: payload,
-        p_key: secretKey,
-      });
-      if (error) throw error;
-      return data === true;
-    },
-
-    async take(passkeyId, userId) {
-      const { data, error } = await supabase.rpc("take_school_passkey_secret", {
-        p_passkey_id: passkeyId,
-        p_user_id: userId,
-        p_key: secretKey,
-      });
-      if (error?.message?.includes("school_passkey_busy")) return "busy";
-      if (error) throw error;
-      return data && typeof data === "object" ? data as Record<string, unknown> : null;
-    },
-
-    async deletePasskey(passkeyId, userId) {
-      if (!UUID_PATTERN.test(passkeyId)) return null;
-      const { data, error } = await supabase
-        .from("school_passkeys")
-        .delete()
-        .eq("id", passkeyId)
-        .eq("user_id", userId)
-        .select("*")
-        .maybeSingle();
-      if (error) throw error;
-      return (data ?? null) as SchoolPasskeyRow | null;
+      return count ?? 0;
     },
   };
 }
@@ -135,7 +198,7 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
   return {
     async dropStale(checkedInBeforeIso) {
       const { data, error } = await supabase
-        .from("school_passkeys")
+        .from("school_sign_in_slots")
         .update({ secret_id: null, armed_at: null, refreshed_at: null, lease_until: null, disarm_reason: "stale" })
         .not("secret_id", "is", null)
         .lt("checked_in_at", checkedInBeforeIso)
@@ -145,7 +208,7 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
     },
 
     async lease(limit, refreshedBeforeIso, leaseUntilIso) {
-      const { data, error } = await supabase.rpc("lease_school_passkey_refreshes", {
+      const { data, error } = await supabase.rpc("lease_school_sign_in_refreshes", {
         p_limit: limit,
         p_refreshed_before: refreshedBeforeIso,
         p_lease_until: leaseUntilIso,
@@ -163,9 +226,9 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
       return data && typeof data === "object" ? data as Record<string, unknown> : null;
     },
 
-    async finish(passkeyId, secretId, payload) {
-      const { data, error } = await supabase.rpc("finish_school_passkey_refresh", {
-        p_passkey_id: passkeyId,
+    async finish(slotId, secretId, payload) {
+      const { data, error } = await supabase.rpc("finish_school_sign_in_refresh", {
+        p_slot_id: slotId,
         p_secret_id: secretId,
         p_payload: payload,
         p_key: secretKey,
@@ -174,9 +237,9 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
       return data === true;
     },
 
-    async disarm(passkeyId, secretId, reason) {
-      const { data, error } = await supabase.rpc("disarm_school_passkey", {
-        p_passkey_id: passkeyId,
+    async disarm(slotId, secretId, reason) {
+      const { data, error } = await supabase.rpc("disarm_school_sign_in", {
+        p_slot_id: slotId,
         p_secret_id: secretId,
         p_reason: reason,
       });
@@ -184,4 +247,62 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
       return data === true;
     },
   };
+}
+
+/**
+ * Asks the person's iPhones and iPads to park a new school sign-in, with a
+ * silent push. Best effort: the app also parks one whenever it opens.
+ */
+export async function requestSchoolSignInRearm(userId: string): Promise<void> {
+  const url = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !serviceRoleKey) return;
+  try {
+    const response = await fetch(`${url}/functions/v1/send-apns`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${serviceRoleKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "school-sign-in-rearm", userId }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) console.warn(JSON.stringify({ event: "school_sign_in_rearm_push_failed", status: response.status }));
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: "school_sign_in_rearm_push_failed",
+      reason: error instanceof Error ? error.message : "unknown",
+    }));
+  }
+}
+
+/**
+ * A Gradey ID session for the person, made without any e-mail being sent: an
+ * admin magic-link token, exchanged at once. Null when the account has no
+ * e-mail or GoTrue refuses.
+ */
+export async function mintGradeySession(supabase: Supabase, userId: string): Promise<Record<string, unknown> | null> {
+  const url = Deno.env.get("SUPABASE_URL");
+  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !apiKey) return null;
+  const { data: userData, error: userErr } = await supabase.auth.admin.getUserById(userId);
+  const email = userData?.user?.email;
+  if (userErr || !email) return null;
+  const { data: link, error: linkErr } = await supabase.auth.admin.generateLink({ type: "magiclink", email });
+  const tokenHash = link?.properties?.hashed_token;
+  if (linkErr || !tokenHash) {
+    console.error(JSON.stringify({ event: "passkey_session_link_failed", reason: linkErr?.message ?? "no token" }));
+    return null;
+  }
+  const response = await fetch(`${url}/auth/v1/verify`, {
+    method: "POST",
+    headers: { apikey: apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "magiclink", token_hash: tokenHash }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    console.error(JSON.stringify({ event: "passkey_session_verify_failed", status: response.status }));
+    return null;
+  }
+  const session = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (typeof session?.access_token !== "string" || typeof session?.refresh_token !== "string") return null;
+  if ((session.user as Record<string, unknown> | undefined)?.id !== userId) return null;
+  return session;
 }

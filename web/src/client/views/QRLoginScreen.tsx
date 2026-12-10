@@ -132,10 +132,10 @@ export function QRLoginScreen({
       const code = error instanceof PasskeySignInError ? error.code : "";
       const messages: Record<string, Parameters<typeof translate>[1]> = {
         passkey_unknown: "login.passkey.unknown",
-        passkey_expired: "login.passkey.expired",
-        passkey_wrong_device: "login.passkey.wrongDevice",
+        passkey_not_ready: "login.passkey.notReady",
+        passkey_no_browser: "login.passkey.noBrowser",
+        passkey_busy: "login.passkey.busy",
         provider_reauth_required: "login.passkey.reauth",
-        passkey_for_app: "login.passkey.forApp",
       };
       setPasskeyMessage(t(messages[code] ?? "login.passkey.failed"));
     } finally {

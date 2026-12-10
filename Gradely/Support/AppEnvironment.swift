@@ -300,23 +300,29 @@ import Foundation
                 try? store.save(session: session)
             }
         }
-        // -uiTestingSchoolPasskeys: a passkey ready for the linked school account;
-        // add -uiTestingSchoolPasskeyNotReady for one that waits to be prepared.
-        var demoPasskeys: [SchoolPasskey] = []
+        // -uiTestingSchoolPasskeys: a passkey, with a school sign-in waiting for
+        // a new device; add -uiTestingSchoolPasskeyNotReady when none waits.
+        var demoPasskeys: [GradeyPasskey] = []
+        var demoSignIns: [SchoolSignInSlot] = []
         if arguments.contains("-uiTestingSchoolPasskeys") {
-            demoPasskeys = [SchoolPasskey(
+            demoPasskeys = [GradeyPasskey(
                 id: "00000000-0000-4000-8000-0000000000a1",
+                createdFrom: "app",
+                createdAt: Date().addingTimeInterval(-6 * 86_400),
+                lastUsedAt: nil
+            )]
+            demoSignIns = [SchoolSignInSlot(
                 linkedAccountID: PreviewData.linkedSchoolAccount.id,
                 displayName: PreviewData.linkedSchoolAccount.displayName,
                 schoolName: PreviewData.linkedSchoolAccount.schoolName,
                 ready: !arguments.contains("-uiTestingSchoolPasskeyNotReady"),
-                createdAt: Date().addingTimeInterval(-6 * 86_400),
                 lastUsedAt: nil
             )]
         }
         let schoolPasskeyRepository = SchoolPasskeyRepository(
             client: MockSchoolPasskeyClient(
                 passkeys: demoPasskeys,
+                signIns: demoSignIns,
                 account: PreviewData.linkedSchoolAccount,
                 restoreBaseURL: PreviewData.expiredSession.baseURL
             ),

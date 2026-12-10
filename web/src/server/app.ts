@@ -8,6 +8,8 @@ import {
   hasDedicatedBakalariWebSession,
   isSecureRequest,
   pairingCookieName,
+  browserKeyCookieName,
+  isBrowserKey,
   parseBrowserDeviceMetadata,
   parseCookies,
   providerURLsMatch,
@@ -39,6 +41,9 @@ import { withSubjectAbsence } from "./absenceEstimate.ts";
 import { createAndroidApkResolver } from "./androidDownload.ts";
 import { mondayOfWeek, pragueDateString, shiftIsoDays } from "../shared/schoolMath.ts";
 import { mountConnectorRoutes, type ConnectorOptions } from "./connector/routes.ts";
+
+/** The browser key cookie lasts a year and is renewed on every sign-in. */
+const BROWSER_KEY_TTL_SECONDS = 365 * 24 * 60 * 60;
 
 export interface AuthenticatedMobileUser {
   userId: string;
@@ -233,6 +238,27 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       }),
       { append: true },
     );
+  };
+
+  /**
+   * This browser's long-lived key, kept across sign-outs. A passkey wakes the
+   * session saved under it. Issues one when missing and renews the cookie.
+   */
+  const browserKeyFor = (c: any): string => {
+    const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
+    const cookies = parseCookies(c.req.header("cookie") ?? null);
+    const existing = cookies[browserKeyCookieName(secure)];
+    const key = isBrowserKey(existing) ? existing : generateOpaqueToken(32);
+    c.header(
+      "Set-Cookie",
+      serializeHttpOnlyCookie(browserKeyCookieName(secure), key, {
+        secure,
+        maxAgeSeconds: BROWSER_KEY_TTL_SECONDS,
+        sameSite: "Lax",
+      }),
+      { append: true },
+    );
+    return key;
   };
 
   const readBrowserPairingSecret = (c: any): string | undefined => {
@@ -510,6 +536,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         browserSecret,
         userAgentFamily: device.userAgentFamily,
         confirmCode: typeof claimBody?.code === "string" ? claimBody.code.slice(0, 32) : undefined,
+        browserKey: browserKeyFor(c),
         now,
       });
 
@@ -667,11 +694,11 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       if (!verifySessionCsrf(options.csrfSecret, csrfHeader, auth)) {
         return c.json({ error: "Invalid CSRF token" }, 403);
       }
-      // A browser with a passkey only goes to sleep, so the passkey can sign it
-      // back in; without one the session is revoked as before.
+      // When the person has a passkey the browser only goes to sleep, so the
+      // passkey can sign it back in; otherwise the session is revoked as before.
       let asleep = false;
       if (store.signOutSessionByBrowser) {
-        asleep = (await store.signOutSessionByBrowser(auth.record, nowFn())).asleep;
+        asleep = (await store.signOutSessionByBrowser(auth.record, nowFn(), browserKeyFor(c))).asleep;
       } else {
         await store.revokeSessionByBrowser(auth.record, "browser_logout", nowFn());
       }
@@ -683,8 +710,9 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   });
 
   // MARK: - Passkeys
-  // A browser linked by QR can save a passkey and later sign back in with it,
-  // without the phone. The passkey wakes that same linked browser.
+  // A passkey belongs to the person, wherever it was made (a browser or the
+  // app). It wakes a browser that slept, and where the server keeps a waiting
+  // school sign-in from the person's phone, signs a new browser in.
 
   const passkeysUnavailable = (c: any) =>
     c.json({ error: "Passkeys are not set up on this server", code: "passkeys_unavailable" }, 503);
@@ -758,7 +786,9 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
         response: body.response,
         userAgentFamily: device.userAgentFamily,
         browserName: device.browserName,
+        osName: device.osName,
         deviceLabel: device.deviceLabel,
+        browserKey: browserKeyFor(c),
         now,
       });
 

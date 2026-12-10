@@ -79,11 +79,18 @@ function harness() {
     verifyMobileToken: async (jwt) => (jwt === "user-a-jwt" ? { userId: USER_ID } : null),
   });
 
-  const call = (path: string, init: RequestInit & { ua?: string; cookie?: string; csrf?: string } = {}) => {
+  const call = (
+    path: string,
+    init: RequestInit & { ua?: string; cookie?: string; csrf?: string; browserKey?: string } = {},
+  ) => {
     const headers = new Headers(init.headers);
     headers.set("User-Agent", init.ua ?? SAFARI_MAC);
     headers.set("Origin", ORIGIN);
-    if (init.cookie) headers.set("Cookie", `__Host-gradey_session=${encodeURIComponent(init.cookie)}`);
+    const cookies = [
+      init.cookie ? `__Host-gradey_session=${encodeURIComponent(init.cookie)}` : null,
+      init.browserKey ? `__Host-gradey_browser=${encodeURIComponent(init.browserKey)}` : null,
+    ].filter(Boolean);
+    if (cookies.length) headers.set("Cookie", cookies.join("; "));
     if (init.csrf) headers.set("X-CSRF-Token", init.csrf);
     if (init.body) headers.set("Content-Type", "application/json");
     return app.request(`${ORIGIN}${path}`, { ...init, headers });
@@ -132,10 +139,14 @@ function harness() {
     });
     expect(claim.status).toBe(200);
     const body = await claim.json();
+    const setCookie = claim.headers.get("Set-Cookie");
     return {
-      cookie: cookieValue(claim.headers.get("Set-Cookie"), "__Host-gradey_session")!,
+      cookie: cookieValue(setCookie, "__Host-gradey_session")!,
+      browserKey: cookieValue(setCookie, "__Host-gradey_browser")!,
+      setCookie: setCookie ?? "",
       csrf: body.csrfToken as string,
       sessionId: body.session.id as string,
+      ua,
     };
   }
 
@@ -165,7 +176,7 @@ function harness() {
   async function passkeyLogin(
     authenticator: SoftAuthenticator,
     ua = SAFARI_MAC,
-    tamper: { origin?: string } = {},
+    tamper: { origin?: string; browserKey?: string } = {},
   ) {
     const optionsRes = await call("/api/auth/passkeys/login/options", { method: "POST", ua });
     expect(optionsRes.status).toBe(200);
@@ -174,6 +185,7 @@ function harness() {
     const res = await call("/api/auth/passkeys/login", {
       method: "POST",
       ua,
+      browserKey: tamper.browserKey,
       body: JSON.stringify({ challengeId, response }),
     });
     return { res, challengeId, response };
@@ -224,12 +236,14 @@ describe("passkey sign-in for a browser linked by QR", () => {
     const authenticator = await SoftAuthenticator.create("web.gradey.app");
 
     const status = await h.call("/api/auth/passkeys", { cookie: browser.cookie });
-    expect(await status.json()).toEqual({ available: true, passkeys: [] });
+    expect(await status.json()).toEqual({ available: true, passkeys: [], schoolSignInReady: null });
 
     const added = await h.addPasskey(browser, authenticator);
     expect(added.status).toBe(200);
     const { passkey } = await added.json();
     expect(passkey.backedUp).toBe(true);
+    expect(passkey.createdFrom).toBe("web");
+    expect(passkey.thisBrowser).toBe(true);
 
     // The app's Linked Devices row says the browser has a passkey.
     let rows = await h.devices();
@@ -241,8 +255,11 @@ describe("passkey sign-in for a browser linked by QR", () => {
       method: "POST",
       cookie: browser.cookie,
       csrf: browser.csrf,
+      browserKey: browser.browserKey,
     });
     expect(await logout.json()).toEqual({ signedOut: true, passkeyKept: true });
+    // Signing out keeps the browser key: it is how the passkey finds this browser.
+    expect(cookieValue(logout.headers.get("Set-Cookie"), "__Host-gradey_browser")).toBe(browser.browserKey);
 
     // The old cookie no longer works, but the session sleeps with its tokens.
     const afterLogout = await h.call("/api/auth/session", { cookie: browser.cookie });
@@ -256,7 +273,7 @@ describe("passkey sign-in for a browser linked by QR", () => {
     // Three days later the school tokens are stale; the passkey wakes the
     // session and the server refreshes them before letting the browser in.
     h.advance(3 * DAY_MS);
-    const { res } = await h.passkeyLogin(authenticator);
+    const { res } = await h.passkeyLogin(authenticator, SAFARI_MAC, { browserKey: browser.browserKey });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.authenticated).toBe(true);
@@ -290,10 +307,11 @@ describe("passkey sign-in for a browser linked by QR", () => {
     expect(replay.status).toBe(410);
     expect((await replay.json()).code).toBe("passkey_challenge_expired");
 
-    // A synced passkey on the iPhone cannot take over a Mac browser's session.
+    // A synced passkey on the iPhone cannot take over a Mac browser's session,
+    // and this server keeps no waiting school sign-in for a new browser.
     const iphone = await h.passkeyLogin(authenticator, SAFARI_IPHONE);
-    expect(iphone.res.status).toBe(403);
-    expect((await iphone.res.json()).code).toBe("passkey_wrong_device");
+    expect(iphone.res.status).toBe(409);
+    expect((await iphone.res.json()).code).toBe("passkey_no_browser");
 
     // Another browser on the same Mac can, and the session moves there.
     const chrome = await h.passkeyLogin(authenticator, CHROME_MAC);
@@ -301,7 +319,7 @@ describe("passkey sign-in for a browser linked by QR", () => {
     expect(h.sessionRow(browser.sessionId).browser_name).toBe("Chrome");
   });
 
-  it("drops the passkey when the app removes the browser", async () => {
+  it("keeps the passkey when the app removes the browser, which stays signed out", async () => {
     const h = harness();
     const browser = await h.signInByQr();
     const authenticator = await SoftAuthenticator.create("web.gradey.app");
@@ -315,9 +333,14 @@ describe("passkey sign-in for a browser linked by QR", () => {
     expect(revoke.status).toBe(200);
     expect(await h.devices()).toHaveLength(0);
 
-    const { res } = await h.passkeyLogin(authenticator);
-    expect(res.status).toBe(404);
-    expect((await res.json()).code).toBe("passkey_unknown");
+    const { res } = await h.passkeyLogin(authenticator, SAFARI_MAC, { browserKey: browser.browserKey });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("passkey_no_browser");
+
+    // Linking the browser again needs no new passkey.
+    const again = await h.signInByQr();
+    const status = await h.call("/api/auth/passkeys", { cookie: again.cookie });
+    expect((await status.json()).passkeys).toHaveLength(1);
   });
 
   it("puts an expired session with a passkey to sleep and wakes it within 90 days", async () => {
@@ -349,8 +372,8 @@ describe("passkey sign-in for a browser linked by QR", () => {
     h.advance(91 * DAY_MS);
     expect(await h.devices()).toHaveLength(0);
     const { res } = await h.passkeyLogin(authenticator);
-    expect(res.status).toBe(410);
-    expect((await res.json()).code).toBe("passkey_expired");
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("passkey_no_browser");
     expect(h.sessionRow(browser.sessionId).revoked_at).toBeTruthy();
     expect(h.sessionRow(browser.sessionId).secret_id).toBeNull();
   });
@@ -426,5 +449,62 @@ describe("passkey sign-in for a browser linked by QR", () => {
       cookie: browser.cookie,
     });
     expect(noCsrf.status).toBe(403);
+  });
+  it("wakes any browser of the person with any of their passkeys", async () => {
+    const h = harness();
+    const safari = await h.signInByQr();
+    const authenticator = await SoftAuthenticator.create("web.gradey.app");
+    expect((await h.addPasskey(safari, authenticator)).status).toBe(200);
+
+    // Chrome links by QR later and never saves a passkey of its own.
+    const chrome = await h.signInByQr(CHROME_MAC);
+    expect(chrome.setCookie).toMatch(/__Host-gradey_browser=[^;]+;[^,]*HttpOnly/i);
+    const listed = await (await h.call("/api/auth/passkeys", { cookie: chrome.cookie, ua: CHROME_MAC })).json();
+    expect(listed.passkeys).toHaveLength(1);
+    expect(listed.passkeys[0]).toMatchObject({ createdFrom: "web", thisBrowser: false });
+
+    // Signing out of Chrome keeps it asleep for the person's passkey.
+    const logout = await h.call("/api/auth/logout", {
+      method: "POST",
+      ua: CHROME_MAC,
+      cookie: chrome.cookie,
+      csrf: chrome.csrf,
+      browserKey: chrome.browserKey,
+    });
+    expect(await logout.json()).toEqual({ signedOut: true, passkeyKept: true });
+
+    const { res } = await h.passkeyLogin(authenticator, CHROME_MAC, { browserKey: chrome.browserKey });
+    expect(res.status).toBe(200);
+    expect((await res.json()).session.id).toBe(chrome.sessionId);
+    // Safari's own session was left alone.
+    expect(h.sessionRow(safari.sessionId).browser_name).toBe("Safari");
+  });
+
+  it("gives the person one passkey handle and excludes the passkeys they have", async () => {
+    const h = harness();
+    const safari = await h.signInByQr();
+    const authenticator = await SoftAuthenticator.create("web.gradey.app");
+    const first = await (await h.call("/api/auth/passkeys/register/options", {
+      method: "POST",
+      cookie: safari.cookie,
+      csrf: safari.csrf,
+    })).json();
+    expect((await h.call("/api/auth/passkeys/register", {
+      method: "POST",
+      cookie: safari.cookie,
+      csrf: safari.csrf,
+      body: JSON.stringify({ challengeId: first.challengeId, response: await authenticator.register(first.options, ORIGIN) }),
+    })).status).toBe(200);
+
+    const chrome = await h.signInByQr(CHROME_MAC);
+    const second = await (await h.call("/api/auth/passkeys/register/options", {
+      method: "POST",
+      ua: CHROME_MAC,
+      cookie: chrome.cookie,
+      csrf: chrome.csrf,
+    })).json();
+    expect(second.options.user.id).toBe(first.options.user.id);
+    expect(second.options.user.name).toBe("Filip Bukovina · Gradey");
+    expect(second.options.excludeCredentials.map((c: { id: string }) => c.id)).toEqual([authenticator.id]);
   });
 });

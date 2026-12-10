@@ -56,6 +56,58 @@ interface DeliveryCounters {
 
 let cachedAPNSJWT: { value: string; expiresAt: number } | null = null;
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Silent push to the person's iPhones and iPads: a passkey just used their
+ * waiting school sign-in, so a device that holds the school password should
+ * park a new one. Nothing is shown; the app does the work in the background.
+ */
+async function sendSchoolSignInRearm(
+  supabase: ReturnType<typeof adminClient>,
+  userID: string,
+) {
+  const { data, error } = await supabase
+    .from("device_push_tokens")
+    .select("id,environment,token_secret_id,invalidated_at")
+    .eq("user_id", userID)
+    .eq("platform", "ios")
+    .is("invalidated_at", null);
+  if (error) throw error;
+  const result = { devices: data?.length ?? 0, sent: 0, failed: 0 };
+  for (const device of (data ?? []) as DeviceRow[]) {
+    try {
+      const token = await readDeviceToken(supabase, device.token_secret_id);
+      const response = await sendAPNS(
+        token,
+        device.environment,
+        { aps: { "content-available": 1 }, gradey: { rearm: "school-sign-in" } },
+        crypto.randomUUID(),
+        `rearm-${userID}`,
+        { pushType: "background", priority: "5" },
+      );
+      if (response.ok) {
+        result.sent += 1;
+        continue;
+      }
+      result.failed += 1;
+      const reason = await apnsReason(response);
+      if (isRejectedDeviceToken(response.status, reason)) {
+        await supabase
+          .from("device_push_tokens")
+          .update({ invalidated_at: new Date().toISOString() })
+          .eq("id", device.id)
+          .eq("user_id", userID)
+          .is("invalidated_at", null);
+      }
+    } catch {
+      result.failed += 1;
+    }
+  }
+  console.log(JSON.stringify({ event: "school_sign_in_rearm_push", ...result }));
+  return result;
+}
+
 Deno.serve(async (req) => {
   const options = handleOptions(req);
   if (options) return options;
@@ -67,6 +119,13 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => ({}));
+    if (body?.kind === "school-sign-in-rearm") {
+      const userID = typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
+        ? body.userId
+        : null;
+      if (!userID) return json({ error: "Missing user" }, 400);
+      return json(await sendSchoolSignInRearm(adminClient(), userID));
+    }
     const eventIDs = parseEventIDs(body?.eventIDs);
     if (eventIDs?.length === 0) return json(emptyCounters());
 
@@ -830,6 +889,10 @@ async function sendAPNS(
   payload: unknown,
   apnsID: string,
   collapseID: string,
+  kind: { pushType: "alert" | "background"; priority: "10" | "5" } = {
+    pushType: "alert",
+    priority: "10",
+  },
 ) {
   const topic = Deno.env.get("APNS_TOPIC");
   if (!topic) throw new Error("Missing APNS_TOPIC");
@@ -842,8 +905,8 @@ async function sendAPNS(
     headers: {
       authorization: `bearer ${jwt}`,
       "apns-topic": topic,
-      "apns-push-type": "alert",
-      "apns-priority": "10",
+      "apns-push-type": kind.pushType,
+      "apns-priority": kind.priority,
       "apns-id": apnsID,
       "apns-collapse-id": collapseID.slice(0, 64),
       "content-type": "application/json",

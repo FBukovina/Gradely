@@ -40,6 +40,14 @@ struct GradelyApp: App {
         _languageStore = State(initialValue: store)
         let environment = AppEnvironment.current()
         self.environment = environment
+        // Installed here, not in a view: a silent push can launch Gradey in
+        // the background, with no window.
+        SchoolSignInRearm.shared.install { [environment] in
+            await environment.schoolPasskeyRepository.armIfNeeded(
+                session: try? environment.repository.currentStoredSession(),
+                force: true
+            )
+        }
         let service = GradeyIntentService(environment: environment)
         self.siriService = service
         self.siriDiscovery = GradeySiriDiscoveryCoordinator(service: service)

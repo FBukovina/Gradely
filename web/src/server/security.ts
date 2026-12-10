@@ -351,6 +351,23 @@ export function sessionCookieName(secure: boolean): string {
   return secure ? "__Host-gradey_session" : "gradey_session";
 }
 
+/**
+ * A random key the browser keeps for a year, across sign-outs. A passkey wakes
+ * the sleeping session saved under it.
+ */
+export function browserKeyCookieName(secure: boolean): string {
+  return secure ? "__Host-gradey_browser" : "gradey_browser";
+}
+
+export function isBrowserKey(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{32,128}$/.test(value);
+}
+
+/** What a browser key is stored as (the Supabase gateway hashes it the same way). */
+export function browserKeyHash(value: unknown): string | null {
+  return isBrowserKey(value) ? sha256Hex(`gradey-browser:${value}`) : null;
+}
+
 export function pairingCookieName(secure: boolean): string {
   return secure ? "__Host-gradey_qr" : "gradey_qr";
 }

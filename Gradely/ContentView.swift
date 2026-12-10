@@ -684,11 +684,11 @@ struct ContentView: View {
         }
     }
 
-    /// Keeps school passkeys alive and, on a device with the school password,
-    /// prepares one that a new device just used. Throttled inside.
+    /// Keeps the passkey's waiting school sign-in alive and, on a device with
+    /// the school password, parks a new one when the last was used. Throttled inside.
     private func checkInSchoolPasskeys() async {
         guard appViewModel.phase == .signedIn, !appViewModel.isGuestMode else { return }
-        await schoolPasskeyRepository.checkInIfDue(session: try? repository.currentStoredSession())
+        await schoolPasskeyRepository.refreshOnOpen(session: try? repository.currentStoredSession())
     }
 
     private func consumeNotificationRoute() async {

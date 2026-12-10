@@ -1,6 +1,209 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "schoolPasskey.error.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tenhle přístupový klíč už Gradey nezná. Přihlas se přes Apple."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tenhle přístupový klíč už Gradey nezná. přihlas se přes apple"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey doesn't know this passkey any more. Sign in with Apple."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey doesn't know this passkey any more. sign in with apple"
+          }
+        }
+      }
+    },
+    "schoolPasskey.error.gradeySignIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlášení přístupovým klíčem teď nejde. Přihlas se přes Apple a klíč pak použij pro školu."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlášení přístupovým klíčem teď nejde. přihlas se přes apple a klíč pak použij pro školu"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signing in with a passkey doesn't work right now. Sign in with Apple, then use your passkey for the school."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "signing in with a passkey doesn't work right now. sign in with apple, then use your passkey for the school"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.fromApp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořený v appce Gradey"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vytvořený v appce Gradey"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made in the Gradey app"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "made in the Gradey app"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.fromWeb" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořený v prohlížeči"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vytvořený v prohlížeči"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made in a browser"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "made in a browser"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.signInTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlášení do školy"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlášení do školy"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "School sign-in"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "school sign-in"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.noPasswordHere" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tohle zařízení heslo do školy nemá. Přihlášení pro nová zařízení se připraví, až Gradey otevřeš na zařízení, kde heslo máš."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tohle zařízení heslo do školy nemá. přihlášení pro nová zařízení se připraví, až Gradey otevřeš na zařízení, kde heslo máš"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device doesn't have your school password, so the sign-in for new devices gets ready when you open Gradey on one that does."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this device doesn't have your school password, so the sign-in for new devices gets ready when you open Gradey on one that does"
+          }
+        }
+      }
+    },
+    "onboarding.account.passkey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlásit se přístupovým klíčem"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlásit se přístupovým klíčem"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign In with Passkey"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in with passkey"
+          }
+        }
+      }
+    },
     "login.passkey.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36,25 +239,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tvoje Gradey ID má přístupový klíč ke škole. Stačí ho potvrdit Face ID nebo Touch ID a heslo do školy psát nemusíš."
+            "value" : "Tvoje Gradey ID má přístupový klíč. Stačí ho potvrdit Face ID nebo Touch ID a heslo do školy psát nemusíš."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "tvoje Gradey ID má přístupovej klíč ke škole. stačí ho potvrdit Face ID nebo Touch ID a heslo do školy psát nemusíš"
+            "value" : "tvoje Gradey ID má přístupový klíč. stačí ho potvrdit face id nebo touch id a heslo do školy psát nemusíš"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your Gradey ID has a school passkey. Confirm it with Face ID or Touch ID and you won't need your school password."
+            "value" : "Your Gradey ID has a passkey. Confirm it with Face ID or Touch ID and you won't need your school password."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "your Gradey ID has a school passkey. confirm it with Face ID or Touch ID and you won't need your school password"
+            "value" : "your Gradey ID has a passkey. confirm it with face id or touch id and you won't need your school password"
           }
         }
       }
@@ -152,25 +355,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Klíč se znovu připraví, až Gradey otevřeš na zařízení, kde máš heslo do školy."
+            "value" : "Přístupový klíč funguje, jen přihlášení do školy ještě není připravené. Otevři Gradey na zařízení, kde máš heslo do školy, a za chvilku to zkus znovu."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "klíč se znova připraví, až Gradey otevřeš na zařízení, kde máš heslo do školy"
+            "value" : "přístupový klíč funguje, jen přihlášení do školy ještě není připravené. otevři Gradey na zařízení, kde máš heslo do školy, a za chvilku to zkus znovu"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This passkey gets ready again once you open Gradey on a device that has your school password."
+            "value" : "Your passkey works, but the school sign-in isn't ready yet. Open Gradey on a device with your school password and try again in a moment."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "this passkey gets ready again once you open Gradey on a device that has your school password"
+            "value" : "your passkey works, but the school sign-in isn't ready yet. open Gradey on a device with your school password and try again in a moment"
           }
         }
       }
@@ -268,25 +471,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tenhle školní účet už přístupový klíč má."
+            "value" : "Přístupový klíč pro Gradey už máš."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "tenhle školní účet už přístupový klíč má"
+            "value" : "přístupový klíč pro Gradey už máš"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This school account already has a passkey."
+            "value" : "You already have a Gradey passkey."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "this school account already has a passkey"
+            "value" : "you already have a Gradey passkey"
           }
         }
       }
@@ -355,25 +558,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Přístupový klíč pro nové zařízení"
+            "value" : "Přístupový klíč"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "přístupovej klíč pro nový zařízení"
+            "value" : "přístupový klíč"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Passkey for a New Device"
+            "value" : "Passkey"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "passkey for a new device"
+            "value" : "passkey"
           }
         }
       }
@@ -384,25 +587,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Na novém iPhonu, iPadu nebo Macu se do školy přihlásíš Face ID nebo Touch ID místo hesla. Heslo zůstává jen v tomhle zařízení. Gradey si uloží jen samostatné přihlášení do školy a smaže ho, jakmile si ho nové zařízení převezme."
+            "value" : "Jeden přístupový klíč tě přihlásí do Gradey na webu i na novém iPhonu, iPadu nebo Macu, přes Face ID nebo Touch ID místo hesla do školy. Heslo zůstává jen v tomhle zařízení. Gradey si drží jen samostatné přihlášení do školy pro další nové zařízení a po použití ho smaže."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "na novém iPhonu, iPadu nebo Macu se do školy přihlásíš Face ID nebo Touch ID místo hesla. heslo zůstává jen v tomhle zařízení. Gradey si uloží jen samostatné přihlášení do školy a smaže ho, jakmile si ho nové zařízení převezme."
+            "value" : "jeden přístupový klíč tě přihlásí do Gradey na webu i na novém iphonu, ipadu nebo macu, přes face id nebo touch id místo hesla do školy. heslo zůstává jen v tomhle zařízení. Gradey si drží jen samostatné přihlášení do školy pro další nové zařízení a po použití ho smaže"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in to your school on a new iPhone, iPad or Mac with Face ID or Touch ID instead of your school password. Your password stays on this device. Gradey keeps only a separate school sign-in and deletes it once a new device takes it over."
+            "value" : "One passkey signs you in to Gradey on the web and on a new iPhone, iPad or Mac, with Face ID or Touch ID instead of your school password. Your password stays on this device. Gradey keeps only a separate school sign-in for the next new device and deletes it once it's used."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sign in to your school on a new iPhone, iPad or Mac with Face ID or Touch ID instead of your school password. your password stays on this device. Gradey keeps only a separate school sign-in and deletes it once a new device takes it over."
+            "value" : "one passkey signs you in to Gradey on the web and on a new iphone, ipad or mac, with face id or touch id instead of your school password. your password stays on this device. Gradey keeps only a separate school sign-in for the next new device and deletes it once it's used"
           }
         }
       }
@@ -442,25 +645,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Přístupový klíč ke škole"
+            "value" : "Přístupový klíč Gradey"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "přístupovej klíč ke škole"
+            "value" : "přístupový klíč Gradey"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "School passkey"
+            "value" : "Gradey passkey"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "school passkey"
+            "value" : "Gradey passkey"
           }
         }
       }
@@ -471,25 +674,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Připravený pro nové zařízení"
+            "value" : "Připravené pro nový prohlížeč nebo zařízení"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "připravenej pro nový zařízení"
+            "value" : "připravené pro nový prohlížeč nebo zařízení"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ready for a new device"
+            "value" : "Ready for a new browser or device"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ready for a new device"
+            "value" : "ready for a new browser or device"
           }
         }
       }
@@ -587,25 +790,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nová zařízení pak budou zase potřebovat jméno a heslo do školy. Gradey smaže přihlášení do školy, které měl ke klíči uložené."
+            "value" : "Klíč tě pak už nepřihlásí na webu ani na novém zařízení. Když nezůstane žádný klíč, Gradey smaže i přihlášení do školy, které pro nová zařízení držel."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "nová zařízení pak budou zase potřebovat jméno a heslo do školy. Gradey smaže přihlášení do školy, které měl ke klíči uložené."
+            "value" : "klíč tě pak už nepřihlásí na webu ani na novém zařízení. když nezůstane žádný klíč, Gradey smaže i přihlášení do školy, které pro nová zařízení držel"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New devices will need your school username and password again. Gradey deletes the school sign-in it kept for the passkey."
+            "value" : "It stops signing you in on the web and on new devices. Once no passkey is left, Gradey also deletes the school sign-in it kept for new devices."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "new devices will need your school username and password again. Gradey deletes the school sign-in it kept for the passkey."
+            "value" : "it stops signing you in on the web and on new devices. once no passkey is left, Gradey also deletes the school sign-in it kept for new devices"
           }
         }
       }

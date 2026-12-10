@@ -1,0 +1,106 @@
+// Gradey app on a new device: one passkey signs in to Gradey ID and, when a
+// school sign-in is waiting, to the school as well. No Gradey ID session yet,
+// so the passkey alone identifies the person. Only people on the rollout list
+// (SCHOOL_PASSKEY_USER_IDS) get a session.
+import type { GradeyPasskeyStore, PasskeyChallengeStore } from "./gradey-passkeys.ts";
+import { stringValue, verifyPasskeyAssertion } from "./gradey-passkeys.ts";
+import { type SchoolPasskeyResult, takeSchoolSignIn } from "./school-passkeys.ts";
+import { PASSKEY_CHALLENGE_TTL_MS, type PasskeyRelyingParty, passkeyLoginOptions } from "./webauthn.ts";
+
+/** Login challenges across everyone per minute before new ones are refused. */
+export const MAX_LOGIN_CHALLENGES_PER_MINUTE = 60;
+
+export interface PasskeySignInContext {
+  store: GradeyPasskeyStore;
+  challenges: PasskeyChallengeStore;
+  rp: PasskeyRelyingParty | null;
+  allowedFor(userId: string): boolean;
+  /** A Gradey ID session for the person, in GoTrue's token response shape; null when none can be made. */
+  mintSession(userId: string): Promise<Record<string, unknown> | null>;
+  requestRearm(userId: string): Promise<void>;
+  now: Date;
+}
+
+const ok = (body: Record<string, unknown>): SchoolPasskeyResult => ({ status: 200, body });
+const fail = (status: number, code: string, error: string): SchoolPasskeyResult => ({
+  status,
+  body: { error, code },
+});
+
+export async function handlePasskeySignIn(
+  ctx: PasskeySignInContext,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<SchoolPasskeyResult> {
+  const rp = ctx.rp;
+  if (!rp) return fail(503, "passkeys_unavailable", "Passkeys are not set up on this server");
+  const nowIso = ctx.now.toISOString();
+
+  switch (action) {
+    case "options": {
+      if (ctx.challenges.countLoginChallengesSince) {
+        const recent = await ctx.challenges.countLoginChallengesSince(
+          new Date(ctx.now.getTime() - 60_000).toISOString(),
+        );
+        if (recent >= MAX_LOGIN_CHALLENGES_PER_MINUTE) {
+          return fail(429, "rate_limited", "Too many attempts. Try again shortly.");
+        }
+      }
+      // No allowCredentials: the passkey manager offers the Gradey passkey it holds.
+      const options = await passkeyLoginOptions(rp);
+      const challengeId = await ctx.challenges.insertChallenge({
+        user_id: null,
+        challenge: options.challenge,
+        purpose: "login",
+        linked_account_id: null,
+        webauthn_user_id: null,
+        expires_at: new Date(ctx.now.getTime() + PASSKEY_CHALLENGE_TTL_MS).toISOString(),
+      });
+      return ok({ challengeId, options });
+    }
+
+    case "verify": {
+      const challenge = await ctx.challenges.consumeChallenge(
+        stringValue(body.challengeId),
+        null,
+        "login",
+        nowIso,
+      );
+      if (!challenge) return fail(410, "passkey_challenge_expired", "The passkey request expired. Try again.");
+      const assertion = await verifyPasskeyAssertion(rp, ctx.store, {
+        response: body.response,
+        expectedChallenge: challenge.challenge,
+        nowIso,
+      });
+      if (!assertion.ok) {
+        return assertion.code === "passkey_unknown"
+          ? {
+            status: 404,
+            body: {
+              error: "This passkey no longer signs in to Gradey",
+              code: "passkey_unknown",
+              credentialId: assertion.credentialId,
+            },
+          }
+          : fail(assertion.status, "passkey_invalid", "The passkey could not be verified");
+      }
+      const userId = assertion.passkey.user_id;
+      if (!ctx.allowedFor(userId)) {
+        return fail(403, "passkeys_unavailable", "Passkey sign-in isn't available for this account yet");
+      }
+      const session = await ctx.mintSession(userId);
+      if (!session) {
+        return fail(409, "gradey_sign_in_unavailable", "Sign in with Apple, then use your passkey for the school");
+      }
+      const handover = await takeSchoolSignIn(ctx, userId);
+      if ("error" in handover) {
+        // Signed in to Gradey ID all the same; the app asks for the school next.
+        return ok({ session, schoolStatus: String(handover.error.body.code ?? "passkey_not_ready") });
+      }
+      return ok({ session, schoolStatus: "handed_over", ...handover.body });
+    }
+
+    default:
+      return fail(404, "unknown_action", "Unknown action");
+  }
+}

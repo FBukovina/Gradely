@@ -814,7 +814,13 @@ export function SettingsSectionView({
                               <SettingsIcon name="key-01" />
                               <div className="settings-nav-copy">
                                 <span className="settings-row-title settings-semibold">
-                                  {t("settings.passkey.title")}
+                                  {t(
+                                    passkey.thisBrowser
+                                      ? "settings.passkey.title"
+                                      : passkey.createdFrom === "app"
+                                        ? "settings.passkey.titleApp"
+                                        : "settings.passkey.titleOther",
+                                  )}
                                 </span>
                                 <span className="settings-nav-subtitle" style={{ whiteSpace: "normal" }}>
                                   {[
@@ -851,7 +857,14 @@ export function SettingsSectionView({
                     )}
                   </div>
                   <p className="settings-passkey-message">
-                    {passkeyMessage ?? t("settings.passkey.note")}
+                    {passkeyMessage ??
+                      t(
+                        !hasPasskey || passkeyStatus.schoolSignInReady == null
+                          ? "settings.passkey.note"
+                          : passkeyStatus.schoolSignInReady
+                            ? "settings.passkey.readyNote"
+                            : "settings.passkey.waitingNote",
+                      )}
                   </p>
                 </section>
               )}

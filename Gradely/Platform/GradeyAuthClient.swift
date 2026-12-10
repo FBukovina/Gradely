@@ -84,7 +84,16 @@ protocol GradeyAuthClient {
     func refreshAccount() async throws -> GradeyAccount
     func updateFullName(_ fullName: String) async throws -> GradeyAccount
     func signInWithApple(identityToken: String, nonce: String?, fullName: String?) async throws -> GradeyAuthSession
+    /// Keeps the Gradey ID session the server issued for a passkey sign-in
+    /// (a GoTrue token response as JSON).
+    func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession
     func signOut() async
+}
+
+extension GradeyAuthClient {
+    func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession {
+        throw GradeyAuthError.notConfigured
+    }
 }
 
 final class SupabaseGradeyAuthClient: GradeyAuthClient {
@@ -178,6 +187,14 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
             _ = try? await updateFullName(normalizedFullName)
         }
         return (try? sessionStore.loadSession()) ?? session
+    }
+
+    func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession {
+        cancelRefreshTask()
+        let response = try decoder.decode(SupabaseTokenResponse.self, from: tokenResponse)
+        let session = response.makeSession(now: dateProvider())
+        try sessionStore.save(session: session)
+        return session
     }
 
     func signOut() async {
@@ -404,6 +421,16 @@ final class MockGradeyAuthClient: GradeyAuthClient {
            !fullName.isEmpty {
             signedIn.account.fullName = fullName
         }
+        session = signedIn
+        remoteAccount = signedIn.account
+        return signedIn
+    }
+
+    func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession {
+        if let signInError {
+            throw signInError
+        }
+        let signedIn = PreviewData.gradeyAuthSession
         session = signedIn
         remoteAccount = signedIn.account
         return signedIn

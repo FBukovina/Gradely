@@ -1,58 +1,91 @@
 import AuthenticationServices
 import Foundation
+import StoreKit
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
 import AppKit
 #endif
 
-// Passkey sign-in to the school on a new device.
+// One Gradey passkey per person signs in everywhere: on the web, and in the app
+// on a new device.
 //
 // A device that holds the Bakaláři password signs in to the school on its own
-// and parks that separate token family on the server, encrypted and tied to a
-// passkey. A new device signed in to the same Gradey ID proves the passkey with
-// Face ID or Touch ID and takes the family over; the server then forgets it.
-// The school password never leaves the device that has it.
+// and parks that separate token family on the server ("a waiting school
+// sign-in"), encrypted. Any of the person's passkeys can take it: a new
+// browser, or a new iPhone, iPad or Mac (which then gets a Gradey ID session
+// too). The server forgets the family once it is taken and asks the devices
+// with the password, by a silent push, to park a new one. The school password
+// never leaves the device that has it.
 
 // MARK: - Models
 
-struct SchoolPasskey: Codable, Equatable, Identifiable {
+/// A passkey of the person. Made in the app or in a browser; it signs in to both.
+struct GradeyPasskey: Codable, Equatable, Identifiable {
     let id: String
+    /// "app" or "web".
+    let createdFrom: String?
+    let createdAt: Date
+    let lastUsedAt: Date?
+
+    var isFromApp: Bool { createdFrom != "web" }
+}
+
+/// Whether a new browser or device can take a school sign-in for this account now.
+struct SchoolSignInSlot: Codable, Equatable, Identifiable {
     let linkedAccountID: String
     let displayName: String?
     let schoolName: String?
     let ready: Bool
-    let createdAt: Date
     let lastUsedAt: Date?
 
+    var id: String { linkedAccountID }
+
     enum CodingKeys: String, CodingKey {
-        case id
         case linkedAccountID = "linkedAccountId"
         case displayName
         case schoolName
         case ready
-        case createdAt
         case lastUsedAt
     }
 }
 
 struct SchoolPasskeyStatus: Codable, Equatable {
     let available: Bool
-    let passkeys: [SchoolPasskey]
+    let passkeys: [GradeyPasskey]
+    let signIns: [SchoolSignInSlot]
 
-    static let unavailable = SchoolPasskeyStatus(available: false, passkeys: [])
+    static let unavailable = SchoolPasskeyStatus(available: false, passkeys: [], signIns: [])
 
-    var hasReadyPasskey: Bool {
-        available && passkeys.contains(where: \.ready)
+    init(available: Bool, passkeys: [GradeyPasskey], signIns: [SchoolSignInSlot]) {
+        self.available = available
+        self.passkeys = passkeys
+        self.signIns = signIns
     }
 
-    func passkey(for linkedAccountID: String?) -> SchoolPasskey? {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+        passkeys = try container.decodeIfPresent([GradeyPasskey].self, forKey: .passkeys) ?? []
+        signIns = try container.decodeIfPresent([SchoolSignInSlot].self, forKey: .signIns) ?? []
+    }
+
+    var hasPasskey: Bool {
+        available && !passkeys.isEmpty
+    }
+
+    /// A passkey can sign a new device in to the school right now.
+    var hasReadySignIn: Bool {
+        hasPasskey && signIns.contains(where: \.ready)
+    }
+
+    func signIn(for linkedAccountID: String?) -> SchoolSignInSlot? {
         guard let linkedAccountID else { return nil }
-        return passkeys.first { $0.linkedAccountID == linkedAccountID }
+        return signIns.first { $0.linkedAccountID == linkedAccountID }
     }
 }
 
-/// A Bakaláři token family handed over by a school passkey.
+/// A Bakaláři token family handed over by a passkey.
 struct RestoredSchoolSignIn: Equatable {
     let accessToken: String
     let refreshToken: String
@@ -60,6 +93,14 @@ struct RestoredSchoolSignIn: Equatable {
     let expiresAt: Date
     let baseURL: URL
     let account: LinkedAccount
+}
+
+/// A passkey sign-in on a device without Gradey ID: the Gradey ID session is
+/// already kept; `school` is there when a school sign-in was waiting.
+struct PasskeySignInOutcome: Equatable {
+    let school: RestoredSchoolSignIn?
+    /// Why no school sign-in came with it, when none did.
+    let schoolProblem: SchoolPasskeyError?
 }
 
 enum SchoolPasskeyError: LocalizedError, Equatable {
@@ -70,23 +111,27 @@ enum SchoolPasskeyError: LocalizedError, Equatable {
     case busy
     case expired
     case invalid
+    case unknownPasskey
     case alreadyExists
     case passwordRequired
     case schoolNotLinked
     case unsupportedSchool
+    case gradeySignInUnavailable
     case server(String)
 
     init(code: String?, message: String?) {
         switch code {
         case "passkeys_unavailable", "update_required": self = .unavailable
-        case "no_ready_passkey": self = .noReadyPasskey
+        case "no_ready_passkey", "no_passkey": self = .noReadyPasskey
         case "passkey_not_ready": self = .notReady
         case "passkey_busy": self = .busy
         case "passkey_challenge_expired": self = .expired
-        case "passkey_invalid", "passkey_unknown": self = .invalid
+        case "passkey_invalid": self = .invalid
+        case "passkey_unknown": self = .unknownPasskey
         case "passkey_exists": self = .alreadyExists
         case "school_account_unknown": self = .schoolNotLinked
-        case "unsupported_school": self = .unsupportedSchool
+        case "unsupported_school", "invalid_school_tokens": self = .unsupportedSchool
+        case "gradey_sign_in_unavailable": self = .gradeySignInUnavailable
         default:
             let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             self = .server(trimmed.isEmpty ? AppL10n.string("gradey.account.error.requestFailed") : trimmed)
@@ -102,10 +147,12 @@ enum SchoolPasskeyError: LocalizedError, Equatable {
         case .busy: AppL10n.string("schoolPasskey.error.busy")
         case .expired: AppL10n.string("schoolPasskey.error.expired")
         case .invalid: AppL10n.string("schoolPasskey.error.invalid")
+        case .unknownPasskey: AppL10n.string("schoolPasskey.error.unknown")
         case .alreadyExists: AppL10n.string("schoolPasskey.error.alreadyExists")
         case .passwordRequired: AppL10n.string("schoolPasskey.error.passwordRequired")
         case .schoolNotLinked: AppL10n.string("settings.schoolPasskey.needsLink")
         case .unsupportedSchool: AppL10n.string("schoolPasskey.error.unsupportedSchool")
+        case .gradeySignInUnavailable: AppL10n.string("schoolPasskey.error.gradeySignIn")
         case .server(let message): message
         }
     }
@@ -205,23 +252,32 @@ enum Base64URL {
 
 // MARK: - Server
 
+/// A school sign-in this device made to park on the server: tokens only.
+struct ParkedSchoolTokens: Equatable {
+    let linkedAccountID: String
+    let payload: ProviderSecretSanitizer.SchoolPayload
+}
+
+/// What `passkey-sign-in` returns: the Gradey ID session as GoTrue sends it,
+/// and the school sign-in when one was waiting.
+struct PasskeySignInResponse {
+    let gradeySession: Data
+    let school: RestoredSchoolSignIn?
+    let schoolProblem: SchoolPasskeyError?
+}
+
 protocol SchoolPasskeyClient {
     func status(gradeySession: GradeyAuthSession) async throws -> SchoolPasskeyStatus
-    func registrationOptions(
-        linkedAccountID: String,
-        gradeySession: GradeyAuthSession
-    ) async throws -> PasskeyCeremony<PasskeyCreationOptions>
+    func registrationOptions(gradeySession: GradeyAuthSession) async throws -> PasskeyCeremony<PasskeyCreationOptions>
+    /// Saves the passkey; with `school` it also parks that sign-in. Returns whether it parked one.
     func finishRegistration(
         challengeID: String,
         credential: PasskeyRegistrationCredential,
-        tokenPayload: ProviderSecretSanitizer.SchoolPayload,
-        gradeySession: GradeyAuthSession
-    ) async throws -> SchoolPasskey
-    func rearm(
-        passkeyID: String,
-        tokenPayload: ProviderSecretSanitizer.SchoolPayload,
+        school: ParkedSchoolTokens?,
         gradeySession: GradeyAuthSession
     ) async throws -> Bool
+    /// Parks a school sign-in for the person's passkeys. False when one already waits.
+    func arm(_ school: ParkedSchoolTokens, gradeySession: GradeyAuthSession) async throws -> Bool
     func restoreOptions(gradeySession: GradeyAuthSession) async throws -> PasskeyCeremony<PasskeyRequestOptions>
     func finishRestore(
         challengeID: String,
@@ -230,6 +286,9 @@ protocol SchoolPasskeyClient {
     ) async throws -> RestoredSchoolSignIn
     /// Returns the removed credential's ID (base64url), so the device can drop it too.
     func deletePasskey(id: String, gradeySession: GradeyAuthSession) async throws -> String?
+    /// Sign-in with a passkey alone, before there is a Gradey ID session.
+    func signInOptions() async throws -> PasskeyCeremony<PasskeyRequestOptions>
+    func finishSignIn(challengeID: String, credential: PasskeyAssertionCredential) async throws -> PasskeySignInResponse
 }
 
 final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
@@ -250,36 +309,31 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
         try await send(ActionBody(action: "status"), gradeySession: gradeySession)
     }
 
-    func registrationOptions(
-        linkedAccountID: String,
-        gradeySession: GradeyAuthSession
-    ) async throws -> PasskeyCeremony<PasskeyCreationOptions> {
-        try await send(
-            RegisterOptionsBody(linkedAccountId: linkedAccountID),
-            gradeySession: gradeySession
-        )
+    func registrationOptions(gradeySession: GradeyAuthSession) async throws -> PasskeyCeremony<PasskeyCreationOptions> {
+        try await send(ActionBody(action: "register-options"), gradeySession: gradeySession)
     }
 
     func finishRegistration(
         challengeID: String,
         credential: PasskeyRegistrationCredential,
-        tokenPayload: ProviderSecretSanitizer.SchoolPayload,
-        gradeySession: GradeyAuthSession
-    ) async throws -> SchoolPasskey {
-        let response: RegisteredResponse = try await send(
-            RegisterVerifyBody(challengeId: challengeID, response: credential, tokenPayload: tokenPayload),
-            gradeySession: gradeySession
-        )
-        return response.passkey
-    }
-
-    func rearm(
-        passkeyID: String,
-        tokenPayload: ProviderSecretSanitizer.SchoolPayload,
+        school: ParkedSchoolTokens?,
         gradeySession: GradeyAuthSession
     ) async throws -> Bool {
-        let response: RearmResponse = try await send(
-            RearmBody(passkeyId: passkeyID, tokenPayload: tokenPayload),
+        let response: RegisteredResponse = try await send(
+            RegisterVerifyBody(
+                challengeId: challengeID,
+                response: credential,
+                linkedAccountId: school?.linkedAccountID,
+                tokenPayload: school?.payload
+            ),
+            gradeySession: gradeySession
+        )
+        return response.armed ?? false
+    }
+
+    func arm(_ school: ParkedSchoolTokens, gradeySession: GradeyAuthSession) async throws -> Bool {
+        let response: ArmResponse = try await send(
+            ArmBody(linkedAccountId: school.linkedAccountID, tokenPayload: school.payload),
             gradeySession: gradeySession
         )
         return response.armed
@@ -294,26 +348,12 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
         credential: PasskeyAssertionCredential,
         gradeySession: GradeyAuthSession
     ) async throws -> RestoredSchoolSignIn {
-        let response: RestoredResponse = try await send(
-            RestoreVerifyBody(challengeId: challengeID, response: credential),
+        let response: HandoverResponse = try await send(
+            AssertionBody(action: "restore-verify", challengeId: challengeID, response: credential),
             gradeySession: gradeySession
         )
-        let school = response.school
-        guard school.provider == "bakalari",
-              !school.accessToken.isEmpty,
-              !school.refreshToken.isEmpty
-        else {
-            throw SchoolPasskeyError.notReady
-        }
-        return RestoredSchoolSignIn(
-            accessToken: school.accessToken,
-            refreshToken: school.refreshToken,
-            tokenType: school.tokenType?.isEmpty == false ? school.tokenType! : "Bearer",
-            // Unknown expiry: treat it as expired so the first request refreshes.
-            expiresAt: school.expiresAt.flatMap(Self.parseDate) ?? Date(),
-            baseURL: school.baseURL,
-            account: response.linkedAccount
-        )
+        guard let restored = response.restored else { throw SchoolPasskeyError.notReady }
+        return restored
     }
 
     func deletePasskey(id: String, gradeySession: GradeyAuthSession) async throws -> String? {
@@ -324,10 +364,45 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
         return response.credentialId
     }
 
+    func signInOptions() async throws -> PasskeyCeremony<PasskeyRequestOptions> {
+        let data = try await sendData(ActionBody(action: "options"), function: "passkey-sign-in", gradeySession: nil)
+        return try decoder.decode(PasskeyCeremony<PasskeyRequestOptions>.self, from: data)
+    }
+
+    func finishSignIn(challengeID: String, credential: PasskeyAssertionCredential) async throws -> PasskeySignInResponse {
+        let data = try await sendData(
+            AssertionBody(action: "verify", challengeId: challengeID, response: credential),
+            function: "passkey-sign-in",
+            gradeySession: nil
+        )
+        // The session goes to the Gradey ID client as GoTrue sent it.
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let session = object["session"] as? [String: Any]
+        else {
+            throw SchoolPasskeyError.server(AppL10n.string("gradey.account.error.invalidResponse"))
+        }
+        let sessionData = try JSONSerialization.data(withJSONObject: session)
+        let response = try decoder.decode(HandoverResponse.self, from: data)
+        let restored = response.restored
+        let problem: SchoolPasskeyError? = restored == nil
+            ? SchoolPasskeyError(code: response.schoolStatus ?? "passkey_not_ready", message: nil)
+            : nil
+        return PasskeySignInResponse(gradeySession: sessionData, school: restored, schoolProblem: problem)
+    }
+
     private func send<Body: Encodable, Response: Decodable>(
         _ body: Body,
         gradeySession: GradeyAuthSession
     ) async throws -> Response {
+        let data = try await sendData(body, function: "school-passkeys", gradeySession: gradeySession)
+        return try decoder.decode(Response.self, from: data)
+    }
+
+    private func sendData<Body: Encodable>(
+        _ body: Body,
+        function: String,
+        gradeySession: GradeyAuthSession?
+    ) async throws -> Data {
         guard let configuration, configuration.isConfigured else {
             throw SchoolPasskeyError.unavailable
         }
@@ -335,14 +410,16 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
         // Belt and braces: the bodies are typed and carry no password field,
         // but nothing that looks like one may ever leave the device.
         guard !Self.containsPasswordField(data) else {
-            assertionFailure("A school passkey request carried a password field")
+            assertionFailure("A passkey request carried a password field")
             throw SchoolPasskeyError.passwordRequired
         }
 
-        var request = URLRequest(url: configuration.url.appending(path: "functions/v1/school-passkeys"))
+        var request = URLRequest(url: configuration.url.appending(path: "functions/v1/\(function)"))
         request.httpMethod = "POST"
         request.setValue(configuration.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue(gradeySession.authorizationHeader, forHTTPHeaderField: "Authorization")
+        if let gradeySession {
+            request.setValue(gradeySession.authorizationHeader, forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.setValue("tokens-only-v1", forHTTPHeaderField: "x-gradey-provider-session")
@@ -356,7 +433,7 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
             let envelope = try? decoder.decode(ErrorEnvelope.self, from: responseData)
             throw SchoolPasskeyError(code: envelope?.code, message: envelope?.error)
         }
-        return try decoder.decode(Response.self, from: responseData)
+        return responseData
     }
 
     /// True when any key in the JSON names a password.
@@ -379,7 +456,7 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
         return false
     }
 
-    private static func parseDate(_ value: String) -> Date? {
+    fileprivate static func parseDate(_ value: String) -> Date? {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value)
@@ -389,26 +466,22 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
         let action: String
     }
 
-    private struct RegisterOptionsBody: Encodable {
-        let action = "register-options"
-        let linkedAccountId: String
-    }
-
     private struct RegisterVerifyBody: Encodable {
         let action = "register-verify"
         let challengeId: String
         let response: PasskeyRegistrationCredential
+        let linkedAccountId: String?
+        let tokenPayload: ProviderSecretSanitizer.SchoolPayload?
+    }
+
+    private struct ArmBody: Encodable {
+        let action = "arm"
+        let linkedAccountId: String
         let tokenPayload: ProviderSecretSanitizer.SchoolPayload
     }
 
-    private struct RearmBody: Encodable {
-        let action = "rearm"
-        let passkeyId: String
-        let tokenPayload: ProviderSecretSanitizer.SchoolPayload
-    }
-
-    private struct RestoreVerifyBody: Encodable {
-        let action = "restore-verify"
+    private struct AssertionBody: Encodable {
+        let action: String
         let challengeId: String
         let response: PasskeyAssertionCredential
     }
@@ -419,25 +492,46 @@ final class SupabaseSchoolPasskeyClient: SchoolPasskeyClient {
     }
 
     private struct RegisteredResponse: Decodable {
-        let passkey: SchoolPasskey
+        let armed: Bool?
     }
 
-    private struct RearmResponse: Decodable {
+    private struct ArmResponse: Decodable {
         let armed: Bool
     }
 
-    private struct RestoredResponse: Decodable {
+    /// A school sign-in handed over by `restore-verify` or `passkey-sign-in`.
+    private struct HandoverResponse: Decodable {
         struct School: Decodable {
             let provider: String
-            let baseURL: URL
+            let baseURL: URL?
             let accessToken: String
             let refreshToken: String
             let tokenType: String?
             let expiresAt: String?
         }
 
-        let school: School
-        let linkedAccount: LinkedAccount
+        let school: School?
+        let linkedAccount: LinkedAccount?
+        let schoolStatus: String?
+
+        var restored: RestoredSchoolSignIn? {
+            guard let school, let linkedAccount, let baseURL = school.baseURL,
+                  school.provider == "bakalari",
+                  !school.accessToken.isEmpty,
+                  !school.refreshToken.isEmpty
+            else {
+                return nil
+            }
+            return RestoredSchoolSignIn(
+                accessToken: school.accessToken,
+                refreshToken: school.refreshToken,
+                tokenType: school.tokenType?.isEmpty == false ? school.tokenType! : "Bearer",
+                // Unknown expiry: treat it as expired so the first request refreshes.
+                expiresAt: school.expiresAt.flatMap(SupabaseSchoolPasskeyClient.parseDate) ?? Date(),
+                baseURL: baseURL,
+                account: linkedAccount
+            )
+        }
     }
 
     private struct DeletedResponse: Decodable {
@@ -519,7 +613,8 @@ final class PlatformPasskeyAuthenticator: PasskeyAuthenticating {
         )
         let request = provider.createCredentialAssertionRequest(challenge: challenge)
         request.userVerificationPreference = .required
-        // Only this Gradey ID's school passkeys, never a browser's web passkey.
+        // The person's passkeys when signed in to Gradey ID; empty lets the
+        // passkey manager offer the Gradey passkey it holds.
         request.allowedCredentials = (options.allowCredentials ?? []).compactMap { descriptor in
             Base64URL.decode(descriptor.id).map(ASAuthorizationPlatformPublicKeyCredentialDescriptor.init(credentialID:))
         }
@@ -634,7 +729,10 @@ private final class AuthorizationRun: NSObject, ASAuthorizationControllerDelegat
 
 @MainActor
 final class SchoolPasskeyRepository {
+    /// Devices without the school password only tell the server they are in use.
     static let checkInInterval: TimeInterval = 12 * 60 * 60
+    /// Opening the app often in a row checks the waiting sign-in once.
+    static let armCheckInterval: TimeInterval = 60
     private static let checkInKey = "gradey.schoolPasskeys.lastCheckIn"
 
     private let client: any SchoolPasskeyClient
@@ -643,6 +741,8 @@ final class SchoolPasskeyRepository {
     private let bakalariClient: any BakalariClient
     private let defaults: UserDefaults
     private let dateProvider: () -> Date
+    private var lastArmCheck: Date?
+    private var armTask: Task<Bool, Never>?
 
     init(
         client: any SchoolPasskeyClient,
@@ -666,32 +766,27 @@ final class SchoolPasskeyRepository {
     }
 
     /// Whether the school step on a new device should offer a passkey.
-    func hasReadyPasskey() async -> Bool {
+    func hasReadySignIn() async -> Bool {
         guard (try? authClient.bootstrapSession()) != nil else { return false }
-        return (try? await status())?.hasReadyPasskey ?? false
+        return (try? await status())?.hasReadySignIn ?? false
     }
 
-    /// Creates the passkey first (Face ID / Touch ID), then signs in to the
-    /// school on this device for a new token family and parks only those tokens.
-    func create(for session: StoredSession) async throws -> SchoolPasskey {
-        guard session.provider == .bakalari else { throw SchoolPasskeyError.unsupportedSchool }
-        guard let linkedAccountID = session.linkedAccountID else { throw SchoolPasskeyError.schoolNotLinked }
-        guard Self.hasPassword(session) else { throw SchoolPasskeyError.passwordRequired }
-
+    /// Makes the person's Gradey passkey (Face ID / Touch ID). On a device with
+    /// the school password it also signs in to the school for a new token
+    /// family and parks only those tokens, ready for a new device.
+    func create(for session: StoredSession?) async throws {
         let gradeySession = try await authClient.validSession()
-        let ceremony = try await client.registrationOptions(
-            linkedAccountID: linkedAccountID,
-            gradeySession: gradeySession
-        )
+        let ceremony = try await client.registrationOptions(gradeySession: gradeySession)
         let credential = try await authenticator.register(ceremony.options)
         do {
-            let tokens = try await makeRestorePayload(from: session)
-            return try await client.finishRegistration(
+            let school = await parkableSchoolTokens(for: session)
+            _ = try await client.finishRegistration(
                 challengeID: ceremony.challengeId,
                 credential: credential,
-                tokenPayload: tokens,
+                school: school,
                 gradeySession: gradeySession
             )
+            lastArmCheck = dateProvider()
         } catch {
             // The server never stored it, so the passkey on this device leads nowhere.
             await authenticator.forget(credentialID: credential.id)
@@ -699,7 +794,7 @@ final class SchoolPasskeyRepository {
         }
     }
 
-    /// Proves a school passkey and takes over the school sign-in parked for it.
+    /// Proves one of the person's passkeys and takes over the waiting school sign-in.
     func restore() async throws -> RestoredSchoolSignIn {
         let gradeySession = try await authClient.validSession()
         let ceremony = try await client.restoreOptions(gradeySession: gradeySession)
@@ -711,17 +806,39 @@ final class SchoolPasskeyRepository {
         )
     }
 
-    func delete(_ passkey: SchoolPasskey) async throws {
+    /// Signs in to Gradey ID with a passkey alone (a new device, no Apple
+    /// sign-in), and takes the waiting school sign-in when there is one.
+    func signInWithPasskey() async throws -> PasskeySignInOutcome {
+        let ceremony = try await client.signInOptions()
+        let assertion = try await authenticator.assert(ceremony.options)
+        let response: PasskeySignInResponse
+        do {
+            response = try await client.finishSignIn(challengeID: ceremony.challengeId, credential: assertion)
+        } catch SchoolPasskeyError.unknownPasskey {
+            // Gradey no longer has it: let the passkey manager forget it too.
+            await authenticator.forget(credentialID: assertion.id)
+            throw SchoolPasskeyError.unknownPasskey
+        }
+        _ = try authClient.adoptPasskeySession(response.gradeySession)
+        return PasskeySignInOutcome(school: response.school, schoolProblem: response.schoolProblem)
+    }
+
+    func delete(_ passkey: GradeyPasskey) async throws {
         let gradeySession = try await authClient.validSession()
         if let credentialID = try await client.deletePasskey(id: passkey.id, gradeySession: gradeySession) {
             await authenticator.forget(credentialID: credentialID)
         }
     }
 
-    /// Tells the server this Gradey ID is still in use and, on a device that
-    /// holds the school password, parks a new sign-in for a passkey that
-    /// handed its last one to a new device. At most every 12 hours.
-    func checkInIfDue(session: StoredSession?) async {
+    /// Called whenever the app opens. A device with the school password parks
+    /// a new school sign-in when the last one was used (the server's status
+    /// call also tells it this Gradey ID is in use). Other devices just check
+    /// in every 12 hours.
+    func refreshOnOpen(session: StoredSession?) async {
+        if Self.canPark(session) {
+            _ = await armIfNeeded(session: session)
+            return
+        }
         let now = dateProvider()
         if let last = defaults.object(forKey: Self.checkInKey) as? Date,
            last <= now,
@@ -730,44 +847,64 @@ final class SchoolPasskeyRepository {
         }
         guard (try? authClient.bootstrapSession()) != nil,
               let gradeySession = try? await authClient.validSession(),
-              let status = try? await client.status(gradeySession: gradeySession)
+              (try? await client.status(gradeySession: gradeySession)) != nil
         else {
             return
         }
         defaults.set(now, forKey: Self.checkInKey)
-        _ = await rearmIfWaiting(status: status, session: session, gradeySession: gradeySession)
     }
 
-    /// Re-arms this school account's passkey right away when it waits for a
-    /// device with the password and this is one. Settings calls it on open, so
-    /// the 12-hour check-in throttle doesn't keep the passkey waiting.
-    /// Returns whether a new token family was parked.
-    func rearmIfWaiting(status: SchoolPasskeyStatus, session: StoredSession?) async -> Bool {
-        guard let gradeySession = try? await authClient.validSession() else { return false }
-        return await rearmIfWaiting(status: status, session: session, gradeySession: gradeySession)
+    /// Parks a new school sign-in when the person has a passkey, none waits for
+    /// this school account, and this device has the password. `force` skips the
+    /// one-minute throttle (Settings, the silent push). Returns whether it parked one.
+    @discardableResult
+    func armIfNeeded(session: StoredSession?, force: Bool = false) async -> Bool {
+        guard Self.canPark(session), (try? authClient.bootstrapSession()) != nil else { return false }
+        if let armTask { return await armTask.value }
+        let now = dateProvider()
+        if !force, let lastArmCheck, now.timeIntervalSince(lastArmCheck) < Self.armCheckInterval {
+            return false
+        }
+        lastArmCheck = now
+        let task = Task { await self.performArm(session: session) }
+        armTask = task
+        let parked = await task.value
+        armTask = nil
+        return parked
     }
 
-    private func rearmIfWaiting(
-        status: SchoolPasskeyStatus,
-        session: StoredSession?,
-        gradeySession: GradeyAuthSession
-    ) async -> Bool {
-        guard status.available,
-              let session,
-              session.provider == .bakalari,
-              Self.hasPassword(session),
-              let passkey = status.passkey(for: session.linkedAccountID),
-              !passkey.ready,
-              let tokens = try? await makeRestorePayload(from: session)
+    private func performArm(session: StoredSession?) async -> Bool {
+        guard let gradeySession = try? await authClient.validSession(),
+              let status = try? await client.status(gradeySession: gradeySession),
+              status.hasPasskey,
+              let slot = status.signIn(for: session?.linkedAccountID),
+              !slot.ready,
+              let school = await parkableSchoolTokens(for: session)
         else {
             return false
         }
-        return (try? await client.rearm(passkeyID: passkey.id, tokenPayload: tokens, gradeySession: gradeySession)) ?? false
+        return (try? await client.arm(school, gradeySession: gradeySession)) ?? false
+    }
+
+    /// This device can make school sign-ins to park: Bakaláři, linked to the
+    /// Gradey ID, and the password is here.
+    static func canPark(_ session: StoredSession?) -> Bool {
+        guard let session, session.provider == .bakalari, session.linkedAccountID != nil else { return false }
+        return hasPassword(session)
     }
 
     static func hasPassword(_ session: StoredSession) -> Bool {
         guard let credentials = session.bakalari else { return false }
         return !credentials.username.isEmpty && !credentials.password.isEmpty
+    }
+
+    private func parkableSchoolTokens(for session: StoredSession?) async -> ParkedSchoolTokens? {
+        guard let session, Self.canPark(session), let linkedAccountID = session.linkedAccountID,
+              let payload = try? await makeRestorePayload(from: session)
+        else {
+            return nil
+        }
+        return ParkedSchoolTokens(linkedAccountID: linkedAccountID, payload: payload)
     }
 
     /// Signs in to the school on this device for a token family of its own.
@@ -805,28 +942,73 @@ final class SchoolPasskeyRepository {
     }
 }
 
+/// Where the app offers signing in with a passkey alone.
+enum PasskeySignInAvailability {
+    /// The passkey button on the Gradey ID step. The server lets only listed
+    /// people sign in with a passkey for now, so App Store builds don't show
+    /// it yet; TestFlight and debug builds do.
+    static func showsOnWelcome() async -> Bool {
+        #if DEBUG
+        return true
+        #else
+        guard let result = try? await AppTransaction.shared,
+              case .verified(let transaction) = result
+        else {
+            return false
+        }
+        return transaction.environment == .sandbox
+        #endif
+    }
+}
+
+/// The silent push the server sends after a waiting school sign-in was used:
+/// a device with the password parks a new one in the background.
+@MainActor
+final class SchoolSignInRearm {
+    static let shared = SchoolSignInRearm()
+
+    private var handler: (() async -> Bool)?
+
+    func install(_ handler: @escaping () async -> Bool) {
+        self.handler = handler
+    }
+
+    nonisolated static func isRearmPush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        ((userInfo["gradey"] as? [String: Any])?["rearm"] as? String) == "school-sign-in"
+    }
+
+    /// Returns whether a new sign-in was parked.
+    func run() async -> Bool {
+        await handler?() ?? false
+    }
+}
+
 // MARK: - Demo
 
 /// Server stand-in for previews and `-uiTestingMockAPI` runs.
 final class MockSchoolPasskeyClient: SchoolPasskeyClient {
-    private var passkeys: [SchoolPasskey]
+    private var passkeys: [GradeyPasskey]
+    private var signIns: [SchoolSignInSlot]
     private let account: LinkedAccount?
     private let restoreBaseURL: URL
 
-    init(passkeys: [SchoolPasskey] = [], account: LinkedAccount? = nil, restoreBaseURL: URL) {
+    init(
+        passkeys: [GradeyPasskey] = [],
+        signIns: [SchoolSignInSlot] = [],
+        account: LinkedAccount? = nil,
+        restoreBaseURL: URL
+    ) {
         self.passkeys = passkeys
+        self.signIns = signIns
         self.account = account
         self.restoreBaseURL = restoreBaseURL
     }
 
     func status(gradeySession: GradeyAuthSession) async throws -> SchoolPasskeyStatus {
-        SchoolPasskeyStatus(available: true, passkeys: passkeys)
+        SchoolPasskeyStatus(available: true, passkeys: passkeys, signIns: signIns)
     }
 
-    func registrationOptions(
-        linkedAccountID: String,
-        gradeySession: GradeyAuthSession
-    ) async throws -> PasskeyCeremony<PasskeyCreationOptions> {
+    func registrationOptions(gradeySession: GradeyAuthSession) async throws -> PasskeyCeremony<PasskeyCreationOptions> {
         PasskeyCeremony(
             challengeId: "mock-register",
             options: PasskeyCreationOptions(
@@ -840,51 +1022,32 @@ final class MockSchoolPasskeyClient: SchoolPasskeyClient {
     func finishRegistration(
         challengeID: String,
         credential: PasskeyRegistrationCredential,
-        tokenPayload: ProviderSecretSanitizer.SchoolPayload,
-        gradeySession: GradeyAuthSession
-    ) async throws -> SchoolPasskey {
-        let accountID = account?.id ?? "mock-account"
-        let passkey = SchoolPasskey(
-            id: UUID().uuidString.lowercased(),
-            linkedAccountID: accountID,
-            displayName: account?.displayName,
-            schoolName: account?.schoolName,
-            ready: true,
-            createdAt: Date(),
-            lastUsedAt: nil
-        )
-        passkeys.removeAll { $0.linkedAccountID == accountID }
-        passkeys.append(passkey)
-        return passkey
-    }
-
-    func rearm(
-        passkeyID: String,
-        tokenPayload: ProviderSecretSanitizer.SchoolPayload,
+        school: ParkedSchoolTokens?,
         gradeySession: GradeyAuthSession
     ) async throws -> Bool {
-        guard let index = passkeys.firstIndex(where: { $0.id == passkeyID }), !passkeys[index].ready else {
+        passkeys.append(GradeyPasskey(
+            id: UUID().uuidString.lowercased(),
+            createdFrom: "app",
+            createdAt: Date(),
+            lastUsedAt: nil
+        ))
+        guard let school else { return false }
+        setReady(true, for: school.linkedAccountID)
+        return true
+    }
+
+    func arm(_ school: ParkedSchoolTokens, gradeySession: GradeyAuthSession) async throws -> Bool {
+        guard !passkeys.isEmpty, signIns.first(where: { $0.linkedAccountID == school.linkedAccountID })?.ready != true
+        else {
             return false
         }
-        let old = passkeys[index]
-        passkeys[index] = SchoolPasskey(
-            id: old.id,
-            linkedAccountID: old.linkedAccountID,
-            displayName: old.displayName,
-            schoolName: old.schoolName,
-            ready: true,
-            createdAt: old.createdAt,
-            lastUsedAt: old.lastUsedAt
-        )
+        setReady(true, for: school.linkedAccountID)
         return true
     }
 
     func restoreOptions(gradeySession: GradeyAuthSession) async throws -> PasskeyCeremony<PasskeyRequestOptions> {
-        guard passkeys.contains(where: \.ready) else { throw SchoolPasskeyError.noReadyPasskey }
-        return PasskeyCeremony(
-            challengeId: "mock-restore",
-            options: PasskeyRequestOptions(challenge: "bW9jaw", rpId: PlatformPasskeyAuthenticator.defaultRelyingParty)
-        )
+        guard !passkeys.isEmpty, signIns.contains(where: \.ready) else { throw SchoolPasskeyError.noReadyPasskey }
+        return Self.requestCeremony
     }
 
     func finishRestore(
@@ -892,7 +1055,48 @@ final class MockSchoolPasskeyClient: SchoolPasskeyClient {
         credential: PasskeyAssertionCredential,
         gradeySession: GradeyAuthSession
     ) async throws -> RestoredSchoolSignIn {
-        guard let account else { throw SchoolPasskeyError.noReadyPasskey }
+        guard let restored = takeSignIn() else { throw SchoolPasskeyError.notReady }
+        return restored
+    }
+
+    func deletePasskey(id: String, gradeySession: GradeyAuthSession) async throws -> String? {
+        passkeys.removeAll { $0.id == id }
+        if passkeys.isEmpty {
+            signIns = signIns.map { slot in
+                SchoolSignInSlot(
+                    linkedAccountID: slot.linkedAccountID,
+                    displayName: slot.displayName,
+                    schoolName: slot.schoolName,
+                    ready: false,
+                    lastUsedAt: slot.lastUsedAt
+                )
+            }
+        }
+        return nil
+    }
+
+    func signInOptions() async throws -> PasskeyCeremony<PasskeyRequestOptions> {
+        Self.requestCeremony
+    }
+
+    func finishSignIn(challengeID: String, credential: PasskeyAssertionCredential) async throws -> PasskeySignInResponse {
+        guard !passkeys.isEmpty else { throw SchoolPasskeyError.unknownPasskey }
+        let restored = takeSignIn()
+        return PasskeySignInResponse(
+            gradeySession: Data("{}".utf8),
+            school: restored,
+            schoolProblem: restored == nil ? .notReady : nil
+        )
+    }
+
+    private static let requestCeremony = PasskeyCeremony(
+        challengeId: "mock-restore",
+        options: PasskeyRequestOptions(challenge: "bW9jaw", rpId: PlatformPasskeyAuthenticator.defaultRelyingParty)
+    )
+
+    private func takeSignIn() -> RestoredSchoolSignIn? {
+        guard let account, let slot = signIns.first(where: \.ready) else { return nil }
+        setReady(false, for: slot.linkedAccountID)
         return RestoredSchoolSignIn(
             accessToken: "mock-passkey-access",
             refreshToken: "mock-passkey-refresh",
@@ -903,9 +1107,25 @@ final class MockSchoolPasskeyClient: SchoolPasskeyClient {
         )
     }
 
-    func deletePasskey(id: String, gradeySession: GradeyAuthSession) async throws -> String? {
-        passkeys.removeAll { $0.id == id }
-        return nil
+    private func setReady(_ ready: Bool, for linkedAccountID: String) {
+        if let index = signIns.firstIndex(where: { $0.linkedAccountID == linkedAccountID }) {
+            let old = signIns[index]
+            signIns[index] = SchoolSignInSlot(
+                linkedAccountID: old.linkedAccountID,
+                displayName: old.displayName,
+                schoolName: old.schoolName,
+                ready: ready,
+                lastUsedAt: ready ? old.lastUsedAt : Date()
+            )
+        } else {
+            signIns.append(SchoolSignInSlot(
+                linkedAccountID: linkedAccountID,
+                displayName: account?.displayName,
+                schoolName: account?.schoolName,
+                ready: ready,
+                lastUsedAt: nil
+            ))
+        }
     }
 }
 

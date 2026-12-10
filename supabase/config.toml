@@ -75,3 +75,6 @@ verify_jwt = true
 
 [functions.keep-school-passkeys-alive]
 verify_jwt = false
+
+[functions.passkey-sign-in]
+verify_jwt = false

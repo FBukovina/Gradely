@@ -19,7 +19,7 @@ export const RESTORE_LEASE_MS = 2 * 60 * 1000;
 export const RESTORE_STALE_AFTER_MS = 180 * 24 * 60 * 60 * 1000;
 
 export interface LeasedRestoreFamily {
-  passkey_id: string;
+  slot_id: string;
   user_id: string;
   secret_id: string;
 }
@@ -28,8 +28,8 @@ export interface KeepAliveStore {
   dropStale(checkedInBeforeIso: string): Promise<number>;
   lease(limit: number, refreshedBeforeIso: string, leaseUntilIso: string): Promise<LeasedRestoreFamily[]>;
   readSecret(secretId: string): Promise<Record<string, unknown> | null>;
-  finish(passkeyId: string, secretId: string, payload: Record<string, unknown>): Promise<boolean>;
-  disarm(passkeyId: string, secretId: string, reason: string): Promise<boolean>;
+  finish(slotId: string, secretId: string, payload: Record<string, unknown>): Promise<boolean>;
+  disarm(slotId: string, secretId: string, reason: string): Promise<boolean>;
 }
 
 export interface KeepAliveOutcome {
@@ -62,7 +62,7 @@ export async function keepSchoolPasskeysAlive(deps: {
       const secret = await store.readSecret(family.secret_id);
       const refreshToken = typeof secret?.refreshToken === "string" ? secret.refreshToken : "";
       if (!secret || secret.provider !== "bakalari" || !refreshToken) {
-        await store.disarm(family.passkey_id, family.secret_id, "unusable");
+        await store.disarm(family.slot_id, family.secret_id, "unusable");
         outcome.rejected += 1;
         continue;
       }
@@ -76,7 +76,7 @@ export async function keepSchoolPasskeysAlive(deps: {
         tokenType: tokens.tokenType || "Bearer",
         expiresAt: new Date(refreshedAt.getTime() + tokens.expiresIn * 1000).toISOString(),
       };
-      if (await store.finish(family.passkey_id, family.secret_id, payload)) {
+      if (await store.finish(family.slot_id, family.secret_id, payload)) {
         outcome.refreshed += 1;
       } else {
         // Handed over or replaced meanwhile. The school now holds tokens newer
@@ -85,7 +85,7 @@ export async function keepSchoolPasskeysAlive(deps: {
       }
     } catch (error) {
       if (isProviderAuthenticationError(error)) {
-        await store.disarm(family.passkey_id, family.secret_id, "refresh_rejected");
+        await store.disarm(family.slot_id, family.secret_id, "refresh_rejected");
         outcome.rejected += 1;
       } else {
         outcome.failed += 1;

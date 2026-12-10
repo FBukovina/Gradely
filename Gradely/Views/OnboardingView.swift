@@ -306,6 +306,9 @@ struct OnboardingView: View {
             journey: journey,
             accountIntent: viewModel.accountIntent,
             authClient: gradeyAuthClient,
+            passkeySignIn: schoolPasskeyRepository == nil ? nil : {
+                try await completePasskeyOnlySignIn()
+            },
             onContinueWithoutAccount: {
                 Task { await chooseGuestMode() }
             },
@@ -334,9 +337,23 @@ struct OnboardingView: View {
     private var schoolPasskeySignInOffer: SchoolPasskeySignInOffer? {
         guard viewModel.accountMode == .gradeyID, let schoolPasskeyRepository else { return nil }
         return SchoolPasskeySignInOffer(
-            isAvailable: { await schoolPasskeyRepository.hasReadyPasskey() },
+            isAvailable: { await schoolPasskeyRepository.hasReadySignIn() },
             signIn: { try await completePasskeySignIn(using: schoolPasskeyRepository) }
         )
+    }
+
+    /// A passkey alone on the account step: Gradey ID, and the school too when a
+    /// sign-in was waiting. Then it goes on like a returning user's sign-in;
+    /// without a school sign-in the school step comes next.
+    private func completePasskeyOnlySignIn() async throws {
+        guard let schoolPasskeyRepository else { throw SchoolPasskeyError.unavailable }
+        let outcome = try await schoolPasskeyRepository.signInWithPasskey()
+        if let restored = outcome.school {
+            let session = try repository.restorePasskeySignIn(restored)
+            linkedAccountRepository.rememberAccount(restored.account)
+            schoolLabel = schoolDisplayName(session)
+        }
+        await completeGradeyIDSignIn()
     }
 
     /// The school account is already linked to this Gradey ID, and the passkey

@@ -13,6 +13,7 @@ import type {
   SubjectInfo,
   TimetableEntityRef,
   TimetableWeek,
+  UnassignedAbsenceDay,
 } from "./types.ts";
 import { mondayOfWeek, shiftIsoDays } from "./schoolMath.ts";
 
@@ -23,14 +24,6 @@ export interface AbsenceTerm {
   end: string;
   /** Mondays of every week from start through end. */
   weekStarts: string[];
-}
-
-export interface UnassignedAbsenceDay {
-  date: string;
-  /** Lessons missed that day by Bakaláři's count. */
-  missedLessons: number;
-  /** The day's taught lessons, any of which could be the missed ones. */
-  lessons: { hour: string; subject: string }[];
 }
 
 export interface AbsenceSubjectEstimate {

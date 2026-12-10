@@ -163,6 +163,13 @@ const catalogs = {
     "absence.empty.days": "No daily absence records.",
     "absence.empty.months": "No monthly absence records.",
     "absence.totalRow": "Total",
+    "absence.subjects.calculating": "Calculating subject absence from the timetable…",
+    "absence.subjects.error.title": "Could not calculate subject absence",
+    "absence.subjects.error.noTimetable": "The timetable could not be loaded, so subject absence cannot be calculated.",
+    "absence.subjects.partial.warning": "Some timetable weeks could not be loaded. This is a partial estimate.",
+    "absence.partialDays.title": "Exact lessons needed",
+    "absence.partialDays.message": "Days with partial absence: {count}. The timetable can't tell which lessons were missed, so they aren't counted in any subject.",
+    "absence.partialDays.row": "{date}: {missed} of {total} lessons",
 
     // Homework
     "homework.filter.open": "To do",
@@ -502,6 +509,13 @@ const catalogs = {
     "absence.empty.days": "Zatím žádné denní záznamy absence.",
     "absence.empty.months": "Zatím žádné měsíční záznamy absence.",
     "absence.totalRow": "Celkem",
+    "absence.subjects.calculating": "Počítám zameškanost z rozvrhu…",
+    "absence.subjects.error.title": "Zameškanost v předmětech se nepodařilo dopočítat",
+    "absence.subjects.error.noTimetable": "Rozvrh se nepodařilo načíst, takže zameškanost v předmětech nejde dopočítat.",
+    "absence.subjects.partial.warning": "Některé týdny rozvrhu se nepodařilo načíst. Výsledek je částečný odhad.",
+    "absence.partialDays.title": "Chybí přesné hodiny",
+    "absence.partialDays.message": "Dny s částečnou absencí: {count}. Z rozvrhu nejde poznat, které hodiny to byly, takže se do předmětů nezapočítaly.",
+    "absence.partialDays.row": "{date}: {missed} z {total} hodin",
 
     // Homework
     "homework.filter.open": "Ke splnění",

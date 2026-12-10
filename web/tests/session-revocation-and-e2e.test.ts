@@ -424,6 +424,10 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
         expect(r.status).toBe(200);
       }
       expect(refreshCallCount).toBe(1);
+      // The school publishes absence per subject, so nothing is estimated.
+      const absenceBody = (await parallelResponses[1]!.json()) as Record<string, any>;
+      expect(absenceBody.subjectsSource).toBe("school");
+      expect(absenceBody.absencesPerSubject).toHaveLength(1);
 
       // 8. Mobile Linked Devices list & cross-user isolation
       const userBList = await app.request("https://web.gradey.app/api/mobile/devices", {

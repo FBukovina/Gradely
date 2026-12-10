@@ -2266,3 +2266,44 @@ a.plain-brand-link {
     grid-template-columns: 1fr;
   }
 }
+
+/* Absence: per-subject estimate from the timetable */
+.absence-estimate-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 2px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.absence-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.absence-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.absence-note-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--accent-orange);
+}
+
+.absence-note-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  color: var(--text-primary);
+}

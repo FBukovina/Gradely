@@ -35,6 +35,7 @@ import {
   type FetchLike,
 } from "./schoolClient.ts";
 import type { TimetableKind } from "../shared/types.ts";
+import { withSubjectAbsence } from "./absenceEstimate.ts";
 import { createAndroidApkResolver } from "./androidDownload.ts";
 import { mondayOfWeek, pragueDateString, shiftIsoDays } from "../shared/schoolMath.ts";
 import { mountConnectorRoutes, type ConnectorOptions } from "./connector/routes.ts";
@@ -934,10 +935,12 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     }),
   );
 
+  // With per-subject rows estimated from the timetable when the school hides
+  // them; the overview leaves that out to stay fast.
   app.get("/api/school/absences", (c) =>
     withWebSession(c, async (auth, now) => {
       const absences = await schoolProxy.fetchAbsences(auth.record, now);
-      return c.json(absences);
+      return c.json(await withSubjectAbsence(schoolProxy, auth.record, absences, now));
     }),
   );
 

@@ -107,10 +107,27 @@ export interface AbsencePerSubject {
   distanceTeaching: number;
 }
 
+/** Where per-subject absence comes from: Bakaláři, an estimate from the timetable, or nowhere. */
+export type AbsenceSubjectsSource = "school" | "timetable" | "unavailable";
+
+export interface UnassignedAbsenceDay {
+  date: string;
+  /** Lessons missed that day by Bakaláři's count. */
+  missedLessons: number;
+  /** The day's taught lessons, any of which could be the missed ones. */
+  lessons: { hour: string; subject: string }[];
+}
+
 export interface AbsenceSnapshot {
   percentageThreshold: number | null;
   absences: AbsenceDay[];
   absencesPerSubject: AbsencePerSubject[];
+  /** Set by /api/school/absences, which estimates the subjects when the school hides them. */
+  subjectsSource?: AbsenceSubjectsSource;
+  /** Days missed only in part, left out of the estimate. */
+  unassignedDays?: UnassignedAbsenceDay[];
+  /** Mondays of weeks whose timetable couldn't be loaded for the estimate. */
+  missingWeekStarts?: string[];
 }
 
 export interface TimetableHour {

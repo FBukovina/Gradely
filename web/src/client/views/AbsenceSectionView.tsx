@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   buildSubjectAbsenceRisks,
   normalizeAbsenceThreshold,
@@ -6,14 +6,22 @@ import {
 } from "../../shared/schoolMath.ts";
 import { translate, type WebLocale } from "../../shared/i18n.ts";
 import type { AbsenceSnapshot } from "../../shared/types.ts";
+import { webApi } from "../api.ts";
 import {
   EmptyState,
   formatShortDate,
+  Icon,
   RiskCapsuleBar,
   StatusChip,
 } from "../components/Primitives.tsx";
 
 type AbsenceSegment = "subjects" | "days" | "months";
+
+/** Per-subject absence the server estimates from the timetable for schools that hide it. */
+type SubjectEstimate =
+  | { state: "loading" }
+  | { state: "loaded"; snapshot: AbsenceSnapshot }
+  | { state: "failed" };
 
 interface AbsenceSectionViewProps {
   absences: AbsenceSnapshot;
@@ -31,7 +39,40 @@ export function AbsenceSectionView({ absences, locale }: AbsenceSectionViewProps
     () => normalizeAbsenceThreshold(absences.percentageThreshold),
     [absences.percentageThreshold],
   );
-  const subjectRisks = useMemo(() => buildSubjectAbsenceRisks(absences), [absences]);
+
+  // Like the app: when Bakaláři sends no subjects but lessons were missed,
+  // work them out from the semester's timetable (the overview stays fast).
+  const needsEstimate = absences.absencesPerSubject.length === 0 && totals.total > 0;
+  const absenceKey = useMemo(
+    () => absences.absences.map((d) => `${d.date}:${d.unsolved}:${d.ok}:${d.missed}`).join("|"),
+    [absences.absences],
+  );
+  const [estimate, setEstimate] = useState<SubjectEstimate>({ state: "loading" });
+  const [estimateAttempt, setEstimateAttempt] = useState(0);
+  useEffect(() => {
+    if (!needsEstimate) return;
+    let cancelled = false;
+    setEstimate({ state: "loading" });
+    webApi.fetchAbsences().then(
+      (snapshot) => {
+        if (cancelled) return;
+        setEstimate(
+          snapshot.absencesPerSubject.length > 0 ? { state: "loaded", snapshot } : { state: "failed" },
+        );
+      },
+      () => {
+        if (!cancelled) setEstimate({ state: "failed" });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needsEstimate, absenceKey, estimateAttempt]);
+
+  const subjectSnapshot = needsEstimate && estimate.state === "loaded" ? estimate.snapshot : absences;
+  const subjectRisks = useMemo(() => buildSubjectAbsenceRisks(subjectSnapshot), [subjectSnapshot]);
+  const unassignedDays = subjectSnapshot.unassignedDays ?? [];
+  const missingWeeks = (subjectSnapshot.missingWeekStarts?.length ?? 0) > 0;
 
   const monthRows = useMemo(() => {
     const map = new Map<string, typeof absences.absences>();
@@ -101,7 +142,58 @@ export function AbsenceSectionView({ absences, locale }: AbsenceSectionViewProps
         </div>
       </div>
 
+      {segment === "subjects" && needsEstimate && estimate.state === "loading" && (
+        <div className="absence-estimate-status">
+          <Icon name="refresh-04" size={15} className="spin" color="var(--brand-primary)" />
+          <span>{t("absence.subjects.calculating")}</span>
+        </div>
+      )}
+
+      {segment === "subjects" && needsEstimate && estimate.state === "failed" && (
+        <EmptyState
+          icon="alert-02"
+          title={t("absence.subjects.error.title")}
+          description={t("absence.subjects.error.noTimetable")}
+          actionLabel={t("action.retry")}
+          onAction={() => setEstimateAttempt((n) => n + 1)}
+        />
+      )}
+
+      {segment === "subjects" && needsEstimate && estimate.state === "loaded" && (missingWeeks || unassignedDays.length > 0) && (
+        <div className="absence-notes">
+          {missingWeeks && (
+            <div className="absence-note">
+              <div className="absence-note-title">
+                <Icon name="alert-02" size={15} />
+                <span>{t("absence.subjects.partial.warning")}</span>
+              </div>
+            </div>
+          )}
+          {unassignedDays.length > 0 && (
+            <div className="absence-note">
+              <div className="absence-note-title">
+                <Icon name="information-circle" size={15} />
+                <span>{t("absence.partialDays.title")}</span>
+              </div>
+              <div>{t("absence.partialDays.message", { count: unassignedDays.length })}</div>
+              <div className="absence-note-days tabular">
+                {unassignedDays.map((day) => (
+                  <span key={day.date}>
+                    {t("absence.partialDays.row", {
+                      date: formatShortDate(`${day.date}T12:00:00`, locale),
+                      missed: day.missedLessons,
+                      total: day.lessons.length,
+                    })}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {segment === "subjects" &&
+        (!needsEstimate || estimate.state === "loaded") &&
         (subjectRisks.length === 0 ? (
           <EmptyState icon="calendar-remove-02" title={t("absence.empty.subjects")} />
         ) : (

@@ -735,7 +735,23 @@ final class SchoolPasskeyRepository {
             return
         }
         defaults.set(now, forKey: Self.checkInKey)
+        _ = await rearmIfWaiting(status: status, session: session, gradeySession: gradeySession)
+    }
 
+    /// Re-arms this school account's passkey right away when it waits for a
+    /// device with the password and this is one. Settings calls it on open, so
+    /// the 12-hour check-in throttle doesn't keep the passkey waiting.
+    /// Returns whether a new token family was parked.
+    func rearmIfWaiting(status: SchoolPasskeyStatus, session: StoredSession?) async -> Bool {
+        guard let gradeySession = try? await authClient.validSession() else { return false }
+        return await rearmIfWaiting(status: status, session: session, gradeySession: gradeySession)
+    }
+
+    private func rearmIfWaiting(
+        status: SchoolPasskeyStatus,
+        session: StoredSession?,
+        gradeySession: GradeyAuthSession
+    ) async -> Bool {
         guard status.available,
               let session,
               session.provider == .bakalari,
@@ -744,9 +760,9 @@ final class SchoolPasskeyRepository {
               !passkey.ready,
               let tokens = try? await makeRestorePayload(from: session)
         else {
-            return
+            return false
         }
-        _ = try? await client.rearm(passkeyID: passkey.id, tokenPayload: tokens, gradeySession: gradeySession)
+        return (try? await client.rearm(passkeyID: passkey.id, tokenPayload: tokens, gradeySession: gradeySession)) ?? false
     }
 
     static func hasPassword(_ session: StoredSession) -> Bool {

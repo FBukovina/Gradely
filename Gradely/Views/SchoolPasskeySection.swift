@@ -52,7 +52,13 @@ final class SchoolPasskeysViewModel {
         isLoading = true
         defer { isLoading = false }
         do {
-            status = try await repository.status()
+            let fresh = try await repository.status()
+            status = fresh
+            // A device with the password parks a new sign-in as soon as the
+            // user looks, instead of at the next check-in.
+            if await repository.rearmIfWaiting(status: fresh, session: session) {
+                status = (try? await repository.status()) ?? fresh
+            }
         } catch {
             // Settings stay usable offline; the section just stays hidden.
             if status == nil { status = .unavailable }

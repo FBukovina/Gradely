@@ -107,8 +107,26 @@ export interface SchoolPasskeyContext {
   store: SchoolPasskeyStore;
   rp: PasskeyRelyingParty | null;
   userId: string;
+  /** False while the user is not on the rollout list; see schoolPasskeysAllowedFor. */
+  allowed: boolean;
   now: Date;
   headers: Headers;
+}
+
+/**
+ * Rollout gate, read from SCHOOL_PASSKEY_USER_IDS: a comma-separated list of
+ * Gradey user ids, or "*" for everyone. Unset or empty lets nobody in, so the
+ * feature stays dark until someone is named.
+ */
+export function schoolPasskeysAllowedFor(value: string | undefined, userId: string): boolean {
+  const trimmed = (value ?? "").trim();
+  if (trimmed === "*") return true;
+  const wanted = userId.trim().toLowerCase();
+  if (!wanted) return false;
+  return trimmed
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .some((id) => id === wanted);
 }
 
 export interface SchoolPasskeyResult {
@@ -133,7 +151,7 @@ export async function handleSchoolPasskeyAction(
     return fail(426, "password_not_accepted", "School passwords are never accepted. Update Gradey.");
   }
   const rp = ctx.rp;
-  if (!rp) {
+  if (!rp || !ctx.allowed) {
     return action === "status"
       ? ok({ available: false, passkeys: [] })
       : fail(503, "passkeys_unavailable", "Passkeys are not set up on this server");

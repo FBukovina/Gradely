@@ -3,6 +3,7 @@ import { ProviderAuthenticationError } from "./bakalari-provider-session.ts";
 import { sanitizeProviderSecret } from "./provider-secret.ts";
 import {
   handleSchoolPasskeyAction,
+  schoolPasskeysAllowedFor,
   type LinkedAccountRow,
   type NewSchoolPasskey,
   type SchoolPasskeyChallengeRow,
@@ -203,6 +204,7 @@ function setup() {
         store,
         rp: RP,
         userId,
+        allowed: true,
         now: store.now,
         headers: new Headers(tokensOnly ? { [TOKENS_ONLY_HEADER]: TOKENS_ONLY_VALUE } : {}),
       },
@@ -450,6 +452,41 @@ Deno.test("a family handed over mid-refresh is not written back", async () => {
   });
   equal(outcome.failed, 1, "refresh result dropped");
   equal(store.secrets.size, 0, "nothing parked again");
+});
+
+Deno.test("only users on the rollout list see or use school passkeys", async () => {
+  equal(schoolPasskeysAllowedFor(undefined, ALICE), false, "unset lets nobody in");
+  equal(schoolPasskeysAllowedFor("", ALICE), false, "empty lets nobody in");
+  equal(schoolPasskeysAllowedFor(` ${ALICE.toUpperCase()} , ${BOB}`, ALICE), true, "listed id, any case");
+  equal(schoolPasskeysAllowedFor(BOB, ALICE), false, "someone else listed");
+  equal(schoolPasskeysAllowedFor("*", ALICE), true, "star lets everyone in");
+
+  const store = new MemoryStore();
+  store.accounts.push(account("aaaaaaaa-0000-4000-8000-000000000001", ALICE));
+  const outsider = (action: string, body: Record<string, unknown> = {}) =>
+    handleSchoolPasskeyAction(
+      {
+        store,
+        rp: RP,
+        userId: ALICE,
+        allowed: false,
+        now: store.now,
+        headers: new Headers({ [TOKENS_ONLY_HEADER]: TOKENS_ONLY_VALUE }),
+      },
+      action,
+      { action, ...body },
+    );
+  const status = await outsider("status");
+  equal(status.status, 200, "status answers");
+  equal(status.body.available, false, "status hides the feature");
+  for (const action of ["register-options", "register-verify", "rearm", "restore-options", "restore-verify", "delete"]) {
+    const refused = await outsider(action, { linkedAccountId: "aaaaaaaa-0000-4000-8000-000000000001" });
+    equal(refused.status, 503, action);
+    equal(refused.body.code, "passkeys_unavailable", action);
+  }
+  equal(store.challenges.length, 0, "no challenge was issued");
+  // Passwords are still refused first, gate or no gate.
+  equal((await outsider("status", { password: "x" })).status, 426, "password refused");
 });
 
 Deno.test("the restore marker survives the storage sanitizer", () => {

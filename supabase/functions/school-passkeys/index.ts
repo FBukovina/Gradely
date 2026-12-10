@@ -2,7 +2,7 @@
 // needs a Gradey ID session; see _shared/school-passkeys.ts for the flow.
 import { providerSecretKey, requireUser } from "../_shared/client.ts";
 import { corsHeaders, errorResponse, handleOptions, json } from "../_shared/http.ts";
-import { handleSchoolPasskeyAction } from "../_shared/school-passkeys.ts";
+import { handleSchoolPasskeyAction, schoolPasskeysAllowedFor } from "../_shared/school-passkeys.ts";
 import { supabaseSchoolPasskeyStore } from "../_shared/school-passkeys-store.ts";
 import { passkeyRelyingPartyFromEnv } from "../_shared/webauthn.ts";
 
@@ -29,6 +29,7 @@ Deno.serve(async (req) => {
         store: supabaseSchoolPasskeyStore(supabase, providerSecretKey()),
         rp: passkeyRelyingPartyFromEnv((name) => Deno.env.get(name)),
         userId: user.id,
+        allowed: schoolPasskeysAllowedFor(Deno.env.get("SCHOOL_PASSKEY_USER_IDS"), user.id),
         now: new Date(),
         headers: req.headers,
       },

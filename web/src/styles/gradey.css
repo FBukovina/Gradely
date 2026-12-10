@@ -2379,3 +2379,197 @@ a.plain-brand-link {
   line-height: 1.48;
   color: var(--text-secondary);
 }
+
+/* Every Gradey update (/changelog) */
+.changelog-shell {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 36px;
+}
+
+.changelog-home {
+  display: inline-flex;
+  color: inherit;
+}
+
+.changelog-main {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 64px 0 24px;
+}
+
+.changelog-hero {
+  padding-left: 248px;
+  margin-bottom: 44px;
+}
+
+.changelog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.changelog-entry {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 48px;
+  padding: 36px 0;
+  border-top: 1px solid var(--hairline);
+  scroll-margin-top: 16px;
+}
+
+.changelog-meta {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.changelog-version {
+  width: fit-content;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.changelog-version:hover {
+  color: var(--brand-primary);
+}
+
+.changelog-date {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.changelog-platforms {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.changelog-body {
+  max-width: 640px;
+}
+
+.changelog-summary {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.changelog-note {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.changelog-items {
+  list-style: none;
+  margin: 22px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.changelog-item {
+  position: relative;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.changelog-item::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-primary);
+}
+
+.changelog-item-title {
+  font-weight: 600;
+}
+
+.changelog-item-body {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+}
+
+.changelog-tag {
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.changelog-footer {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 8px 0 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.login-footer-link {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-footer-link:hover {
+  color: var(--brand-primary);
+}
+
+@media (max-width: 760px) {
+  .changelog-shell {
+    padding: 20px 18px;
+  }
+  .changelog-main {
+    padding-top: 40px;
+  }
+  .changelog-hero {
+    padding-left: 0;
+    margin-bottom: 28px;
+  }
+  .changelog-entry {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 28px 0;
+  }
+  .changelog-meta {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 12px;
+  }
+  .changelog-version {
+    font-size: 22px;
+  }
+  .changelog-platforms {
+    width: 100%;
+    margin-top: 0;
+  }
+  .changelog-summary {
+    font-size: 20px;
+  }
+}

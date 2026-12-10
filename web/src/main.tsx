@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/gradey.css";
 import { App } from "./client/App.tsx";
 import { ConnectScreen } from "./client/views/ConnectScreen.tsx";
+import { ChangelogScreen } from "./client/views/ChangelogScreen.tsx";
 
 interface BoundaryState {
   error: Error | null;
@@ -61,7 +62,13 @@ if (!rootEl) {
 createRoot(rootEl).render(
   <StrictMode>
     <RootErrorBoundary>
-      {window.location.pathname === "/connect" ? <ConnectScreen /> : <App />}
+      {window.location.pathname === "/connect" ? (
+        <ConnectScreen />
+      ) : /^\/changelog\/?$/.test(window.location.pathname) ? (
+        <ChangelogScreen />
+      ) : (
+        <App />
+      )}
     </RootErrorBoundary>
   </StrictMode>,
 );

@@ -1419,6 +1419,13 @@ export function SettingsSectionView({
                     subtitle={t("settings.about.creditsSub")}
                     onClick={() => setCreditsOpen(true)}
                   />
+                  <div className="settings-row-divider settings-row-divider-indented" />
+                  <SettingsExternalLinkRow
+                    icon="sparkles"
+                    title={t("settings.about.changelog")}
+                    subtitle={t("settings.about.changelogSub")}
+                    href="/changelog"
+                  />
                   <div className="settings-row-divider settings-row-divider-text" />
                   <SettingsValueRow
                     label={t("settings.about.version")}

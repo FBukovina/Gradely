@@ -538,6 +538,9 @@ export function QRLoginScreen({
       >
         <Icon name="security-lock" size={14} />
         <span>{t("login.securityNote")}</span>
+        <a className="login-footer-link" href="/changelog">
+          {t("changelog.link")}
+        </a>
       </footer>
 
       {gradeyIdModalOpen && (

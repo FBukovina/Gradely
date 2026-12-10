@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getRequestListener } from "@hono/node-server";
 import { createGradeyWebApp } from "../src/server/app.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
@@ -279,6 +282,38 @@ describe("Gradey as an MCP server for AI assistants", () => {
         `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
       );
     } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps the CORS headers through the Node adapter that Vercel runs", async () => {
+    const h = harness();
+    const server = createServer(getRequestListener(h.app.fetch));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const requests: Array<[string, RequestInit]> = [
+        ["/.well-known/oauth-protected-resource/mcp", {}],
+        ["/.well-known/oauth-authorization-server", {}],
+        ["/api/oauth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }],
+        ["/api/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token" }],
+        ["/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }],
+        ["/mcp", { method: "OPTIONS" }],
+      ];
+      for (const [path, init] of requests) {
+        const response = await fetch(`${base}${path}`, {
+          ...init,
+          headers: { ...(init.headers as Record<string, string>), Origin: "https://claude.ai" },
+        });
+        expect(response.headers.get("Access-Control-Allow-Origin"), `${init.method ?? "GET"} ${path}`).toBe("*");
+        expect(response.headers.get("Cache-Control"), path).toContain("no-store");
+        await response.arrayBuffer();
+      }
+      const metadata = await fetch(`${base}/.well-known/oauth-authorization-server`);
+      expect(metadata.headers.get("Content-Type")).toContain("application/json");
+      expect((await metadata.json()).issuer).toBe(ORIGIN);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
       h.cleanup();
     }
   });

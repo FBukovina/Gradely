@@ -101,9 +101,17 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const isAllowedUser = (userId: string) =>
     allowedUsers === "all" || allowedUsers.includes(userId);
 
+  // Builds a new response instead of editing the given one: on Vercel the
+  // Node adapter writes a c.json() response from the headers it was created
+  // with, so headers set on it afterwards never reach the client.
   const withCors = (response: Response): Response => {
-    for (const [name, value] of Object.entries(CORS_HEADERS)) response.headers.set(name, value);
-    return response;
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(CORS_HEADERS)) headers.set(name, value);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   };
 
   const preflight = () => withCors(new Response(null, { status: 204 }));

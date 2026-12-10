@@ -176,6 +176,15 @@ struct TodaySnapshot: Equatable {
         return hour * 60 + minute
     }
 
+    /// Count of new marks without allocating, parsing dates, or sorting.
+    var newMarksCount: Int {
+        let cloudCount = gradeHistory.recentNewMarkEvents.count
+        guard cloudCount == 0 else { return cloudCount }
+        return subjects.reduce(0) { total, subject in
+            total + subject.marks.reduce(0) { $0 + ($1.isNew ? 1 : 0) }
+        }
+    }
+
     /// The school API's `IsNew` flag is available before the cloud polling
     /// service has enough snapshots to produce new-mark events or trends.
     var newMarks: [TodayNewMark] {
@@ -406,19 +415,29 @@ final class TodayViewModel {
         guard let day = timetableWeek?.days.first(where: { day in
             day.date.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false
         }) else {
-            snapshot.timetableSummary = nil
-            snapshot.todayLessons = []
-            snapshot.currentLessonProgress = nil
+            if snapshot.timetableSummary != nil || !snapshot.todayLessons.isEmpty || snapshot.currentLessonProgress != nil {
+                snapshot.timetableSummary = nil
+                snapshot.todayLessons = []
+                snapshot.currentLessonProgress = nil
+            }
             return
         }
         // `isToday` was calculated when the week was mapped; rebuild this flag after midnight.
         let today = ScheduledDay(id: day.id, date: day.date, dayOfWeek: day.dayOfWeek,
             dayType: day.dayType, dayDescription: day.dayDescription, lessons: day.lessons, isToday: true)
         let summary = TimetableTodaySummaryBuilder.make(for: today, now: now)
-        snapshot.timetableSummary = summary
-        snapshot.todayLessons = TodaySnapshot.orderedLessons(day.lessons)
-        snapshot.currentLessonProgress = summary?.currentLesson.flatMap {
+        let ordered = TodaySnapshot.orderedLessons(day.lessons)
+        let progress = summary?.currentLesson.flatMap {
             TodaySnapshot.lessonProgress(for: $0, on: day.date ?? now, now: now)
+        }
+        if snapshot.timetableSummary != summary {
+            snapshot.timetableSummary = summary
+        }
+        if snapshot.todayLessons != ordered {
+            snapshot.todayLessons = ordered
+        }
+        if snapshot.currentLessonProgress != progress {
+            snapshot.currentLessonProgress = progress
         }
     }
 

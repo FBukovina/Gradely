@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-struct SchoolDataScope: Codable, Equatable, Hashable, Sendable {
+nonisolated struct SchoolDataScope: Codable, Equatable, Hashable, Sendable {
     let rawValue: String
 
     static let legacy = SchoolDataScope(rawValue: "legacy")
@@ -19,6 +19,7 @@ struct SchoolDataScope: Codable, Equatable, Hashable, Sendable {
         self.rawValue = normalized.isEmpty ? "legacy" : String(normalized.prefix(160))
     }
 
+    @MainActor
     init(session: StoredSession) {
         if let linkedAccountID = session.linkedAccountID?.trimmingCharacters(in: .whitespacesAndNewlines),
            !linkedAccountID.isEmpty {
@@ -42,6 +43,7 @@ struct SchoolDataScope: Codable, Equatable, Hashable, Sendable {
 
     /// User-authored absence edits require a stable student identity. Keep this
     /// separate from existing school/cache scopes so Planner references do not move.
+    @MainActor
     static func absenceOverrides(session: StoredSession) -> SchoolDataScope {
         if session.provider == .bakalari,
            session.linkedAccountID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,

@@ -34,12 +34,26 @@ extension FocusedValues {
 final class MacSettingsBridge {
     static let shared = MacSettingsBridge()
 
-    var makeContent: (() -> AnyView)?
+    private var registrationToken: UUID?
+    private(set) var makeContent: (() -> AnyView)?
     /// A page to show when Settings opens, or right away when it's open,
     /// such as Gradey Club from an invite link. The hub clears it.
     var requestedDestination: SettingsDestination?
+    /// A QR web-pairing payload opened from a `gradey://` link on macOS.
+    var requestedPairingPayload: QRPairingPayload?
 
     private init() {}
+
+    func register(token: UUID, makeContent: @escaping () -> AnyView) {
+        registrationToken = token
+        self.makeContent = makeContent
+    }
+
+    func unregister(token: UUID) {
+        guard registrationToken == token else { return }
+        registrationToken = nil
+        makeContent = nil
+    }
 }
 
 /// Root of the Mac Settings window (⌘,).

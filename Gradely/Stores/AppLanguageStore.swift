@@ -146,6 +146,17 @@ enum ChronicallyOnlineText {
         "URL"
     ].sorted { $0.count > $1.count }
 
+    private static let preservedTokenRegexes: [(brand: String, regex: NSRegularExpression)] = preservedTokens.map { brand in
+        let regex = try! NSRegularExpression(
+            pattern: "(?<!\\w)" + NSRegularExpression.escapedPattern(for: brand) + "(?!\\w)",
+            options: [.caseInsensitive]
+        )
+        return (brand, regex)
+    }
+
+    private static let transformCacheLock = NSLock()
+    private static var transformCache: [String: String] = [:]
+
     private static let formatRegex: NSRegularExpression = {
         let pattern = "%(?:\\d+\\$)?#@[^@]+@|%(?:\\d+\\$)?[-+0 #]*(?:\\d+)?(?:\\.\\d+)?(?:ll|l|h)?[@diouxXeEfFgGcs%]"
         return try! NSRegularExpression(pattern: pattern)
@@ -153,6 +164,13 @@ enum ChronicallyOnlineText {
 
     static func transform(_ string: String) -> String {
         guard !string.isEmpty else { return string }
+
+        transformCacheLock.lock()
+        if let cached = transformCache[string] {
+            transformCacheLock.unlock()
+            return cached
+        }
+        transformCacheLock.unlock()
 
         var working = string
         var tokens: [(placeholder: String, original: String)] = []
@@ -172,18 +190,14 @@ enum ChronicallyOnlineText {
             protectRange(range, original: String(working[range]))
         }
 
-        for brand in preservedTokens {
-            let regex = try! NSRegularExpression(
-                pattern: "(?<!\\w)" + NSRegularExpression.escapedPattern(for: brand) + "(?!\\w)",
-                options: [.caseInsensitive]
-            )
-            let matches = regex.matches(
+        for entry in preservedTokenRegexes {
+            let matches = entry.regex.matches(
                 in: working,
                 range: NSRange(working.startIndex..., in: working)
             )
             for match in matches.reversed() {
                 guard let range = Range(match.range, in: working) else { continue }
-                protectRange(range, original: brand)
+                protectRange(range, original: entry.brand)
             }
         }
 
@@ -191,6 +205,14 @@ enum ChronicallyOnlineText {
         for token in tokens.reversed() {
             working = working.replacingOccurrences(of: token.placeholder, with: token.original)
         }
+
+        transformCacheLock.lock()
+        if transformCache.count >= 2048 {
+            transformCache.removeAll(keepingCapacity: true)
+        }
+        transformCache[string] = working
+        transformCacheLock.unlock()
+
         return working
     }
 
@@ -367,18 +389,34 @@ extension Bundle {
         self === Bundle.main || bundleURL.pathExtension == "lproj"
     }
 
+    private static let lprojCacheLock = NSLock()
+    private static var lprojCache: [String: Bundle?] = [:]
+
     static func gradelyLprojBundle(for code: String) -> Bundle? {
+        lprojCacheLock.lock()
+        if let cached = lprojCache[code] {
+            lprojCacheLock.unlock()
+            return cached
+        }
+        lprojCacheLock.unlock()
+
         let candidates = [
             code,
             code.replacingOccurrences(of: "-", with: "_"),
             code.replacingOccurrences(of: "_", with: "-")
         ]
+        var resolved: Bundle?
         for candidate in candidates {
             if let path = Bundle.main.path(forResource: candidate, ofType: "lproj"),
                let bundle = Bundle(path: path) {
-                return bundle
+                resolved = bundle
+                break
             }
         }
-        return nil
+
+        lprojCacheLock.lock()
+        lprojCache[code] = resolved
+        lprojCacheLock.unlock()
+        return resolved
     }
 }

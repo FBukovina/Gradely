@@ -77,6 +77,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
+    @State private var macSettingsRegistrationToken = UUID()
     #endif
 
     init(
@@ -210,7 +211,8 @@ struct ContentView: View {
                 case .signedInNeedsSchool:
                     needsSchoolView
                 case .signedIn:
-                    TabView(selection: $selectedTab) {
+                    Group {
+                        TabView(selection: $selectedTab) {
                         Tab("Today", image: "TabToday", value: AppTab.today) {
                             TodayView(
                                 repository: repository,
@@ -222,6 +224,7 @@ struct ContentView: View {
                                 gradeyAuthClient: gradeyAuthClient,
                                 snapshotStore: schoolSnapshotStore,
                                 vavruska: vavruska,
+                                isActiveTab: selectedTab == .today,
                                 onOpenGradeyAI: presentGradeyAI,
                                 onOpenTimetable: {
                                     selectedTab = .timetable
@@ -299,18 +302,23 @@ struct ContentView: View {
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                     .scrollEdgeEffectStyle(.soft, for: .top)
                     .focusedSceneValue(\.macWindowActions, macWindowActions)
-                    .onAppear {
-                        MacSettingsBridge.shared.makeContent = { AnyView(accountHub()) }
-                    }
-                    .onDisappear {
-                        MacSettingsBridge.shared.makeContent = nil
-                    }
                     .sheet(isPresented: $isNewPlannerItemPresented) {
                         PlannerItemEditorView(
                             item: PlannerItem(),
                             store: plannerStore,
                             resolver: PlannerLessonResolver(repository: repository)
                         )
+                    }
+                    #endif
+                    }
+                    #if os(macOS)
+                    .onAppear {
+                        MacSettingsBridge.shared.register(token: macSettingsRegistrationToken) {
+                            AnyView(accountHub())
+                        }
+                    }
+                    .onDisappear {
+                        MacSettingsBridge.shared.unregister(token: macSettingsRegistrationToken)
                     }
                     #endif
                 }
@@ -596,8 +604,14 @@ struct ContentView: View {
 
     private func receiveURL(_ url: URL) {
         if let pairing = QRPairingPayload(url: url) {
+            #if os(iOS)
             pendingWebPairingPayload = pairing
             isAccountHubPresented = true
+            #elseif os(macOS)
+            MacSettingsBridge.shared.requestedDestination = .linkedDevices
+            MacSettingsBridge.shared.requestedPairingPayload = pairing
+            openSettings()
+            #endif
             return
         }
         if GradeyClub.isClubURL(url) {

@@ -36,7 +36,7 @@ final class PlannerCalendarService: PlannerCalendarSyncing {
         if event.calendar == nil {
             event.calendar = try gradeyCalendar()
         }
-        guard event.calendar.allowsContentModifications else { throw PlannerError.calendarUnavailable }
+        guard let calendar = event.calendar, calendar.allowsContentModifications else { throw PlannerError.calendarUnavailable }
         event.title = data.title
         event.notes = data.notes
         event.startDate = data.start
@@ -53,7 +53,7 @@ final class PlannerCalendarService: PlannerCalendarSyncing {
         guard hasAccess else { throw PlannerError.calendarPermission }
         // A user-deleted event is already in the desired state.
         guard let event = ownedEvent(for: item) else { return }
-        guard event.calendar.allowsContentModifications else { throw PlannerError.calendarUnavailable }
+        guard let calendar = event.calendar, calendar.allowsContentModifications else { throw PlannerError.calendarUnavailable }
         try eventStore.remove(event, span: .thisEvent, commit: true)
     }
 

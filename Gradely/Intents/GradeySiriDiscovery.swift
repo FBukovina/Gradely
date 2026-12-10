@@ -80,6 +80,13 @@ extension Notification.Name {
 
 /// Serial replacement keeps a late indexing completion from undoing a newer privacy/account purge.
 @MainActor final class GradeySiriDiscoveryCoordinator {
+    private struct UserDefaultsReconcileState: Equatable {
+        let isEnabled: Bool
+        let accessToken: String?
+        let allowsAppUse: Bool
+        let needsPrivacyAcknowledgement: Bool
+    }
+
     private let service: GradeyIntentService
     private let settings: GradeySiriDiscoverySettings
     private let index: any GradeySiriIndexing
@@ -87,22 +94,55 @@ extension Notification.Name {
     private var worker: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var started = false
+    private var lastDefaultsState: UserDefaultsReconcileState?
+    private var hasClearedWhileDisabled = false
 
-    init(service: GradeyIntentService, settings: GradeySiriDiscoverySettings = .shared, index: (any GradeySiriIndexing)? = nil) {
-        self.service = service; self.settings = settings
+    init(service: GradeyIntentService, settings: GradeySiriDiscoverySettings? = nil, index: (any GradeySiriIndexing)? = nil) {
+        self.service = service
+        self.settings = settings ?? .shared
         self.index = index ?? GradeySiriSpotlightIndex()
         if let live = self.index as? GradeySiriSpotlightIndex {
             live.onReindex = { [weak self] in await self?.reconcileNow() }
         }
     }
+
+    deinit {
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private func currentDefaultsState() -> UserDefaultsReconcileState {
+        UserDefaultsReconcileState(
+            isEnabled: settings.isEnabled,
+            accessToken: try? service.access().token,
+            allowsAppUse: AgeAttestationStore.shared.allowsAppUse,
+            needsPrivacyAcknowledgement: PrivacyPolicyConsentStore.shared.needsAcknowledgement
+        )
+    }
+
     func start() {
         guard !started else { return }
         started = true
-        for name in [Notification.Name.gradelySchoolAccountDidChange, .gradeySiriDataDidInvalidate, UserDefaults.didChangeNotification] {
+        lastDefaultsState = currentDefaultsState()
+        for name in [Notification.Name.gradelySchoolAccountDidChange, .gradeySiriDataDidInvalidate] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.requestReconcile() }
+                Task { @MainActor [weak self] in
+                    self?.hasClearedWhileDisabled = false
+                    self?.requestReconcile()
+                }
             })
         }
+        observers.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let state = self.currentDefaultsState()
+                guard state != self.lastDefaultsState else { return }
+                self.lastDefaultsState = state
+                self.hasClearedWhileDisabled = false
+                self.requestReconcile()
+            }
+        })
         observe()
         requestReconcile()
     }
@@ -114,13 +154,18 @@ extension Notification.Name {
             _ = AgeAttestationStore.shared.allowsAppUse
             _ = PrivacyPolicyConsentStore.shared.needsAcknowledgement
         } onChange: { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.observe()
+                self?.hasClearedWhileDisabled = false
                 self?.requestReconcile()
             }
         }
     }
     func requestReconcile() {
+        let shouldIndex = settings.isEnabled && (try? service.access()) != nil
+        if !shouldIndex && hasClearedWhileDisabled && worker == nil {
+            return
+        }
         revision = UUID()
         guard worker == nil else { return }
         worker = Task { [weak self] in
@@ -131,25 +176,40 @@ extension Notification.Name {
                 do {
                     // Always purge first, including on launch after an interrupted removal.
                     try await index.clear()
-                    guard settings.isEnabled, let expected = try? service.access() else { continue }
+                    guard settings.isEnabled, let expected = try? service.access() else {
+                        hasClearedWhileDisabled = true
+                        continue
+                    }
+                    hasClearedWhileDisabled = false
                     let snapshot = try await service.discoverySnapshot()
                     guard processed == revision, settings.isEnabled else { continue }
                     try service.validate(expected)
                     try await index.replace(with: snapshot)
                     if processed != revision || !settings.isEnabled || (try? service.access()) != expected {
                         try await index.clear()
+                        if !settings.isEnabled || (try? service.access()) == nil {
+                            hasClearedWhileDisabled = true
+                        }
                     }
                     settings.setError(nil)
                 } catch {
                     // Missing setup is an ordinary empty index, not an indexing failure.
-                    if (try? service.access()) == nil { try? await index.clear() }
-                    else { settings.setError(error) }
+                    if (try? service.access()) == nil {
+                        try? await index.clear()
+                        hasClearedWhileDisabled = true
+                    } else {
+                        settings.setError(error)
+                    }
                 }
             } while processed != revision
             worker = nil
         }
     }
-    func reconcileNow() async { requestReconcile(); await worker?.value }
+    func reconcileNow() async {
+        hasClearedWhileDisabled = false
+        requestReconcile()
+        await worker?.value
+    }
 }
 
 struct GradeySiriDiscoverySettingsView: View {

@@ -12,7 +12,12 @@ struct TodayView: View {
     private let onOpenMarks: (() -> Void)?
     private let snapshotStore: SchoolSnapshotStore?
     private let vavruska: VavruskaViewModel?
+    private let isActiveTab: Bool
     @AppStorage("settings.showMealsTab") private var showMealsTab = true
+
+    /// Stable epoch so `TimelineView` never resets its 60-second schedule when
+    /// `TodayView.body` re-evaluates.
+    private static let minuteScheduleOrigin = Date(timeIntervalSinceReferenceDate: 0)
 
     init(
         repository: SchoolRepository,
@@ -24,6 +29,7 @@ struct TodayView: View {
         gradeyAuthClient: (any GradeyAuthClient)? = nil,
         snapshotStore: SchoolSnapshotStore? = nil,
         vavruska: VavruskaViewModel? = nil,
+        isActiveTab: Bool = true,
         onOpenGradeyAI: @escaping () -> Void = {},
         onOpenTimetable: (() -> Void)? = nil,
         onOpenMarks: (() -> Void)? = nil
@@ -35,6 +41,7 @@ struct TodayView: View {
         self.onOpenMarks = onOpenMarks
         self.snapshotStore = snapshotStore
         self.vavruska = vavruska
+        self.isActiveTab = isActiveTab
         _viewModel = State(initialValue: TodayViewModel(
             repository: repository,
             stravaCZRepository: stravaCZRepository,
@@ -49,7 +56,7 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: Self.minuteScheduleOrigin, by: 60)) { context in
                 content(at: context.date)
                     .task(id: context.date) { viewModel.refreshTime(at: context.date) }
             }
@@ -158,16 +165,13 @@ struct TodayView: View {
             .frame(maxWidth: .infinity)
         }
         .background {
-            AuroraBackground()
-                .overlay(alignment: .top) {
-                    if ChristmasSeason.isActive {
-                        GeometryReader { proxy in
-                            SnowfallView()
-                                .frame(height: proxy.size.height * 0.45)
-                        }
+            ZStack(alignment: .top) {
+                AuroraBackground()
+                if ChristmasSeason.isActive {
+                    SnowfallView(heightFraction: 0.45, isActive: isActiveTab)
                         .ignoresSafeArea()
-                    }
                 }
+            }
         }
         .refreshable {
             await viewModel.refresh(forceRefresh: true)
@@ -733,7 +737,7 @@ private struct TodayHero: View {
     }
 
     private var newMarksTile: some View {
-        StatTile(title: AppL10n.string("today.hero.newMarks"), value: String(snapshot.newMarks.count))
+        StatTile(title: AppL10n.string("today.hero.newMarks"), value: String(snapshot.newMarksCount))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("todayStatNewMarks")
     }

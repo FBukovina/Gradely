@@ -598,6 +598,14 @@ struct LoginView: View {
             }
             .formStyle(.grouped)
             .navigationTitle("edupage.twoFactor.title")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.cancel") {
+                        viewModel.isTwoFactorPresented = false
+                    }
+                    .disabled(viewModel.isLoading)
+                }
+            }
         }
         .gradelyMacSheetSize(minWidth: 420, idealWidth: 480, minHeight: 360, idealHeight: 440)
         .interactiveDismissDisabled(viewModel.isLoading)
@@ -627,6 +635,14 @@ struct LoginView: View {
                 .accessibilityIdentifier("eduPageStudent-\(student.id)")
             }
             .navigationTitle("edupage.children.title")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.cancel") {
+                        viewModel.isStudentSelectionPresented = false
+                    }
+                    .disabled(viewModel.isLoading)
+                }
+            }
         }
         .gradelyMacSheetSize(minWidth: 420, idealWidth: 480, minHeight: 360, idealHeight: 460)
         .interactiveDismissDisabled(viewModel.isLoading)

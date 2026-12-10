@@ -44,9 +44,9 @@ struct AverageHistoryChart: View {
 
     /// Whole grades inside the visible range, falling back to half grades when
     /// the range is too narrow to show two whole ones.
-    private var yTicks: [Double] {
-        let best = yDomain[1]
-        let worst = yDomain[0]
+    private func yTicks(for domain: [Double]) -> [Double] {
+        let best = domain[1]
+        let worst = domain[0]
         let whole = Array(stride(from: best.rounded(.up), through: worst, by: 1))
         guard whole.count < 2 else { return whole }
         return Array(stride(from: (best * 2).rounded(.up) / 2, through: worst, by: 0.5))
@@ -75,7 +75,13 @@ struct AverageHistoryChart: View {
     }
 
     private var chart: some View {
-        Chart {
+        let yRange = yDomain
+        let ticks = yTicks(for: yRange)
+        let xRange = xDomain
+        let baseline = yRange[0]
+        let activeSelectedPoint = selectedPoint
+
+        return Chart {
             if points.count > 1 {
                 ForEach(points) { point in
                     // Explicit baseline at the worst-grade edge: with the reversed
@@ -83,7 +89,7 @@ struct AverageHistoryChart: View {
                     // the fill would escape upward.
                     AreaMark(
                         x: .value("Date", point.date),
-                        yStart: .value("Baseline", yDomain[0]),
+                        yStart: .value("Baseline", baseline),
                         yEnd: .value("Average", point.value)
                     )
                     .interpolationMethod(.monotone)
@@ -107,7 +113,7 @@ struct AverageHistoryChart: View {
                     .symbol {
                         MarkDot(color: entry.band.foregroundColor, diameter: min(7 + entry.weight * 1.4, 16))
                     }
-                    .opacity(selectedPoint == nil ? 1 : 0.55)
+                    .opacity(activeSelectedPoint == nil ? 1 : 0.55)
                 }
             }
 
@@ -123,13 +129,13 @@ struct AverageHistoryChart: View {
                 }
             }
 
-            if let selectedPoint {
-                RuleMark(x: .value("Date", selectedPoint.date))
+            if let activeSelectedPoint {
+                RuleMark(x: .value("Date", activeSelectedPoint.date))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .foregroundStyle(Color.secondary.opacity(0.5))
             }
 
-            if let highlighted = selectedPoint ?? points.last {
+            if let highlighted = activeSelectedPoint ?? points.last {
                 PointMark(
                     x: .value("Date", highlighted.date),
                     y: .value("Average", highlighted.value)
@@ -148,11 +154,11 @@ struct AverageHistoryChart: View {
                 }
             }
         }
-        .chartYScale(domain: yDomain)
-        .chartXScale(domain: xDomain)
+        .chartYScale(domain: yRange)
+        .chartXScale(domain: xRange)
         .chartLegend(.hidden)
         .chartPlotStyle { $0.clipped() }
-        .modifier(AverageHistoryAxes(style: style, yTicks: yTicks))
+        .modifier(AverageHistoryAxes(style: style, yTicks: ticks))
     }
 
     private var xDomain: ClosedRange<Date> {

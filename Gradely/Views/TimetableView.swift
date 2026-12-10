@@ -456,37 +456,62 @@ private struct WeekGrid: View {
     let onSelect: (ScheduledLesson, ScheduledDay) -> Void
 
     var body: some View {
-        ScrollView {
+        let days = viewModel.days
+        let displayHours = hours(for: days)
+        let now = Date()
+        let lessonsByDayAndHour: [String: [Int: [ScheduledLesson]]] = Dictionary(
+            days.map { ($0.id, Dictionary(grouping: $0.lessons, by: \.hour.id)) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let todayDay = days.first(where: \.isToday)
+        let currentHourIDs: Set<Int> = {
+            guard todayDay != nil else { return [] }
+            var ids = Set<Int>()
+            for hour in displayHours where LessonClock.isCurrent(hour, isToday: true, now: now) {
+                ids.insert(hour.id)
+            }
+            return ids
+        }()
+        let afterSchoolByDay = Dictionary(
+            days.map { ($0.id, afterSchool($0)) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let hasAfterSchool = afterSchoolByDay.values.contains { !$0.isEmpty }
+
+        return ScrollView {
             Grid(alignment: .topLeading, horizontalSpacing: Spacing.md, verticalSpacing: 0) {
                 GridRow {
                     Color.clear
                         .frame(width: 52, height: 1)
-                    ForEach(viewModel.days) { day in
+                    ForEach(days) { day in
                         WeekGridDayHeader(day: day)
                     }
                 }
                 .padding(.bottom, Spacing.sm)
 
-                ForEach(hours) { hour in
+                ForEach(displayHours) { hour in
+                    let isCurrentHour = currentHourIDs.contains(hour.id)
+                    let hasLiveLesson = isCurrentHour && (todayDay.flatMap { lessonsByDayAndHour[$0.id]?[hour.id] }?.contains { !$0.isCanceled } == true)
                     Divider()
                     GridRow {
-                        WeekGridHour(hour: hour, isNow: viewModel.days.contains { day in
-                            day.lessons.contains { $0.hour.id == hour.id && !$0.isCanceled }
-                                && LessonClock.isCurrent(hour, isToday: day.isToday)
-                        })
-                        ForEach(viewModel.days) { day in
-                            cell(day: day, hour: hour)
+                        WeekGridHour(hour: hour, isNow: hasLiveLesson)
+                        ForEach(days) { day in
+                            cell(
+                                day: day,
+                                lessons: lessonsByDayAndHour[day.id]?[hour.id] ?? [],
+                                isCurrentHour: isCurrentHour && day.isToday
+                            )
                         }
                     }
                 }
 
-                if viewModel.days.contains(where: { !afterSchool($0).isEmpty }) {
+                if hasAfterSchool {
                     Divider()
                     GridRow {
                         VavruskaWeekGridLabel()
-                        ForEach(viewModel.days) { day in
+                        ForEach(days) { day in
                             VStack(alignment: .leading, spacing: Spacing.sm) {
-                                ForEach(afterSchool(day)) { event in
+                                ForEach(afterSchoolByDay[day.id] ?? []) { event in
                                     VavruskaWeekGridEvent(event: event, onSelect: onSelectDance)
                                 }
                             }
@@ -503,23 +528,23 @@ private struct WeekGrid: View {
     }
 
     /// Periods that have a lesson on any day, in the school's order.
-    private var hours: [TimetableHour] {
-        let lessonHours = viewModel.days.flatMap { $0.lessons.map(\.hour) }
+    private func hours(for days: [ScheduledDay]) -> [TimetableHour] {
+        let lessonHours = days.flatMap { $0.lessons.map(\.hour) }
         let used = Set(lessonHours.map(\.id))
         var ordered = (viewModel.week?.hours ?? []).filter { used.contains($0.id) }
-        let known = Set(ordered.map(\.id))
-        for hour in lessonHours where !known.contains(hour.id) && !ordered.contains(where: { $0.id == hour.id }) {
+        var seen = Set(ordered.map(\.id))
+        for hour in lessonHours where seen.insert(hour.id).inserted {
             ordered.append(hour)
         }
         return ordered
     }
 
-    private func cell(day: ScheduledDay, hour: TimetableHour) -> some View {
+    private func cell(day: ScheduledDay, lessons: [ScheduledLesson], isCurrentHour: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            ForEach(day.lessons.filter { $0.hour.id == hour.id }) { lesson in
+            ForEach(lessons) { lesson in
                 WeekGridLesson(
                     lesson: lesson,
-                    isNow: !lesson.isCanceled && LessonClock.isCurrent(hour, isToday: day.isToday),
+                    isNow: !lesson.isCanceled && isCurrentHour,
                     plannerItems: plannerItems(lesson, day)
                 ) {
                     onSelect(lesson, day)

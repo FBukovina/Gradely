@@ -105,6 +105,9 @@ final class SessionStore: SessionStoring {
     private let userDefaults: UserDefaults
     private let baseURLKey = "bakalari.baseURL"
     private let sessionAccount = "bakalari.session"
+    private let cacheLock = NSLock()
+    private var hasLoadedCache = false
+    private var cachedSession: StoredSession?
 
     init(
         keychain: KeychainClient = .live(),
@@ -115,11 +118,29 @@ final class SessionStore: SessionStoring {
     }
 
     func loadSession() throws -> StoredSession? {
-        guard let data = try keychain.read(account: sessionAccount) else { return nil }
+        cacheLock.lock()
+        if hasLoadedCache {
+            let session = cachedSession
+            cacheLock.unlock()
+            return session
+        }
+        cacheLock.unlock()
+
+        guard let data = try keychain.read(account: sessionAccount) else {
+            cacheLock.lock()
+            hasLoadedCache = true
+            cachedSession = nil
+            cacheLock.unlock()
+            return nil
+        }
         var session = try JSONDecoder.sessionDecoder.decode(StoredSession.self, from: data)
         if let baseURLString = userDefaults.string(forKey: baseURLKey), let baseURL = URL(string: baseURLString) {
             session.baseURL = baseURL
         }
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = session
+        cacheLock.unlock()
         return session
     }
 
@@ -142,6 +163,10 @@ final class SessionStore: SessionStoring {
     func clearSession() throws {
         try keychain.delete(account: sessionAccount)
         userDefaults.removeObject(forKey: baseURLKey)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = nil
+        cacheLock.unlock()
     }
 
     func save(session: StoredSession) throws {
@@ -151,7 +176,16 @@ final class SessionStore: SessionStoring {
     private func save(_ session: StoredSession) throws {
         let data = try JSONEncoder.sessionEncoder.encode(session)
         try keychain.save(data, account: sessionAccount)
-        userDefaults.set(SchoolURLNormalizer.displayString(from: session.baseURL), forKey: baseURLKey)
+        let displayURL = SchoolURLNormalizer.displayString(from: session.baseURL)
+        userDefaults.set(displayURL, forKey: baseURLKey)
+        var cached = session
+        if let normalizedURL = URL(string: displayURL) {
+            cached.baseURL = normalizedURL
+        }
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = cached
+        cacheLock.unlock()
     }
 }
 

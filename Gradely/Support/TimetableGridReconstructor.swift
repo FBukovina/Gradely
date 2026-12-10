@@ -64,7 +64,7 @@ nonisolated struct ImportedTimetableDraft: Equatable, Sendable {
             return value.isEmpty ? nil : "\(prefix)-\(value)"
         }
 
-        let hourOrder = Dictionary(uniqueKeysWithValues: hours.enumerated().map { ($0.element.id, $0.offset) })
+        let hourOrder = Dictionary(hours.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
         let lastDay = max(5, kept.map(\.dayOfWeek).max() ?? 5)
         let days = (1...lastDay).map { dayOfWeek -> TimetableDayDTO in
             let atoms = kept
@@ -433,7 +433,10 @@ nonisolated enum TimetableGridReconstructor {
         guard zip(edges, edges.dropFirst()).allSatisfy({ $0 < $1 }) else {
             // Labels that don't sit mid-row: fall back to halfway splits.
             var halfway = bands(for: labels.map(\.frame.midY))
-            halfway[0] = max(halfway[0].lowerBound, top)..<max(halfway[0].upperBound, top)
+            if !halfway.isEmpty {
+                let lower = max(halfway[0].lowerBound, top)
+                halfway[0] = lower..<max(halfway[0].upperBound, lower)
+            }
             return halfway
         }
         return zip(edges, edges.dropFirst()).map { $0..<$1 }
@@ -446,9 +449,13 @@ nonisolated enum TimetableGridReconstructor {
             return centers.map { ($0 - 1_000)..<($0 + 1_000) }
         }
         return centers.indices.map { index in
-            let previousGap = index > 0 ? centers[index] - centers[index - 1] : centers[1] - centers[0]
-            let nextGap = index < centers.count - 1 ? centers[index + 1] - centers[index] : previousGap
-            return (centers[index] - previousGap / 2)..<(centers[index] + nextGap / 2)
+            let rawPreviousGap = index > 0 ? centers[index] - centers[index - 1] : centers[1] - centers[0]
+            let rawNextGap = index < centers.count - 1 ? centers[index + 1] - centers[index] : rawPreviousGap
+            let previousGap = max(rawPreviousGap, 0)
+            let nextGap = max(rawNextGap, 0)
+            let lower = centers[index] - previousGap / 2
+            let upper = max(lower, centers[index] + nextGap / 2)
+            return lower..<upper
         }
     }
 
@@ -496,15 +503,15 @@ nonisolated enum TimetableGridReconstructor {
             let below = parts[index].filter { $0.frame.midY > anchor.maxY }.sorted { $0.frame.midX < $1.frame.midX }
             let beside = parts[index].filter { $0.frame.midY >= anchor.minY && $0.frame.midY <= anchor.maxY }
 
-            if above.count >= 2 {
+            if above.count >= 2, let lastAbove = above.last {
                 entry.group = above.dropLast().map(\.text.trimmed).joined(separator: " ")
-                entry.room = above.last!.text.trimmed
+                entry.room = lastAbove.text.trimmed
             } else if let only = above.first {
                 if only.frame.midX > anchor.midX { entry.room = only.text.trimmed } else { entry.group = only.text.trimmed }
             }
-            if below.count >= 2, entry.room.isEmpty {
+            if below.count >= 2, entry.room.isEmpty, let lastBelow = below.last {
                 entry.teacher = below.dropLast().map(\.text.trimmed).joined(separator: " ")
-                entry.room = below.last!.text.trimmed
+                entry.room = lastBelow.text.trimmed
             } else if !below.isEmpty {
                 entry.teacher = below.map(\.text.trimmed).joined(separator: " ")
             }

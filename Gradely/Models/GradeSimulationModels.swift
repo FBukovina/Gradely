@@ -44,7 +44,7 @@ struct PreparedGradeCalculation: Equatable, Sendable {
     var displayAverage: Double? { officialAverage ?? calculatedAverage }
     var canSimulate: Bool { calculatedAverage != nil && totalWeight > 0 }
     var resolvedWeights: [String: ResolvedMarkWeight] {
-        Dictionary(uniqueKeysWithValues: marks.map { ($0.id, $0.weight) })
+        Dictionary(marks.map { ($0.id, $0.weight) }, uniquingKeysWith: { _, latest in latest })
     }
 
     func averageWithout(markID: String) -> Double? {

@@ -22,11 +22,17 @@ enum VavruskaLinks {
     static let fallbackEventPath = "/akce/plesy/prodlouzena-mladez"
 
     static func calendarURL(hash: String) -> URL {
-        URL(string: "https://vavruska.info/pdf/rozpis-lekci/\(hash)/cal/")!
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let encoded = hash.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        return URL(string: "https://vavruska.info/pdf/rozpis-lekci/\(encoded)/cal/")
+            ?? base.appending(path: "pdf").appending(path: "rozpis-lekci").appending(path: hash).appending(path: "cal")
     }
 
     static func pdfURL(hash: String) -> URL {
-        URL(string: "https://vavruska.info/pdf/rozpis-lekci/\(hash)/")!
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        let encoded = hash.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        return URL(string: "https://vavruska.info/pdf/rozpis-lekci/\(encoded)/")
+            ?? base.appending(path: "pdf").appending(path: "rozpis-lekci").appending(path: hash)
     }
 
     static func page(_ path: String) -> URL? {

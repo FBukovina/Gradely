@@ -10,14 +10,36 @@ protocol StravaCZSessionStoring {
 final class StravaCZSessionStore: StravaCZSessionStoring {
     private let keychain: KeychainClient
     private let sessionAccount = "stravacz.session"
+    private let cacheLock = NSLock()
+    private var hasLoadedCache = false
+    private var cachedSession: StravaCZStoredSession?
 
     init(keychain: KeychainClient = .live()) {
         self.keychain = keychain
     }
 
     func loadSession() throws -> StravaCZStoredSession? {
-        guard let data = try keychain.read(account: sessionAccount) else { return nil }
-        return try JSONDecoder.sessionDecoder.decode(StravaCZStoredSession.self, from: data)
+        cacheLock.lock()
+        if hasLoadedCache {
+            let session = cachedSession
+            cacheLock.unlock()
+            return session
+        }
+        cacheLock.unlock()
+
+        guard let data = try keychain.read(account: sessionAccount) else {
+            cacheLock.lock()
+            hasLoadedCache = true
+            cachedSession = nil
+            cacheLock.unlock()
+            return nil
+        }
+        let session = try JSONDecoder.sessionDecoder.decode(StravaCZStoredSession.self, from: data)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = session
+        cacheLock.unlock()
+        return session
     }
 
     func save(loginResponse: StravaCZLoginResponse) throws -> StravaCZStoredSession {
@@ -40,10 +62,18 @@ final class StravaCZSessionStore: StravaCZSessionStoring {
     func save(_ session: StravaCZStoredSession) throws {
         let data = try JSONEncoder.sessionEncoder.encode(session)
         try keychain.save(data, account: sessionAccount)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = session
+        cacheLock.unlock()
     }
 
     func clearSession() throws {
         try keychain.delete(account: sessionAccount)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = nil
+        cacheLock.unlock()
     }
 }
 

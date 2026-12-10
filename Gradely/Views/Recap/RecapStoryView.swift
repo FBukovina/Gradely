@@ -64,7 +64,7 @@ struct RecapStoryView: View {
         #if os(iOS)
         .statusBarHidden()
         #endif
-        .gradelyMacSheetSize(minWidth: 420, idealWidth: 440, minHeight: 760, idealHeight: 800)
+        .gradelyMacSheetSize(minWidth: 420, idealWidth: 440, minHeight: 560, idealHeight: 680)
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()

@@ -27,6 +27,7 @@ import {
   isValidCodeChallenge,
   normalizeRedirectUris,
   parseClientAuthMethod,
+  connectorDisplayName,
   redirectHost,
   redirectUriMatches,
   sanitizeClientName,
@@ -305,6 +306,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       if (!opened) return requestExpired(c);
       const { request, client } = opened;
       const host = redirectHost(request.redirectUri);
+      const name = connectorDisplayName(client.name, request.redirectUri);
 
       const qrSecret = generateOpaqueToken(32);
       const browserSecret = generateOpaqueToken(32);
@@ -312,9 +314,9 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         qrSecretHash: sha256Hex(qrSecret),
         browserBindingHash: sha256Hex(browserSecret),
         userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
-        browserName: client.name,
+        browserName: name,
         osName: "AI connector",
-        deviceLabel: host ? `${client.name} (${host})` : client.name,
+        deviceLabel: host ? `${name} (${host})` : name,
         ipHash,
         now,
       });
@@ -331,7 +333,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       );
 
       return c.json({
-        client: { name: client.name, host },
+        client: { name, host },
         challengeId: challenge.id,
         qrPayload: `gradey://pair?v=1&c=${encodeURIComponent(challenge.id)}&t=${encodeURIComponent(qrSecret)}`,
         expiresAt: challenge.expiresAt,

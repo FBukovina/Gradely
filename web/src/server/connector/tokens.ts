@@ -340,6 +340,23 @@ export function redirectHost(redirectUri: string): string {
   }
 }
 
+/**
+ * Assistants we know by the host their authorization codes return to. The
+ * name a client registers is its own choice (Claude registers as "claudeai"),
+ * while the redirect host is where the code actually goes.
+ */
+const KNOWN_ASSISTANT_HOSTS: Record<string, string> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+  "chat.openai.com": "ChatGPT",
+};
+
+/** The name the consent page, the phone and Linked devices show for a client. */
+export function connectorDisplayName(clientName: string, redirectUri: string): string {
+  return KNOWN_ASSISTANT_HOSTS[redirectHost(redirectUri)] ?? clientName;
+}
+
 function isLoopbackHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }

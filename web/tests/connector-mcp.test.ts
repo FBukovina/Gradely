@@ -171,9 +171,11 @@ function authorizeUrl(clientId: string, challenge: string, extra: Record<string,
   return url.toString();
 }
 
+const CHATGPT = { redirect: REDIRECT, name: "ChatGPT", host: "chatgpt.com" };
+
 /** Runs the consent page: QR challenge, approval in the app, then the claim. */
-async function connect(h: Harness, clientId: string, challenge: string) {
-  const authorize = await h.app.request(authorizeUrl(clientId, challenge));
+async function connect(h: Harness, clientId: string, challenge: string, assistant = CHATGPT) {
+  const authorize = await h.app.request(authorizeUrl(clientId, challenge, { redirect_uri: assistant.redirect }));
   expect(authorize.status).toBe(302);
   const location = new URL(authorize.headers.get("Location")!, ORIGIN);
   expect(location.pathname).toBe("/connect");
@@ -188,7 +190,7 @@ async function connect(h: Harness, clientId: string, challenge: string) {
   expect(start.status).toBe(200);
   const cookie = /__Host-gradey_qr=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
   const started = (await start.json()) as Record<string, any>;
-  expect(started.client).toEqual({ name: "ChatGPT", host: "chatgpt.com" });
+  expect(started.client).toEqual({ name: assistant.name, host: assistant.host });
   const qrSecret = new URL(started.qrPayload).searchParams.get("t")!;
 
   const mobile = { Authorization: "Bearer mobile-jwt", "Content-Type": "application/json" };
@@ -197,7 +199,7 @@ async function connect(h: Harness, clientId: string, challenge: string) {
     headers: mobile,
     body: JSON.stringify({ challengeId: started.challengeId, qrSecret }),
   });
-  expect((await inspect.json()).deviceLabel).toBe("ChatGPT (chatgpt.com)");
+  expect((await inspect.json()).deviceLabel).toBe(`${assistant.name} (${assistant.host})`);
   const approve = await h.app.request(`${ORIGIN}/api/mobile/qr/approve`, {
     method: "POST",
     headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1" },
@@ -435,6 +437,54 @@ describe("Gradey as an MCP server for AI assistants", () => {
         client_id: client.client_id,
       });
       expect((await refreshAfterRemoval.json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("names Claude by its return address and finishes Claude's sign-in", async () => {
+    const h = harness();
+    try {
+      const claudeRedirect = "https://claude.ai/api/mcp/auth_callback";
+      const client = await register(h, {
+        client_name: "claudeai",
+        redirect_uris: [claudeRedirect, "https://claude.com/api/mcp/auth_callback"],
+        token_endpoint_auth_method: "client_secret_post",
+      });
+      const { verifier, challenge } = pkce();
+
+      const completed = await connect(h, client.client_id, challenge, {
+        redirect: claudeRedirect,
+        name: "Claude",
+        host: "claude.ai",
+      });
+      expect(completed.status).toBe(200);
+      const redirect = new URL((await completed.json()).redirectTo);
+      expect(`${redirect.origin}${redirect.pathname}`).toBe(claudeRedirect);
+
+      const tokenRes = await tokenRequest(h, {
+        grant_type: "authorization_code",
+        code: redirect.searchParams.get("code")!,
+        redirect_uri: claudeRedirect,
+        code_verifier: verifier,
+        client_id: client.client_id,
+        client_secret: client.client_secret,
+        resource: `${ORIGIN}/mcp`,
+      });
+      expect(tokenRes.status).toBe(200);
+      const tokens = (await tokenRes.json()) as Record<string, any>;
+      expect(tokens.refresh_token).toMatch(/^gyr_/);
+
+      const refreshed = await tokenRequest(h, {
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        client_id: client.client_id,
+        client_secret: client.client_secret,
+      });
+      expect(refreshed.status).toBe(200);
+      const list = await mcp(h, ((await refreshed.json()) as Record<string, any>).access_token, "tools/list");
+      expect(list.status).toBe(200);
+      expect(((await list.json()) as Record<string, any>).result.tools.length).toBeGreaterThan(0);
     } finally {
       h.cleanup();
     }

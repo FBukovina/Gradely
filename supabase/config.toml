@@ -69,3 +69,9 @@ verify_jwt = false
 # itself requires the x-gradey-bff-secret shared secret on every request.
 [functions.web-bff-gateway]
 verify_jwt = false
+
+[functions.school-passkeys]
+verify_jwt = true
+
+[functions.keep-school-passkeys-alive]
+verify_jwt = false

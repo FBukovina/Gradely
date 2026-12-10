@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Offered on the school step of a new device when this Gradey ID has a school
+/// passkey ready. `signIn` finishes the whole step on success.
+struct SchoolPasskeySignInOffer {
+    let isAvailable: () async -> Bool
+    let signIn: () async throws -> Void
+}
+
 struct LoginView: View {
     enum PresentationContext: Equatable {
         case standalone
@@ -34,14 +41,19 @@ struct LoginView: View {
     @FocusState private var isSchoolSearchFocused: Bool
     @FocusState private var focusedCredentialField: CredentialField?
     private let presentationContext: PresentationContext
+    private let passkeySignIn: SchoolPasskeySignInOffer?
     private let onBackFromSchool: (() -> Void)?
     let onSignedIn: () -> Void
+    @State private var isPasskeySignInAvailable = false
+    @State private var isSigningInWithPasskey = false
+    @State private var passkeyErrorMessage: String?
 
     init(
         repository: SchoolRepository,
         schoolDirectoryProvider: any SchoolDirectoryProviding,
         presentationContext: PresentationContext = .standalone,
         prefill: SchoolLoginPrefill? = nil,
+        passkeySignIn: SchoolPasskeySignInOffer? = nil,
         onBackFromSchool: (() -> Void)? = nil,
         onSignedIn: @escaping () -> Void
     ) {
@@ -52,6 +64,7 @@ struct LoginView: View {
         ))
         _stage = State(initialValue: prefill == nil ? .school : .credentials)
         self.presentationContext = presentationContext
+        self.passkeySignIn = passkeySignIn
         self.onBackFromSchool = onBackFromSchool
         self.onSignedIn = onSignedIn
     }
@@ -126,6 +139,13 @@ struct LoginView: View {
         .task {
             await viewModel.loadSchoolDirectoryIfNeeded()
         }
+        .task {
+            guard let passkeySignIn else { return }
+            let isAvailable = await passkeySignIn.isAvailable()
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isPasskeySignInAvailable = isAvailable
+            }
+        }
         .onChange(of: isSchoolSearchFocused) { _, isFocused in
             if isFocused {
                 viewModel.isSchoolSearchActive = true
@@ -196,6 +216,10 @@ struct LoginView: View {
 
     private var schoolSelectionContent: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
+            if let passkeySignIn, isPasskeySignInAvailable, !isSchoolSearchFocused {
+                passkeySignInSection(passkeySignIn)
+            }
+
             if SchoolProvider.showsSignInPicker {
                 providerChooser
             }
@@ -224,6 +248,74 @@ struct LoginView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("demoAccountButton")
+            }
+        }
+    }
+
+    private func passkeySignInSection(_ offer: SchoolPasskeySignInOffer) -> some View {
+        SettingsSurface(padding: Spacing.lg) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                HStack(spacing: Spacing.sm) {
+                    GradelyIcon("key-01", size: 20)
+                        .foregroundStyle(Brand.primary)
+                    Text("login.passkey.title")
+                        .font(.gradely(.headline))
+                }
+
+                Text("login.passkey.message")
+                    .font(.gradely(.subheadline))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    signInWithPasskey(offer)
+                } label: {
+                    HStack(spacing: Spacing.sm) {
+                        if isSigningInWithPasskey {
+                            ProgressView()
+                                .tint(Brand.onAccent)
+                        } else {
+                            GradelyIcon("key-01", size: 18)
+                        }
+                        Text("login.passkey.button")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(isSigningInWithPasskey)
+                .accessibilityIdentifier("schoolPasskeySignInButton")
+            }
+        }
+        .alert(
+            AppL10n.string("error.title"),
+            isPresented: Binding(
+                get: { passkeyErrorMessage != nil },
+                set: { if !$0 { passkeyErrorMessage = nil } }
+            )
+        ) {
+            Button(AppL10n.string("action.ok"), role: .cancel) {
+                passkeyErrorMessage = nil
+            }
+        } message: {
+            Text(passkeyErrorMessage ?? "")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schoolPasskeySignInSection")
+    }
+
+    private func signInWithPasskey(_ offer: SchoolPasskeySignInOffer) {
+        guard !isSigningInWithPasskey else { return }
+        isSigningInWithPasskey = true
+        Task {
+            defer { isSigningInWithPasskey = false }
+            do {
+                try await offer.signIn()
+            } catch SchoolPasskeyError.cancelled {
+                // The person closed the Face ID / Touch ID sheet.
+            } catch SchoolPasskeyError.noReadyPasskey {
+                isPasskeySignInAvailable = false
+                passkeyErrorMessage = SchoolPasskeyError.noReadyPasskey.errorDescription
+            } catch {
+                passkeyErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
     }

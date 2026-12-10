@@ -144,6 +144,9 @@ final class SchoolRepository {
     private var komensRequests: [String: Task<KomensSnapshot, Error>] = [:]
     private(set) var sessionGeneration = UUID()
     var onSchoolCacheInvalidation: ((SchoolDataScope?) -> Void)?
+    /// Set when the school rejected the session's refresh token and this device
+    /// holds no password to sign in again (a passkey sign-in, for example).
+    private(set) var schoolSignInRequired = false
 
     private struct RequestContext {
         let generation: UUID
@@ -411,6 +414,31 @@ final class SchoolRepository {
         watchSyncService?.update(session: incoming)
         NotificationCenter.default.post(name: .gradelySchoolAccountDidChange, object: nil)
         return incoming
+    }
+
+    /// Signs this device in with a Bakaláři token family a school passkey handed
+    /// over. There is no password here, so the session can refresh but never
+    /// sign in again on its own; see `schoolSignInRequired`.
+    @discardableResult
+    func restorePasskeySignIn(_ restored: RestoredSchoolSignIn) throws -> StoredSession {
+        invalidateRequests()
+        try clearSchoolDataCaches()
+        let session = StoredSession(
+            accessToken: restored.accessToken,
+            refreshToken: restored.refreshToken,
+            tokenType: restored.tokenType,
+            expiresAt: restored.expiresAt,
+            baseURL: restored.baseURL,
+            provider: .bakalari,
+            linkedAccountID: restored.account.id,
+            linkedAccountDisplayName: restored.account.displayName,
+            linkedAccountSchoolName: restored.account.schoolName
+        )
+        try sessionStore.save(session: session)
+        schoolSignInRequired = false
+        watchSyncService?.update(session: session)
+        NotificationCenter.default.post(name: .gradelySchoolAccountDidChange, object: nil)
+        return session
     }
 
     /// Keeps a freshly authenticated local provider session associated with its
@@ -1366,7 +1394,14 @@ final class SchoolRepository {
             return try persistBakalariSession(from: response, baseURL: session.baseURL, credentials: session.bakalari, metadataFrom: session)
         } catch {
             try validate(requestContext)
-            guard isRefreshTokenRejected(error), let credentials = session.bakalari else { throw error }
+            guard isRefreshTokenRejected(error) else { throw error }
+            guard let credentials = session.bakalari,
+                  !credentials.username.isEmpty,
+                  !credentials.password.isEmpty
+            else {
+                schoolSignInRequired = true
+                throw SchoolAuthenticationError.deviceSignInRequired
+            }
             let response = try await client.login(baseURL: session.baseURL, username: credentials.username, password: credentials.password)
             try validate(requestContext)
             return try persistBakalariSession(from: response, baseURL: session.baseURL, credentials: credentials, metadataFrom: session)
@@ -1407,6 +1442,7 @@ final class SchoolRepository {
             metadataFrom: existing
         )
         try sessionStore.save(session: session)
+        schoolSignInRequired = false
         watchSyncService?.update(session: session)
         return session
     }

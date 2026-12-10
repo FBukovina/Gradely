@@ -123,6 +123,11 @@ final class LinkedAccountRepository {
         try store.saveAccounts(updated)
     }
 
+    /// Keeps an account the server handed over (a passkey sign-in) in the local list.
+    func rememberAccount(_ account: LinkedAccount) {
+        try? upsert(account)
+    }
+
     func replaceLocalAccounts(_ accounts: [LinkedAccount]) {
         try? store.saveAccounts(accounts)
     }

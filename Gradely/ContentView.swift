@@ -32,6 +32,7 @@ struct ContentView: View {
     private let gradeyAuthClient: any GradeyAuthClient
     private let linkedAccountRepository: LinkedAccountRepository
     private let linkedWebDeviceRepository: LinkedWebDeviceRepository
+    private let schoolPasskeyRepository: SchoolPasskeyRepository
     private let historyRepository: GradeyHistoryRepository
     private let devicePushTokenClient: any DevicePushTokenClient
     private let notificationSettingsStore: MarkNotificationSettingsStore
@@ -124,6 +125,7 @@ struct ContentView: View {
         GradeyClubStore.shared.configure(client: environment.gradeyClubClient, authClient: environment.gradeyAuthClient)
         linkedAccountRepository = environment.linkedAccountRepository
         linkedWebDeviceRepository = environment.linkedWebDeviceRepository
+        schoolPasskeyRepository = environment.schoolPasskeyRepository
         historyRepository = environment.historyRepository
         devicePushTokenClient = environment.devicePushTokenClient
         notificationSettingsStore = environment.notificationSettingsStore
@@ -183,6 +185,7 @@ struct ContentView: View {
                     schoolDirectoryProvider: schoolDirectoryProvider,
                     gradeyAuthClient: gradeyAuthClient,
                     linkedAccountRepository: linkedAccountRepository,
+                    schoolPasskeyRepository: schoolPasskeyRepository,
                     devicePushTokenClient: devicePushTokenClient,
                     notificationSettingsStore: notificationSettingsStore,
                     notificationAuthorizer: notificationAuthorizer,
@@ -356,6 +359,7 @@ struct ContentView: View {
                     await schoolSnapshotStore.refresh()
                     await reconcilePlannerReminders()
                     await vavruska.refreshIfNeeded()
+                    await checkInSchoolPasskeys()
                 }
             }
             #if !os(macOS)
@@ -369,6 +373,7 @@ struct ContentView: View {
             if appViewModel.phase == .signedIn {
                 selectedTab = .today
                 Task {
+                    await checkInSchoolPasskeys()
                     await consumeNotificationRoute()
                     await reconcilePlannerReminders()
                     vavruska.reloadFromStorage()
@@ -543,6 +548,7 @@ struct ContentView: View {
             schoolDirectoryProvider: schoolDirectoryProvider,
             linkedAccountRepository: linkedAccountRepository,
             linkedWebDeviceRepository: linkedWebDeviceRepository,
+            schoolPasskeyRepository: schoolPasskeyRepository,
             notificationClient: devicePushTokenClient,
             authClient: gradeyAuthClient,
             preferencesStore: notificationSettingsStore,
@@ -676,6 +682,13 @@ struct ContentView: View {
             selectedTab = .today
             isVavruskaPresented = vavruska.isEnabled
         }
+    }
+
+    /// Keeps school passkeys alive and, on a device with the school password,
+    /// prepares one that a new device just used. Throttled inside.
+    private func checkInSchoolPasskeys() async {
+        guard appViewModel.phase == .signedIn, !appViewModel.isGuestMode else { return }
+        await schoolPasskeyRepository.checkInIfDue(session: try? repository.currentStoredSession())
     }
 
     private func consumeNotificationRoute() async {

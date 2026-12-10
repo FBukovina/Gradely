@@ -79,6 +79,12 @@ writeFileSync(
           dest: "/api/index",
         },
         { src: "^/mcp$", dest: "/api/index" },
+        // Lets the Gradey app (iOS and Mac, same bundle id) use passkeys for this domain.
+        {
+          src: "^/\\.well-known/apple-app-site-association$",
+          headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" },
+          continue: true,
+        },
         { src: "^/assets/(.*)$", headers: { "Cache-Control": "public, max-age=31536000, immutable" }, continue: true },
         { src: "^/(.*)$", headers: pageHeaders, continue: true },
         { handle: "filesystem" },

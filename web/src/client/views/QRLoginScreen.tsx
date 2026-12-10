@@ -135,6 +135,7 @@ export function QRLoginScreen({
         passkey_expired: "login.passkey.expired",
         passkey_wrong_device: "login.passkey.wrongDevice",
         provider_reauth_required: "login.passkey.reauth",
+        passkey_for_app: "login.passkey.forApp",
       };
       setPasskeyMessage(t(messages[code] ?? "login.passkey.failed"));
     } finally {

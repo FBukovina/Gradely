@@ -13,6 +13,9 @@ enum ProviderSecretSanitizer {
         var pollingSessionEstablishedAt: Date? = nil
         /// Set only for a separate token family created on-device for a linked web session.
         var webSessionEstablishedAt: Date? = nil
+        /// Set only for a separate token family created on-device and parked for a
+        /// school passkey, so a new device can sign in without the school password.
+        var restoreSessionEstablishedAt: Date? = nil
     }
 
     struct EduPagePayload: Codable, Equatable {

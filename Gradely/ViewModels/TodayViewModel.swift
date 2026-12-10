@@ -278,6 +278,7 @@ final class TodayViewModel {
             async let dance: Void = refreshVavruska(force: forceRefresh)
             _ = await (school, meals, dance)
             applySharedSnapshot()
+            updateDeviceSignInRequirement()
             return
         }
 
@@ -297,6 +298,18 @@ final class TodayViewModel {
         await refreshVavruska(force: forceRefresh)
         await refreshHistory()
         snapshot.refreshedAt = Date()
+        updateDeviceSignInRequirement()
+    }
+
+    /// A device signed in with a school passkey has no password: once the school
+    /// rejects its tokens, only signing in again on this device helps.
+    private func updateDeviceSignInRequirement() {
+        guard repository.schoolSignInRequired, var account = activeLinkedAccount() else {
+            accountRequiringDeviceSignIn = nil
+            return
+        }
+        account.actionRequiredReason = AppL10n.string("school.error.deviceSignInRequired")
+        accountRequiringDeviceSignIn = account
     }
 
     func reconnect(_ account: LinkedAccount) async -> Bool {

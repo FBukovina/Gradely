@@ -10,6 +10,7 @@ struct LinkedDevicesSettingsDetail: View {
     let hasSchoolSession: Bool
     let schoolSummary: String?
     let onLeaveGuestMode: () -> Void
+    var schoolPasskeys: SchoolPasskeysViewModel? = nil
 
     @State private var isScannerPresented = false
     @State private var devicePendingRevoke: LinkedWebDevice?
@@ -22,6 +23,9 @@ struct LinkedDevicesSettingsDetail: View {
             } else {
                 heroActionSection
                 activeSessionsSection
+                if let schoolPasskeys {
+                    SchoolPasskeySection(viewModel: schoolPasskeys)
+                }
             }
         }
         .sheet(isPresented: $isScannerPresented) {

@@ -120,6 +120,7 @@ struct GradeyAccountHubView: View {
 
     @State private var viewModel: GradeyAccountHubViewModel
     @State private var linkedDevicesViewModel: LinkedDevicesViewModel
+    @State private var schoolPasskeysViewModel: SchoolPasskeysViewModel?
     @State private var detailPath: [SettingsConnectionRoute] = []
     @State private var selectedDestination: SettingsDestination?
     /// Whether you opened `selectedDestination` yourself; the wide layout
@@ -156,6 +157,7 @@ struct GradeyAccountHubView: View {
         schoolDirectoryProvider: any SchoolDirectoryProviding,
         linkedAccountRepository: LinkedAccountRepository,
         linkedWebDeviceRepository: LinkedWebDeviceRepository? = nil,
+        schoolPasskeyRepository: SchoolPasskeyRepository? = nil,
         notificationClient: any DevicePushTokenClient,
         authClient: any GradeyAuthClient,
         preferencesStore: MarkNotificationSettingsStore,
@@ -204,6 +206,9 @@ struct GradeyAccountHubView: View {
             repository: resolvedWebDeviceRepo,
             schoolRepository: repository
         ))
+        _schoolPasskeysViewModel = State(initialValue: schoolPasskeyRepository.map {
+            SchoolPasskeysViewModel(repository: $0, schoolRepository: repository)
+        })
         _viewModel = State(initialValue: GradeyAccountHubViewModel(
             account: account,
             linkedAccountRepository: linkedAccountRepository,
@@ -934,7 +939,8 @@ private extension GradeyAccountHubView {
                 onLeaveGuestMode: {
                     dismiss()
                     onLeaveGuestMode()
-                }
+                },
+                schoolPasskeys: schoolPasskeysViewModel
             )
         case .connectedServices:
             connectedServicesDetail

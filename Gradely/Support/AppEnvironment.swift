@@ -13,6 +13,7 @@ import Foundation
     let gradeyClubClient: any GradeyClubClient
     let linkedAccountRepository: LinkedAccountRepository
     let linkedWebDeviceRepository: LinkedWebDeviceRepository
+    let schoolPasskeyRepository: SchoolPasskeyRepository
     let historyRepository: GradeyHistoryRepository
     let gradeyAIClient: any GradeyAIClient
     let gradeyAIContextBuilder: any GradeyAIContextBuilding
@@ -34,6 +35,7 @@ import Foundation
         gradeyClubClient: (any GradeyClubClient)? = nil,
         linkedAccountRepository: LinkedAccountRepository? = nil,
         linkedWebDeviceRepository: LinkedWebDeviceRepository? = nil,
+        schoolPasskeyRepository: SchoolPasskeyRepository? = nil,
         historyRepository: GradeyHistoryRepository? = nil,
         gradeyAIClient: (any GradeyAIClient)? = nil,
         gradeyAIContextBuilder: (any GradeyAIContextBuilding)? = nil,
@@ -81,6 +83,12 @@ import Foundation
         )
         self.linkedAccountRepository = resolvedLinkedAccountRepository
         self.linkedWebDeviceRepository = resolvedLinkedWebDeviceRepository
+        self.schoolPasskeyRepository = schoolPasskeyRepository ?? SchoolPasskeyRepository(
+            client: MockSchoolPasskeyClient(restoreBaseURL: PreviewData.expiredSession.baseURL),
+            authenticator: MockPasskeyAuthenticator(),
+            authClient: gradeyAuthClient,
+            bakalariClient: MockBakalariClient()
+        )
         self.historyRepository = resolvedHistoryRepository
         let snapshot = SchoolSnapshotStore(repository: repository, historyRepository: resolvedHistoryRepository,
                                            plannerStore: planner,
@@ -132,6 +140,12 @@ import Foundation
             client: SupabaseGradeyHistoryClient(),
             authClient: gradeyAuthClient
         )
+        let schoolPasskeyRepository = SchoolPasskeyRepository(
+            client: SupabaseSchoolPasskeyClient(),
+            authenticator: PlatformPasskeyAuthenticator(),
+            authClient: gradeyAuthClient,
+            bakalariClient: DemoAwareBakalariClient(liveClient: URLSessionBakalariClient())
+        )
         let repository = SchoolRepository(
             client: DemoAwareBakalariClient(liveClient: URLSessionBakalariClient()),
             sessionStore: SessionStore(),
@@ -175,6 +189,7 @@ import Foundation
             gradeyClubClient: SupabaseGradeyClubClient(),
             linkedAccountRepository: linkedAccountRepository,
             linkedWebDeviceRepository: linkedWebDeviceRepository,
+            schoolPasskeyRepository: schoolPasskeyRepository,
             historyRepository: historyRepository,
             gradeyAIClient: FirebaseGradeyAIClient(
                 accountIDProvider: { [gradeyAuthClient] in
@@ -285,6 +300,30 @@ import Foundation
                 try? store.save(session: session)
             }
         }
+        // -uiTestingSchoolPasskeys: a passkey ready for the linked school account;
+        // add -uiTestingSchoolPasskeyNotReady for one that waits to be prepared.
+        var demoPasskeys: [SchoolPasskey] = []
+        if arguments.contains("-uiTestingSchoolPasskeys") {
+            demoPasskeys = [SchoolPasskey(
+                id: "00000000-0000-4000-8000-0000000000a1",
+                linkedAccountID: PreviewData.linkedSchoolAccount.id,
+                displayName: PreviewData.linkedSchoolAccount.displayName,
+                schoolName: PreviewData.linkedSchoolAccount.schoolName,
+                ready: !arguments.contains("-uiTestingSchoolPasskeyNotReady"),
+                createdAt: Date().addingTimeInterval(-6 * 86_400),
+                lastUsedAt: nil
+            )]
+        }
+        let schoolPasskeyRepository = SchoolPasskeyRepository(
+            client: MockSchoolPasskeyClient(
+                passkeys: demoPasskeys,
+                account: PreviewData.linkedSchoolAccount,
+                restoreBaseURL: PreviewData.expiredSession.baseURL
+            ),
+            authenticator: MockPasskeyAuthenticator(),
+            authClient: gradeyAuthClient,
+            bakalariClient: MockBakalariClient()
+        )
         let notificationSettingsStore = MarkNotificationSettingsStore(userDefaults: .standard)
         var notificationPreferences = NotificationPreferences.default
         if arguments.contains("-uiTestingQuietHoursEnabled") {
@@ -370,6 +409,7 @@ import Foundation
             supportTipProvider: MockSupportTipService(),
             gradeyAuthClient: gradeyAuthClient,
             linkedAccountRepository: linkedAccountRepository,
+            schoolPasskeyRepository: schoolPasskeyRepository,
             historyRepository: GradeyHistoryRepository(
                 client: MockGradeyHistoryClient(response: PreviewData.gradeHistoryResponse),
                 authClient: gradeyAuthClient

@@ -68,6 +68,7 @@ struct OnboardingView: View {
     let schoolDirectoryProvider: any SchoolDirectoryProviding
     let gradeyAuthClient: any GradeyAuthClient
     let linkedAccountRepository: LinkedAccountRepository
+    let schoolPasskeyRepository: SchoolPasskeyRepository?
     let devicePushTokenClient: any DevicePushTokenClient
     let notificationSettingsStore: MarkNotificationSettingsStore
     let notificationAuthorizer: any NotificationAuthorizing
@@ -95,6 +96,7 @@ struct OnboardingView: View {
         schoolDirectoryProvider: any SchoolDirectoryProviding,
         gradeyAuthClient: any GradeyAuthClient,
         linkedAccountRepository: LinkedAccountRepository,
+        schoolPasskeyRepository: SchoolPasskeyRepository? = nil,
         devicePushTokenClient: any DevicePushTokenClient,
         notificationSettingsStore: MarkNotificationSettingsStore,
         notificationAuthorizer: any NotificationAuthorizing,
@@ -110,6 +112,7 @@ struct OnboardingView: View {
         self.schoolDirectoryProvider = schoolDirectoryProvider
         self.gradeyAuthClient = gradeyAuthClient
         self.linkedAccountRepository = linkedAccountRepository
+        self.schoolPasskeyRepository = schoolPasskeyRepository
         self.devicePushTokenClient = devicePushTokenClient
         self.notificationSettingsStore = notificationSettingsStore
         self.notificationAuthorizer = notificationAuthorizer
@@ -318,12 +321,35 @@ struct OnboardingView: View {
             repository: repository,
             schoolDirectoryProvider: schoolDirectoryProvider,
             presentationContext: .linking,
+            passkeySignIn: schoolPasskeySignInOffer,
             onBackFromSchool: {
                 viewModel.goBack()
             }
         ) {
             Task { await completeSchoolConnection() }
         }
+    }
+
+    /// On a new device signed in to a Gradey ID whose school passkey is ready.
+    private var schoolPasskeySignInOffer: SchoolPasskeySignInOffer? {
+        guard viewModel.accountMode == .gradeyID, let schoolPasskeyRepository else { return nil }
+        return SchoolPasskeySignInOffer(
+            isAvailable: { await schoolPasskeyRepository.hasReadyPasskey() },
+            signIn: { try await completePasskeySignIn(using: schoolPasskeyRepository) }
+        )
+    }
+
+    /// The school account is already linked to this Gradey ID, and the passkey
+    /// handed over a sign-in of its own, so nothing is linked again here.
+    private func completePasskeySignIn(using passkeys: SchoolPasskeyRepository) async throws {
+        isWorking = true
+        defer { isWorking = false }
+        let restored = try await passkeys.restore()
+        let session = try repository.restorePasskeySignIn(restored)
+        linkedAccountRepository.rememberAccount(restored.account)
+        appViewModel.markSignedIn()
+        schoolLabel = schoolDisplayName(session)
+        viewModel.markSchoolConnected(cloudLink: .linked)
     }
 
     private var notificationsStep: some View {

@@ -156,11 +156,24 @@ export async function verifyPasskeyRegistration(
   }
 }
 
-export async function passkeyLoginOptions(rp: PasskeyRelyingParty) {
+/** With `allow`, only those passkeys are offered (the app knows its user). */
+export async function passkeyLoginOptions(
+  rp: PasskeyRelyingParty,
+  allow: StoredPasskeyCredential[] = [],
+) {
   return await generateAuthenticationOptions({
     rpID: rp.rpID,
     timeout: PASSKEY_CHALLENGE_TTL_MS,
     userVerification: "required",
+    ...(allow.length > 0
+      ? {
+        allowCredentials: allow.map((credential) => ({
+          id: credential.id,
+          // deno-lint-ignore no-explicit-any
+          transports: credential.transports as any,
+        })),
+      }
+      : {}),
   });
 }
 

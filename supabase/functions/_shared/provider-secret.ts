@@ -9,6 +9,7 @@ const tokenFields = [
   "expiresAt",
   "pollingSessionEstablishedAt",
   "webSessionEstablishedAt",
+  "restoreSessionEstablishedAt",
 ];
 
 /** Only supported session fields may cross the encrypted-storage boundary. */
@@ -75,6 +76,17 @@ export function hasDedicatedBakalariWebSession(payload: Secret): boolean {
     payload.refreshToken.length > 0 &&
     typeof payload.webSessionEstablishedAt === "string" &&
     Number.isFinite(Date.parse(payload.webSessionEstablishedAt));
+}
+
+/** A token family a device made for passkey sign-in on a new device. */
+export function hasDedicatedBakalariRestoreSession(payload: Secret): boolean {
+  return payload.provider === "bakalari" &&
+    typeof payload.accessToken === "string" &&
+    payload.accessToken.length > 0 &&
+    typeof payload.refreshToken === "string" &&
+    payload.refreshToken.length > 0 &&
+    typeof payload.restoreSessionEstablishedAt === "string" &&
+    Number.isFinite(Date.parse(payload.restoreSessionEstablishedAt));
 }
 
 /** The rotating Bakaláři refresh token is exclusively owned by the cloud poller. */

@@ -959,7 +959,20 @@ Deno.serve(async (req) => {
         .eq("credential_id", credentialId)
         .maybeSingle();
       if (passkeyErr) throw passkeyErr;
-      if (!passkey) return passkeyUnknown(credentialId);
+      if (!passkey) {
+        // The browser's passkey list also holds the Gradey app's passkeys
+        // (same domain). Say so, so the web never asks to delete one of them.
+        const { data: appPasskey, error: appErr } = await supabase
+          .from("school_passkeys")
+          .select("id")
+          .eq("credential_id", credentialId)
+          .maybeSingle();
+        if (appErr) throw appErr;
+        if (appPasskey) {
+          return json({ error: "This passkey belongs to the Gradey app", code: "passkey_for_app" }, 409);
+        }
+        return passkeyUnknown(credentialId);
+      }
       const { data: row, error: rowErr } = await supabase
         .from("web_sessions")
         .select("*")

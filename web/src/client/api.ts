@@ -9,6 +9,7 @@ import type {
   HomeworkSnapshot,
   MarksSnapshot,
   PairingChallengeStatus,
+  PasskeyCeremony,
   QRChallengeCreateResponse,
   QRChallengeStatusResponse,
   SchoolOverviewResponse,
@@ -16,6 +17,8 @@ import type {
   TimetableWeek,
   UserProfile,
   WebAuthStateResponse,
+  WebPasskey,
+  WebPasskeyStatus,
   WebSessionSummary,
 } from "../shared/types.ts";
 
@@ -180,6 +183,55 @@ export const webApi = {
     } finally {
       currentCsrfToken = null;
     }
+  },
+
+  async passkeyStatus(): Promise<WebPasskeyStatus> {
+    return await requestJson<WebPasskeyStatus>("/api/auth/passkeys");
+  },
+
+  async startPasskeyRegistration(): Promise<PasskeyCeremony> {
+    return await requestJson<PasskeyCeremony>("/api/auth/passkeys/register/options", {
+      method: "POST",
+      body: "{}",
+    });
+  },
+
+  async finishPasskeyRegistration(challengeId: string, response: unknown): Promise<WebPasskey> {
+    const res = await requestJson<{ passkey: WebPasskey }>("/api/auth/passkeys/register", {
+      method: "POST",
+      body: JSON.stringify({ challengeId, response }),
+    });
+    return res.passkey;
+  },
+
+  async deletePasskey(passkeyId: string): Promise<{ deleted: boolean; credentialId: string | null }> {
+    return await requestJson(`/api/auth/passkeys/${encodeURIComponent(passkeyId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async startPasskeyLogin(): Promise<PasskeyCeremony> {
+    return await requestJson<PasskeyCeremony>("/api/auth/passkeys/login/options", {
+      method: "POST",
+      body: "{}",
+    });
+  },
+
+  async finishPasskeyLogin(challengeId: string, response: unknown): Promise<{
+    authenticated: true;
+    csrfToken: string;
+    session: WebSessionSummary;
+  }> {
+    const res = await requestJson<{
+      authenticated: true;
+      csrfToken: string;
+      session: WebSessionSummary;
+    }>("/api/auth/passkeys/login", {
+      method: "POST",
+      body: JSON.stringify({ challengeId, response }),
+    });
+    if (res.csrfToken) currentCsrfToken = res.csrfToken;
+    return res;
   },
 
   async fetchOverview(): Promise<SchoolOverviewResponse> {

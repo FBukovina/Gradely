@@ -2307,3 +2307,75 @@ a.plain-brand-link {
   gap: 2px 16px;
   color: var(--text-primary);
 }
+
+/* Passkeys: sign in under the QR code, the offer after a QR sign-in, and the
+   row in Settings → Linked devices. */
+.passkey-login {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 268px;
+  max-width: 100%;
+}
+
+.passkey-login-button {
+  width: 100%;
+  justify-content: center;
+}
+
+.passkey-login-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--accent-orange);
+}
+
+.passkey-login-message .hgi-icon {
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+.settings-confirm-icon.passkey-offer-icon {
+  background: var(--brand-soft);
+}
+
+.passkey-offer-message {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--accent-orange);
+}
+
+.settings-primary-btn {
+  border: 1px solid var(--brand-border);
+  background: var(--brand-primary);
+  color: var(--brand-on-accent);
+  border-radius: var(--radius-sm);
+  padding: 8px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.settings-primary-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.settings-primary-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings-passkey-message {
+  margin: 10px 0 0;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}

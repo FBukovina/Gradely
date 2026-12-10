@@ -270,6 +270,29 @@ export interface LinkedWebDevice {
   firstLoginAt: string;
   lastActiveAt: string;
   expiresAt: string;
+  /** This browser can sign back in with a passkey, without the phone. */
+  hasPasskey?: boolean;
+}
+
+/** A passkey that signs one linked browser back in. */
+export interface WebPasskey {
+  id: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Synced through a passkey manager such as iCloud Keychain. */
+  backedUp: boolean;
+}
+
+export interface WebPasskeyStatus {
+  /** The server can register and check passkeys. */
+  available: boolean;
+  passkeys: WebPasskey[];
+}
+
+/** A started passkey registration or sign-in: the browser answers `options`. */
+export interface PasskeyCeremony {
+  challengeId: string;
+  options: Record<string, unknown>;
 }
 
 export interface WebSessionSummary {

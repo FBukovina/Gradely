@@ -43,6 +43,11 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     );
   }
 
+  const allowedOrigins = (env.GRADEY_WEB_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   let store: WebDeviceStore;
   let storeMode: string;
 
@@ -56,6 +61,8 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     store = new SqliteWebDeviceStore(
       env.GRADEY_WEB_SQLITE_PATH ?? resolve(process.cwd(), ".gradey-data/web-sessions.sqlite"),
       providerSecretKey,
+      // The Supabase gateway reads its passkey origins from its own secrets.
+      { passkeyOrigins: [env.GRADEY_WEB_PUBLIC_ORIGIN ?? "", ...allowedOrigins].filter(Boolean) },
     );
     storeMode = "sqlite";
   } else {
@@ -63,11 +70,6 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
       "Configure WEB_BFF_GATEWAY_SECRET (recommended; keeps PROVIDER_SECRET_KEY inside Supabase) or PROVIDER_SECRET_KEY (>= 32 characters).",
     );
   }
-
-  const allowedOrigins = (env.GRADEY_WEB_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 
   const app = createGradeyWebApp({
     store,

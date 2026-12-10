@@ -37,6 +37,7 @@ const store: WebDeviceStore =
           process.env.GRADEY_WEB_SQLITE_PATH ??
             resolve(process.cwd(), ".gradey-data/dev-sessions.sqlite"),
           providerSecretKey,
+          { passkeyOrigins: ["http://localhost:5173"] },
         );
 
 const verifyMobileToken =

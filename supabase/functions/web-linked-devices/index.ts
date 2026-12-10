@@ -33,31 +33,41 @@ Deno.serve(async (req) => {
       (req.method === "GET" ? "list" : "");
 
     if (req.method === "GET" && action === "list") {
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      // Live sessions, plus sleeping ones a passkey can still sign back in.
       const { data, error } = await supabase
         .from("web_sessions")
         .select(
-          "id,provider,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,expires_at",
+          "id,provider,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,expires_at,passkey_until",
         )
         .eq("user_id", user.id)
         .is("revoked_at", null)
-        .gt("expires_at", nowIso)
+        .or(`expires_at.gt."${nowIso}",passkey_until.gt."${nowIso}"`)
         .order("last_active_at", { ascending: false });
       if (error) throw error;
       return json({
-        devices: (data ?? []).map((row) => ({
-          id: row.id,
-          provider: row.provider,
-          studentName: row.student_name,
-          className: row.class_name,
-          schoolName: row.school_name,
-          browserName: row.browser_name,
-          osName: row.os_name,
-          deviceLabel: row.device_label,
-          firstLoginAt: row.created_at,
-          lastActiveAt: row.last_active_at,
-          expiresAt: row.expires_at,
-        })),
+        devices: (data ?? []).map((row) => {
+          const passkeyUntil = row.passkey_until ? Date.parse(String(row.passkey_until)) : 0;
+          const hasPasskey = passkeyUntil > nowMs;
+          return {
+            id: row.id,
+            provider: row.provider,
+            studentName: row.student_name,
+            className: row.class_name,
+            schoolName: row.school_name,
+            browserName: row.browser_name,
+            // Released app builds show osName under the browser name.
+            osName: hasPasskey ? `${row.os_name} · passkey` : row.os_name,
+            deviceLabel: row.device_label,
+            firstLoginAt: row.created_at,
+            lastActiveAt: row.last_active_at,
+            expiresAt: hasPasskey && passkeyUntil > Date.parse(String(row.expires_at))
+              ? row.passkey_until
+              : row.expires_at,
+            hasPasskey,
+          };
+        }),
       });
     }
 

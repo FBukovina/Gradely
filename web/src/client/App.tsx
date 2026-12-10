@@ -20,6 +20,7 @@ import { TimetableSectionView } from "./views/TimetableSectionView.tsx";
 import { AbsenceSectionView } from "./views/AbsenceSectionView.tsx";
 import { HomeworkSectionView } from "./views/HomeworkSectionView.tsx";
 import { SettingsSectionView } from "./views/SettingsSectionView.tsx";
+import { PasskeyOfferSheet } from "./views/PasskeyOfferSheet.tsx";
 
 type NavSection = "today" | "marks" | "timetable" | "absence" | "homework" | "settings";
 
@@ -64,6 +65,9 @@ export function App() {
   const [authPhase, setAuthPhase] = useState<"checking" | "signedOut" | "signedIn">("checking");
   const [session, setSession] = useState<WebSessionSummary | null>(null);
   const [reauthNotice, setReauthNotice] = useState<string | null>(null);
+  // Right after a QR sign-in, offer a passkey for the next one.
+  const [passkeyOfferFor, setPasskeyOfferFor] = useState<string | null>(null);
+  const closePasskeyOffer = useCallback(() => setPasskeyOfferFor(null), []);
 
   const [activeNav, setActiveNav] = useState<NavSection>("today");
   const [settingsNavRequest, setSettingsNavRequest] = useState<{
@@ -280,8 +284,9 @@ export function App() {
         christmasOverride={christmasOverride}
         onChangeChristmasOverride={setChristmasOverride}
         reauthNotice={reauthNotice}
-        onAuthenticated={(newSession) => {
+        onAuthenticated={(newSession, method) => {
           setReauthNotice(null);
+          setPasskeyOfferFor(method === "qr" ? newSession.id : null);
           setSession(newSession);
           setActiveNav("today");
           setAuthPhase("signedIn");
@@ -522,6 +527,10 @@ export function App() {
           </div>
         ) : null}
       </div>
+
+      {passkeyOfferFor && passkeyOfferFor === session.id && (
+        <PasskeyOfferSheet sessionId={session.id} locale={locale} onClose={closePasskeyOffer} />
+      )}
     </div>
   );
 }

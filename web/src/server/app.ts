@@ -142,6 +142,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
   const qrCreateLimiter = new SlidingWindowRateLimiter(25, 60_000); // 25/min/IP
   const qrClaimLimiter = new SlidingWindowRateLimiter(30, 60_000); // 30/min/IP
   const mobileInspectLimiter = new SlidingWindowRateLimiter(20, 60_000); // 20/min/user+IP
+  const passkeyLoginLimiter = new SlidingWindowRateLimiter(20, 60_000); // 20/min/IP
 
   // Security headers on every response
   app.use("*", async (c, next) => {
@@ -666,9 +667,141 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       if (!verifySessionCsrf(options.csrfSecret, csrfHeader, auth)) {
         return c.json({ error: "Invalid CSRF token" }, 403);
       }
-      await store.revokeSessionByBrowser(auth.record, "browser_logout", nowFn());
+      // A browser with a passkey only goes to sleep, so the passkey can sign it
+      // back in; without one the session is revoked as before.
+      let asleep = false;
+      if (store.signOutSessionByBrowser) {
+        asleep = (await store.signOutSessionByBrowser(auth.record, nowFn())).asleep;
+      } else {
+        await store.revokeSessionByBrowser(auth.record, "browser_logout", nowFn());
+      }
       clearSessionCookies(c);
-      return c.json({ signedOut: true });
+      return c.json({ signedOut: true, passkeyKept: asleep });
+    } catch (error) {
+      return handleApiError(c, error);
+    }
+  });
+
+  // MARK: - Passkeys
+  // A browser linked by QR can save a passkey and later sign back in with it,
+  // without the phone. The passkey wakes that same linked browser.
+
+  const passkeysUnavailable = (c: any) =>
+    c.json({ error: "Passkeys are not set up on this server", code: "passkeys_unavailable" }, 503);
+
+  app.get("/api/auth/passkeys", (c) =>
+    withWebSession(c, async (auth) => {
+      if (!store.passkeyStatus) return c.json({ available: false, passkeys: [] });
+      return c.json(await store.passkeyStatus(auth.record));
+    }),
+  );
+
+  app.post("/api/auth/passkeys/register/options", (c) =>
+    withMutatingWebSession(c, async (auth, now) => {
+      if (!store.startPasskeyRegistration) return passkeysUnavailable(c);
+      return c.json(await store.startPasskeyRegistration(auth.record, now));
+    }),
+  );
+
+  app.post("/api/auth/passkeys/register", (c) =>
+    withMutatingWebSession(c, async (auth, now) => {
+      if (!store.finishPasskeyRegistration) return passkeysUnavailable(c);
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const passkey = await store.finishPasskeyRegistration(
+        auth.record,
+        typeof body.challengeId === "string" ? body.challengeId : "",
+        body.response,
+        now,
+      );
+      return c.json({ passkey });
+    }),
+  );
+
+  app.delete("/api/auth/passkeys/:id", (c) =>
+    withMutatingWebSession(c, async (auth) => {
+      if (!store.deletePasskey) return c.json({ deleted: false, credentialId: null }, 404);
+      const result = await store.deletePasskey(auth.record, c.req.param("id"));
+      return c.json(result, result.deleted ? 200 : 404);
+    }),
+  );
+
+  app.post("/api/auth/passkeys/login/options", async (c) => {
+    try {
+      if (!verifySameOriginRequest(c.req.raw, allowedOrigins)) {
+        return c.json({ error: "Cross-origin passkey request rejected" }, 403);
+      }
+      const now = nowFn();
+      if (!passkeyLoginLimiter.allow(clientIpHash(c.req.raw), now.getTime())) {
+        return c.json({ error: "Too many attempts. Try again shortly." }, 429);
+      }
+      if (!store.startPasskeyLogin) return passkeysUnavailable(c);
+      return c.json(await store.startPasskeyLogin(now));
+    } catch (error) {
+      return handleApiError(c, error);
+    }
+  });
+
+  app.post("/api/auth/passkeys/login", async (c) => {
+    try {
+      if (!verifySameOriginRequest(c.req.raw, allowedOrigins)) {
+        return c.json({ error: "Cross-origin passkey request rejected" }, 403);
+      }
+      const now = nowFn();
+      if (!passkeyLoginLimiter.allow(clientIpHash(c.req.raw), now.getTime())) {
+        return c.json({ error: "Too many attempts. Try again shortly." }, 429);
+      }
+      if (!store.finishPasskeyLogin) return passkeysUnavailable(c);
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const device = parseBrowserDeviceMetadata(c.req.raw.headers);
+      const claimed = await store.finishPasskeyLogin({
+        challengeId: typeof body.challengeId === "string" ? body.challengeId : "",
+        response: body.response,
+        userAgentFamily: device.userAgentFamily,
+        browserName: device.browserName,
+        deviceLabel: device.deviceLabel,
+        now,
+      });
+
+      // The school may have signed the student out while the browser slept.
+      // Find out now rather than on the first screen.
+      const auth = await store.authenticateWebSession({
+        sessionToken: claimed.sessionToken,
+        userAgentFamily: device.userAgentFamily,
+        allowRotation: false,
+        now,
+      });
+      if (!auth) {
+        return c.json({ error: "Session expired or revoked", code: "unauthenticated" }, 401);
+      }
+      try {
+        await schoolProxy.checkSchoolSession(auth.record, now);
+      } catch (error) {
+        if (error instanceof ProviderReauthRequiredError) {
+          return c.json({ error: error.message, code: "provider_reauth_required" }, 401);
+        }
+        // The school being down is no reason to keep the student out.
+        console.warn(
+          "[gradey-web] school check after passkey sign-in failed:",
+          error instanceof Error ? error.message : error,
+        );
+      }
+
+      const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
+      c.header(
+        "Set-Cookie",
+        serializeHttpOnlyCookie(sessionCookieName(secure), claimed.sessionToken, {
+          secure,
+          maxAgeSeconds: Math.floor(WEB_SESSION_TTL_MS / 1000),
+          sameSite: "Lax",
+        }),
+        { append: true },
+      );
+      const csrfToken = deriveCsrfToken(
+        options.csrfSecret,
+        claimed.session.id,
+        sha256Hex(claimed.sessionToken),
+      );
+      return c.json({ authenticated: true, csrfToken, session: claimed.session });
     } catch (error) {
       return handleApiError(c, error);
     }

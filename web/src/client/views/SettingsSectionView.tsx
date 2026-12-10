@@ -9,9 +9,17 @@ import type {
   LinkedWebDevice,
   NotificationLockScreenDetail,
   UserProfile,
+  WebPasskeyStatus,
   WebSessionSummary,
 } from "../../shared/types.ts";
-import { formatDateTime, Icon } from "../components/Primitives.tsx";
+import { formatDateTime, formatShortDate, Icon } from "../components/Primitives.tsx";
+import {
+  createPasskey,
+  forgetPasskeyCredential,
+  passkeyAlreadySaved,
+  passkeyCancelled,
+  passkeysSupported,
+} from "../passkeys.ts";
 import type { ThemeMode } from "./QRLoginScreen.tsx";
 
 type SettingsDestination =
@@ -109,6 +117,12 @@ export function SettingsSectionView({
   const [isExporting, setIsExporting] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
+
+  // Passkey for this browser
+  const [canUsePasskey] = useState(() => passkeysSupported());
+  const [passkeyStatus, setPasskeyStatus] = useState<WebPasskeyStatus | null>(null);
+  const [isPasskeyBusy, setIsPasskeyBusy] = useState(false);
+  const [passkeyMessage, setPasskeyMessage] = useState<string | null>(null);
 
   const t = useCallback(
     (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
@@ -353,6 +367,60 @@ export function SettingsSectionView({
       setMutatingAccountId(null);
     }
   };
+
+  useEffect(() => {
+    if (!canUsePasskey) return;
+    let cancelled = false;
+    webApi
+      .passkeyStatus()
+      .then((status) => {
+        if (!cancelled) setPasskeyStatus(status);
+      })
+      .catch(() => {
+        // Without the status the row stays hidden.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canUsePasskey]);
+
+  const handleCreatePasskey = async () => {
+    setIsPasskeyBusy(true);
+    setPasskeyMessage(null);
+    try {
+      const passkey = await createPasskey();
+      setPasskeyStatus((prev) => ({
+        available: true,
+        passkeys: [...(prev?.passkeys ?? []), passkey],
+      }));
+    } catch (error) {
+      if (passkeyCancelled(error)) return;
+      setPasskeyMessage(
+        passkeyAlreadySaved(error) ? t("settings.passkey.exists") : t("settings.passkey.error"),
+      );
+    } finally {
+      setIsPasskeyBusy(false);
+    }
+  };
+
+  const handleRemovePasskey = async (passkeyId: string) => {
+    setIsPasskeyBusy(true);
+    setPasskeyMessage(null);
+    try {
+      const result = await webApi.deletePasskey(passkeyId);
+      void forgetPasskeyCredential(result.credentialId);
+      setPasskeyStatus((prev) =>
+        prev ? { ...prev, passkeys: prev.passkeys.filter((p) => p.id !== passkeyId) } : prev,
+      );
+      setPasskeyMessage(t("settings.passkey.removed"));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not remove the passkey");
+    } finally {
+      setIsPasskeyBusy(false);
+    }
+  };
+
+  const hasPasskey = (passkeyStatus?.passkeys.length ?? 0) > 0;
 
   const handleRevokeDevice = async (device: LinkedWebDevice) => {
     if (device.id === session.id) {
@@ -720,6 +788,73 @@ export function SettingsSectionView({
               </div>
 
               <SettingsFootnote icon="smart-phone-01" text={t("settings.session.macHint")} />
+
+              {canUsePasskey && passkeyStatus?.available && (
+                <section className="settings-section-block" data-testid="passkey-settings">
+                  <h3 className="settings-detail-header">{t("settings.passkey.section")}</h3>
+                  <div className="settings-surface">
+                    {passkeyStatus.passkeys.length === 0 ? (
+                      <SettingsActionRow
+                        icon="key-01"
+                        title={t("settings.passkey.create")}
+                        subtitle={t("settings.passkey.createSubtitle")}
+                        accessory={isPasskeyBusy ? "spinner" : "none"}
+                        disabled={isPasskeyBusy}
+                        onClick={() => void handleCreatePasskey()}
+                        testId="passkey-create-button"
+                      />
+                    ) : (
+                      passkeyStatus.passkeys.map((passkey, index) => (
+                        <div key={passkey.id}>
+                          {index > 0 && (
+                            <div className="settings-row-divider settings-row-divider-indented" />
+                          )}
+                          <div className="settings-linked-device-row">
+                            <div className="settings-linked-device-top">
+                              <SettingsIcon name="key-01" />
+                              <div className="settings-nav-copy">
+                                <span className="settings-row-title settings-semibold">
+                                  {t("settings.passkey.title")}
+                                </span>
+                                <span className="settings-nav-subtitle" style={{ whiteSpace: "normal" }}>
+                                  {[
+                                    t("settings.passkey.created", {
+                                      date: formatShortDate(passkey.createdAt, locale),
+                                    }),
+                                    passkey.lastUsedAt
+                                      ? t("settings.passkey.lastUsed", {
+                                        date: formatShortDate(passkey.lastUsedAt, locale),
+                                      })
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="settings-revoke-pill"
+                                disabled={isPasskeyBusy}
+                                onClick={() => void handleRemovePasskey(passkey.id)}
+                                data-testid="passkey-remove-button"
+                              >
+                                {isPasskeyBusy ? (
+                                  <Icon name="refresh-04" size={13} className="spin" />
+                                ) : (
+                                  <span>{t("settings.passkey.remove")}</span>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <p className="settings-passkey-message">
+                    {passkeyMessage ?? t("settings.passkey.note")}
+                  </p>
+                </section>
+              )}
 
               <section className="settings-section-block">
                 <h3 className="settings-detail-header">{t("settings.sessionSection")}</h3>
@@ -1429,7 +1564,9 @@ export function SettingsSectionView({
                 <h2 id="logout-confirm-title" className="settings-confirm-title">
                   {t("settings.logoutConfirm.title")}
                 </h2>
-                <p className="settings-confirm-body">{t("settings.logoutConfirm.body")}</p>
+                <p className="settings-confirm-body">
+                  {hasPasskey ? t("settings.logoutConfirm.bodyPasskey") : t("settings.logoutConfirm.body")}
+                </p>
               </div>
             </div>
 

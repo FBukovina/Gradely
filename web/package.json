@@ -16,6 +16,8 @@
   "dependencies": {
     "@hono/node-server": "^1.14.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.0",
     "@supabase/supabase-js": "^2.49.1",
     "hono": "^4.7.5",
     "qrcode": "^1.5.4",

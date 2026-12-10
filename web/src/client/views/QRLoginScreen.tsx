@@ -6,6 +6,12 @@ import { formatChristmasCountdown, type ChristmasOverride } from "../../shared/s
 import type { PairingChallengeStatus, WebSessionSummary } from "../../shared/types.ts";
 import { GradeyWordmark, Icon } from "../components/Primitives.tsx";
 import { SnowfallOverlay } from "../components/SnowfallOverlay.tsx";
+import {
+  PasskeySignInError,
+  passkeyCancelled,
+  passkeysSupported,
+  signInWithPasskey,
+} from "../passkeys.ts";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -17,7 +23,7 @@ interface QRLoginScreenProps {
   isChristmas: boolean;
   christmasOverride: ChristmasOverride;
   onChangeChristmasOverride: (next: ChristmasOverride) => void;
-  onAuthenticated: (session: WebSessionSummary) => void;
+  onAuthenticated: (session: WebSessionSummary, method: "qr" | "passkey") => void;
   reauthNotice?: string | null;
 }
 
@@ -45,6 +51,9 @@ export function QRLoginScreen({
   const [isSubmittingCode, setIsSubmittingCode] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [gradeyIdModalOpen, setGradeyIdModalOpen] = useState(false);
+  const [canUsePasskey] = useState(() => passkeysSupported());
+  const [isPasskeyBusy, setIsPasskeyBusy] = useState(false);
+  const [passkeyMessage, setPasskeyMessage] = useState<string | null>(null);
   const claimingRef = useRef<string | null>(null);
   const submittingCodeRef = useRef(false);
   const mountedRef = useRef(true);
@@ -99,7 +108,7 @@ export function QRLoginScreen({
       try {
         const res = await webApi.claimQRChallenge(id);
         if (!mountedRef.current) return;
-        onAuthenticated(res.session);
+        onAuthenticated(res.session, "qr");
       } catch {
         claimingRef.current = null;
         if (mountedRef.current) {
@@ -110,6 +119,29 @@ export function QRLoginScreen({
     [loadNewChallenge, onAuthenticated],
   );
 
+  const signInWithSavedPasskey = useCallback(async () => {
+    if (isPasskeyBusy) return;
+    setIsPasskeyBusy(true);
+    setPasskeyMessage(null);
+    try {
+      const session = await signInWithPasskey();
+      if (!mountedRef.current) return;
+      onAuthenticated(session, "passkey");
+    } catch (error) {
+      if (!mountedRef.current || passkeyCancelled(error)) return;
+      const code = error instanceof PasskeySignInError ? error.code : "";
+      const messages: Record<string, Parameters<typeof translate>[1]> = {
+        passkey_unknown: "login.passkey.unknown",
+        passkey_expired: "login.passkey.expired",
+        passkey_wrong_device: "login.passkey.wrongDevice",
+        provider_reauth_required: "login.passkey.reauth",
+      };
+      setPasskeyMessage(t(messages[code] ?? "login.passkey.failed"));
+    } finally {
+      if (mountedRef.current) setIsPasskeyBusy(false);
+    }
+  }, [isPasskeyBusy, onAuthenticated, t]);
+
   const submitConfirmCode = useCallback(
     async (id: string, code: string) => {
       if (code.length !== 6 || submittingCodeRef.current) return;
@@ -119,7 +151,7 @@ export function QRLoginScreen({
       try {
         const res = await webApi.claimQRChallenge(id, code);
         if (!mountedRef.current) return;
-        onAuthenticated(res.session);
+        onAuthenticated(res.session, "qr");
       } catch (error) {
         if (!mountedRef.current) return;
         const errorCode = error instanceof ApiError ? error.code : undefined;
@@ -461,6 +493,31 @@ export function QRLoginScreen({
                 <div className="qr-progress-fill" style={{ width: `${progressPct}%` }} />
               </div>
               <span>{t("login.expiresIn", { seconds: secondsLeft })}</span>
+            </div>
+          )}
+
+          {canUsePasskey && (
+            <div className="passkey-login">
+              <button
+                type="button"
+                className="icon-btn passkey-login-button"
+                data-testid="passkey-login-button"
+                disabled={isPasskeyBusy || status === "claiming"}
+                onClick={() => void signInWithSavedPasskey()}
+              >
+                {isPasskeyBusy ? (
+                  <Icon name="refresh-04" size={15} className="spin" />
+                ) : (
+                  <Icon name="key-01" size={15} />
+                )}
+                <span>{isPasskeyBusy ? t("login.passkey.working") : t("login.passkey.button")}</span>
+              </button>
+              {passkeyMessage && (
+                <div role="alert" className="passkey-login-message">
+                  <Icon name="information-circle" size={15} />
+                  <span>{passkeyMessage}</span>
+                </div>
+              )}
             </div>
           )}
         </div>

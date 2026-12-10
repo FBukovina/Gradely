@@ -11,9 +11,26 @@ import type {
   LinkedWebDevice,
   MobileChallengePreview,
   PairingChallengeStatus,
+  PasskeyCeremony,
   SchoolProvider,
+  WebPasskey,
+  WebPasskeyStatus,
   WebSessionSummary,
 } from "../shared/types.ts";
+import {
+  credentialIdOf,
+  MAX_PASSKEYS_PER_SESSION,
+  newWebAuthnUserId,
+  PASSKEY_CHALLENGE_TTL_MS,
+  PASSKEY_IDLE_TTL_MS,
+  passkeyLoginOptions,
+  passkeyRegistrationOptions,
+  passkeyRelyingPartyFromOrigins,
+  type PasskeyRelyingParty,
+  userHandleOf,
+  verifyPasskeyLogin,
+  verifyPasskeyRegistration,
+} from "./passkeys.ts";
 import {
   decryptProviderSecret,
   encryptProviderSecret,
@@ -94,6 +111,8 @@ export interface StoredWebSession {
   expiresAt: string;
   revokedAt: string | null;
   revokeReason: string | null;
+  /** Until when a passkey can wake this session after it expires or signs out. */
+  passkeyUntil?: string | null;
   /**
    * Set by the gateway store: the gateway's signed proof of this session,
    * sent back on every later gateway call so the gateway never has to trust
@@ -306,6 +325,39 @@ export interface WebDeviceStore {
     notificationsEnabled: boolean,
   ): Promise<GradeyLinkedAccount>;
   exportUserData?(session: StoredWebSession): Promise<Record<string, unknown>>;
+
+  // Passkeys: a browser linked by QR can sign back in without the phone.
+  /**
+   * Ends the browser's session. With a live passkey the session only goes to
+   * sleep, keeping the school tokens for the passkey; otherwise it is revoked.
+   */
+  signOutSessionByBrowser?(session: StoredWebSession, now?: Date): Promise<{ asleep: boolean }>;
+  passkeyStatus?(session: StoredWebSession): Promise<WebPasskeyStatus>;
+  startPasskeyRegistration?(session: StoredWebSession, now?: Date): Promise<PasskeyCeremony>;
+  finishPasskeyRegistration?(
+    session: StoredWebSession,
+    challengeId: string,
+    response: unknown,
+    now?: Date,
+  ): Promise<WebPasskey>;
+  deletePasskey?(
+    session: StoredWebSession,
+    passkeyId: string,
+  ): Promise<{ deleted: boolean; credentialId: string | null }>;
+  startPasskeyLogin?(now?: Date): Promise<PasskeyCeremony>;
+  finishPasskeyLogin?(params: {
+    challengeId: string;
+    response: unknown;
+    userAgentFamily: string;
+    browserName: string;
+    deviceLabel: string;
+    now?: Date;
+  }): Promise<ClaimedWebSessionResult>;
+}
+
+/** The session can still be woken by one of its passkeys. */
+export function hasLivePasskey(s: { passkeyUntil?: string | null }, now: Date = new Date()): boolean {
+  return !!s.passkeyUntil && Date.parse(s.passkeyUntil) > now.getTime();
 }
 
 export function toWebSessionSummary(s: StoredWebSession): WebSessionSummary {
@@ -325,7 +377,11 @@ export function toWebSessionSummary(s: StoredWebSession): WebSessionSummary {
   };
 }
 
-export function toLinkedWebDevice(s: StoredWebSession): LinkedWebDevice {
+export function toLinkedWebDevice(s: StoredWebSession, now: Date = new Date()): LinkedWebDevice {
+  const passkey = hasLivePasskey(s, now);
+  const expiresAt = passkey && Date.parse(s.passkeyUntil!) > Date.parse(s.expiresAt)
+    ? s.passkeyUntil!
+    : s.expiresAt;
   return {
     id: s.id,
     provider: s.provider,
@@ -333,12 +389,38 @@ export function toLinkedWebDevice(s: StoredWebSession): LinkedWebDevice {
     className: s.className,
     schoolName: s.schoolName,
     browserName: s.browserName,
-    osName: s.osName,
+    // The app shows osName under the browser; the suffix tells it this browser
+    // can sign back in without the phone. Same as the Supabase gateway.
+    osName: passkey ? `${s.osName} · passkey` : s.osName,
     deviceLabel: s.deviceLabel,
     firstLoginAt: s.createdAt,
     lastActiveAt: s.lastActiveAt,
-    expiresAt: s.expiresAt,
+    expiresAt,
+    hasPasskey: passkey,
   };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function passkeysUnavailableError(): PairingStoreError {
+  return new PairingStoreError("Passkeys are not set up on this server", 503, "passkeys_unavailable");
+}
+
+function passkeyChallengeExpiredError(): PairingStoreError {
+  return new PairingStoreError("The passkey request expired. Try again.", 410, "passkey_challenge_expired");
+}
+
+function passkeyUnknownError(): PairingStoreError {
+  return new PairingStoreError("This passkey no longer signs in to Gradey", 404, "passkey_unknown");
+}
+
+function passkeyInvalidError(status = 401): PairingStoreError {
+  return new PairingStoreError("The passkey could not be verified", status, "passkey_invalid");
+}
+
+function shortText(value: unknown, fallback: string): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  return (text || fallback).slice(0, 120);
 }
 
 function userAgentOsCompatible(storedFamily: string, currentFamily: string): boolean {
@@ -353,11 +435,14 @@ function userAgentOsCompatible(storedFamily: string, currentFamily: string): boo
 export class SqliteWebDeviceStore implements WebDeviceStore {
   public readonly events = new PairingEventBus();
   private readonly db: DatabaseSync;
+  private readonly passkeyRp: PasskeyRelyingParty | null;
 
   constructor(
     dbPath: string,
     private readonly providerSecretKey: string,
+    options: { passkeyOrigins?: string[] } = {},
   ) {
+    this.passkeyRp = passkeyRelyingPartyFromOrigins(options.passkeyOrigins ?? []);
     if (!providerSecretKey || providerSecretKey.length < 32) {
       throw new Error("PROVIDER_SECRET_KEY must be at least 32 characters");
     }
@@ -452,6 +537,38 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
         updated_at TEXT NOT NULL
       );
     `);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS web_passkeys (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        web_session_id TEXT NOT NULL REFERENCES web_sessions(id) ON DELETE CASCADE,
+        credential_id TEXT NOT NULL UNIQUE,
+        public_key TEXT NOT NULL,
+        sign_count INTEGER NOT NULL DEFAULT 0,
+        transports TEXT NOT NULL DEFAULT '[]',
+        webauthn_user_id TEXT NOT NULL,
+        device_type TEXT,
+        backed_up INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS web_passkey_challenges (
+        id TEXT PRIMARY KEY,
+        challenge TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        web_session_id TEXT REFERENCES web_sessions(id) ON DELETE CASCADE,
+        webauthn_user_id TEXT,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT
+      );
+    `);
+    try {
+      this.db.exec("ALTER TABLE web_sessions ADD COLUMN passkey_until TEXT");
+    } catch {
+      // Already there.
+    }
     // Databases created before the confirmation code lack these columns.
     for (const column of [
       "confirm_code_hash TEXT",
@@ -517,6 +634,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       expiresAt: String(row.expires_at),
       revokedAt: row.revoked_at ? String(row.revoked_at) : null,
       revokeReason: row.revoke_reason ? String(row.revoke_reason) : null,
+      passkeyUntil: row.passkey_until ? String(row.passkey_until) : null,
     };
   }
 
@@ -1085,12 +1203,17 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     if (!row) return null;
     const session = this.mapSession(row);
 
-    // Check absolute expiry and idle expiry
+    // Check absolute expiry and idle expiry. A session a passkey can wake
+    // only goes to sleep.
     if (
       Date.parse(session.expiresAt) <= nowMs ||
       Date.parse(session.lastActiveAt) + WEB_SESSION_IDLE_TTL_MS <= nowMs
     ) {
-      this.revokeSessionInternal(session.id, "session_expired", nowIso);
+      if (hasLivePasskey(session, now)) {
+        this.sleepSession(session.id, nowIso);
+      } else {
+        this.revokeSessionInternal(session.id, "session_expired", nowIso);
+      }
       return null;
     }
 
@@ -1192,14 +1315,34 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
 
   async listDevicesForUser(owner: SessionOwner, now: Date = new Date()): Promise<LinkedWebDevice[]> {
     const userId = owner.userId;
+    const nowIso = now.toISOString();
+    // Live sessions, plus sleeping ones a passkey can still sign back in.
     const rows = this.db
       .prepare(
         `SELECT * FROM web_sessions
-         WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+         WHERE user_id = ? AND revoked_at IS NULL AND (expires_at > ? OR passkey_until > ?)
          ORDER BY last_active_at DESC`,
       )
-      .all(userId, now.toISOString()) as Array<Record<string, any>>;
-    return rows.map((r) => toLinkedWebDevice(this.mapSession(r)));
+      .all(userId, nowIso, nowIso) as Array<Record<string, any>>;
+    return rows.map((r) => toLinkedWebDevice(this.mapSession(r), now));
+  }
+
+  /** The session token stops working; the school tokens stay for the passkey. */
+  private sleepSession(sessionId: string, nowIso: string): void {
+    this.db
+      .prepare(
+        `UPDATE web_sessions
+         SET session_token_hash = ?, csrf_token_hash = ?,
+             previous_session_token_hash = NULL, previous_token_grace_until = NULL,
+             expires_at = ?
+         WHERE id = ? AND revoked_at IS NULL`,
+      )
+      .run(
+        sha256Hex(generateOpaqueToken(32)),
+        sha256Hex(generateOpaqueToken(32)),
+        nowIso,
+        sessionId,
+      );
   }
 
   private revokeSessionInternal(sessionId: string, reason: string, nowIso: string): boolean {
@@ -1215,10 +1358,13 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
              revoke_reason = COALESCE(revoke_reason, ?),
              secret_id = NULL,
              previous_session_token_hash = NULL,
-             previous_token_grace_until = NULL
+             previous_token_grace_until = NULL,
+             passkey_until = NULL
          WHERE id = ?`,
       )
       .run(nowIso, reason, sessionId);
+    // A revoked browser keeps no way back in.
+    this.db.prepare("DELETE FROM web_passkeys WHERE web_session_id = ?").run(sessionId);
 
     if (existing.secret_id) {
       this.db
@@ -1271,6 +1417,301 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       this.revokeSessionInternal(item.id, reason, nowIso);
     }
     return active.length;
+  }
+
+  async signOutSessionByBrowser(
+    session: StoredWebSession,
+    now: Date = new Date(),
+  ): Promise<{ asleep: boolean }> {
+    const nowIso = now.toISOString();
+    const row = this.db
+      .prepare("SELECT * FROM web_sessions WHERE id = ? AND revoked_at IS NULL")
+      .get(session.id) as Record<string, any> | undefined;
+    if (row && hasLivePasskey(this.mapSession(row), now)) {
+      this.sleepSession(session.id, nowIso);
+      this.events.emitSession({ sessionId: session.id, type: "revoked", reason: "browser_logout" });
+      return { asleep: true };
+    }
+    this.revokeSessionInternal(session.id, "browser_logout", nowIso);
+    return { asleep: false };
+  }
+
+  private mapPasskey(row: Record<string, any>): WebPasskey {
+    return {
+      id: String(row.id),
+      createdAt: String(row.created_at),
+      lastUsedAt: row.last_used_at ? String(row.last_used_at) : null,
+      backedUp: Boolean(row.backed_up),
+    };
+  }
+
+  private passkeyRows(sessionId: string): Array<Record<string, any>> {
+    return this.db
+      .prepare("SELECT * FROM web_passkeys WHERE web_session_id = ? ORDER BY created_at ASC")
+      .all(sessionId) as Array<Record<string, any>>;
+  }
+
+  private insertPasskeyChallenge(
+    row: {
+      challenge: string;
+      purpose: "register" | "login";
+      sessionId: string | null;
+      webauthnUserId: string | null;
+    },
+    now: Date,
+  ): string {
+    this.db
+      .prepare("DELETE FROM web_passkey_challenges WHERE expires_at < ?")
+      .run(new Date(now.getTime() - 60_000).toISOString());
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO web_passkey_challenges
+           (id, challenge, purpose, web_session_id, webauthn_user_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        row.challenge,
+        row.purpose,
+        row.sessionId,
+        row.webauthnUserId,
+        now.toISOString(),
+        new Date(now.getTime() + PASSKEY_CHALLENGE_TTL_MS).toISOString(),
+      );
+    return id;
+  }
+
+  /** Uses up a passkey challenge once; null when it is unknown, used or too old. */
+  private consumePasskeyChallenge(
+    challengeId: string,
+    purpose: "register" | "login",
+    sessionId: string | null,
+    now: Date,
+  ): Record<string, any> | null {
+    if (!UUID_PATTERN.test(challengeId)) return null;
+    const nowIso = now.toISOString();
+    const result = this.db
+      .prepare(
+        `UPDATE web_passkey_challenges SET used_at = ?
+         WHERE id = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?
+           AND web_session_id IS ?`,
+      )
+      .run(nowIso, challengeId, purpose, nowIso, sessionId);
+    if (Number(result.changes) !== 1) return null;
+    return this.db
+      .prepare("SELECT * FROM web_passkey_challenges WHERE id = ?")
+      .get(challengeId) as Record<string, any>;
+  }
+
+  async passkeyStatus(session: StoredWebSession): Promise<WebPasskeyStatus> {
+    return {
+      available: this.passkeyRp !== null,
+      passkeys: this.passkeyRows(session.id).map((row) => this.mapPasskey(row)),
+    };
+  }
+
+  async startPasskeyRegistration(
+    session: StoredWebSession,
+    now: Date = new Date(),
+  ): Promise<PasskeyCeremony> {
+    if (!this.passkeyRp) throw passkeysUnavailableError();
+    const existing = this.passkeyRows(session.id);
+    if (existing.length >= MAX_PASSKEYS_PER_SESSION) {
+      throw new PairingStoreError("This browser already has enough passkeys", 409, "passkey_limit");
+    }
+    const webauthnUserId = existing[0] ? String(existing[0].webauthn_user_id) : newWebAuthnUserId();
+    const options = await passkeyRegistrationOptions(this.passkeyRp, {
+      webauthnUserId,
+      userName: `${session.studentName} · ${session.deviceLabel}`,
+      userDisplayName: session.studentName,
+      exclude: existing.map((row) => ({
+        id: String(row.credential_id),
+        publicKey: String(row.public_key),
+        counter: Number(row.sign_count ?? 0),
+        transports: JSON.parse(String(row.transports ?? "[]")) as string[],
+      })),
+    });
+    const challengeId = this.insertPasskeyChallenge(
+      { challenge: options.challenge, purpose: "register", sessionId: session.id, webauthnUserId },
+      now,
+    );
+    return { challengeId, options: options as unknown as Record<string, unknown> };
+  }
+
+  async finishPasskeyRegistration(
+    session: StoredWebSession,
+    challengeId: string,
+    response: unknown,
+    now: Date = new Date(),
+  ): Promise<WebPasskey> {
+    if (!this.passkeyRp) throw passkeysUnavailableError();
+    const challenge = this.consumePasskeyChallenge(challengeId, "register", session.id, now);
+    if (!challenge) throw passkeyChallengeExpiredError();
+    const verified = await verifyPasskeyRegistration(this.passkeyRp, {
+      response,
+      expectedChallenge: String(challenge.challenge),
+    });
+    if (!verified) throw passkeyInvalidError(400);
+    const exists = this.db
+      .prepare("SELECT id FROM web_passkeys WHERE credential_id = ?")
+      .get(verified.credentialId);
+    if (exists) throw new PairingStoreError("This passkey is already saved", 409, "passkey_exists");
+    const id = randomUUID();
+    const nowIso = now.toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO web_passkeys
+           (id, user_id, web_session_id, credential_id, public_key, sign_count, transports,
+            webauthn_user_id, device_type, backed_up, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        session.userId,
+        session.id,
+        verified.credentialId,
+        verified.publicKey,
+        verified.counter,
+        JSON.stringify(verified.transports),
+        String(challenge.webauthn_user_id),
+        verified.deviceType,
+        verified.backedUp ? 1 : 0,
+        nowIso,
+      );
+    this.db
+      .prepare("UPDATE web_sessions SET passkey_until = ? WHERE id = ? AND revoked_at IS NULL")
+      .run(new Date(now.getTime() + PASSKEY_IDLE_TTL_MS).toISOString(), session.id);
+    return this.mapPasskey(
+      this.db.prepare("SELECT * FROM web_passkeys WHERE id = ?").get(id) as Record<string, any>,
+    );
+  }
+
+  async deletePasskey(
+    session: StoredWebSession,
+    passkeyId: string,
+  ): Promise<{ deleted: boolean; credentialId: string | null }> {
+    const row = this.db
+      .prepare("SELECT credential_id FROM web_passkeys WHERE id = ? AND web_session_id = ?")
+      .get(passkeyId, session.id) as { credential_id: string } | undefined;
+    if (!row) return { deleted: false, credentialId: null };
+    this.db.prepare("DELETE FROM web_passkeys WHERE id = ?").run(passkeyId);
+    if (this.passkeyRows(session.id).length === 0) {
+      this.db.prepare("UPDATE web_sessions SET passkey_until = NULL WHERE id = ?").run(session.id);
+    }
+    return { deleted: true, credentialId: String(row.credential_id) };
+  }
+
+  async startPasskeyLogin(now: Date = new Date()): Promise<PasskeyCeremony> {
+    if (!this.passkeyRp) throw passkeysUnavailableError();
+    const options = await passkeyLoginOptions(this.passkeyRp);
+    const challengeId = this.insertPasskeyChallenge(
+      { challenge: options.challenge, purpose: "login", sessionId: null, webauthnUserId: null },
+      now,
+    );
+    return { challengeId, options: options as unknown as Record<string, unknown> };
+  }
+
+  /**
+   * Wakes the browser session a passkey belongs to. Only a signature from that
+   * passkey over a fresh challenge does it.
+   */
+  async finishPasskeyLogin(params: {
+    challengeId: string;
+    response: unknown;
+    userAgentFamily: string;
+    browserName: string;
+    deviceLabel: string;
+    now?: Date;
+  }): Promise<ClaimedWebSessionResult> {
+    if (!this.passkeyRp) throw passkeysUnavailableError();
+    const now = params.now ?? new Date();
+    const nowIso = now.toISOString();
+    const challenge = this.consumePasskeyChallenge(params.challengeId, "login", null, now);
+    if (!challenge) throw passkeyChallengeExpiredError();
+    const credentialId = credentialIdOf(params.response);
+    if (!credentialId) throw passkeyInvalidError(400);
+    const passkey = this.db
+      .prepare("SELECT * FROM web_passkeys WHERE credential_id = ?")
+      .get(credentialId) as Record<string, any> | undefined;
+    if (!passkey) throw passkeyUnknownError();
+    const row = this.db
+      .prepare("SELECT * FROM web_sessions WHERE id = ? AND revoked_at IS NULL")
+      .get(String(passkey.web_session_id)) as Record<string, any> | undefined;
+    if (!row) throw passkeyUnknownError();
+
+    const handle = userHandleOf(params.response);
+    const verified = handle && handle !== String(passkey.webauthn_user_id)
+      ? null
+      : await verifyPasskeyLogin(this.passkeyRp, {
+        response: params.response,
+        expectedChallenge: String(challenge.challenge),
+        credential: {
+          id: credentialId,
+          publicKey: String(passkey.public_key),
+          counter: Number(passkey.sign_count ?? 0),
+          transports: JSON.parse(String(passkey.transports ?? "[]")) as string[],
+        },
+      });
+    if (!verified) throw passkeyInvalidError();
+
+    const session = this.mapSession(row);
+    if (!hasLivePasskey(session, now) || !row.secret_id) {
+      this.revokeSessionInternal(
+        session.id,
+        row.secret_id ? "passkey_expired" : "missing_secret",
+        nowIso,
+      );
+      throw new PairingStoreError(
+        "This passkey has expired. Sign in with a QR code.",
+        410,
+        "passkey_expired",
+      );
+    }
+    const userAgentFamily = shortText(params.userAgentFamily, "unknown:unknown");
+    if (!userAgentOsCompatible(session.userAgentFamily, userAgentFamily)) {
+      throw new PairingStoreError(
+        "This passkey belongs to a browser on another system",
+        403,
+        "passkey_wrong_device",
+      );
+    }
+
+    this.db
+      .prepare("UPDATE web_passkeys SET sign_count = ?, backed_up = ?, last_used_at = ? WHERE id = ?")
+      .run(verified.newCounter, verified.backedUp ? 1 : 0, nowIso, String(passkey.id));
+
+    const sessionToken = generateOpaqueToken(32);
+    const csrfToken = generateOpaqueToken(32);
+    this.db
+      .prepare(
+        `UPDATE web_sessions
+         SET session_token_hash = ?, csrf_token_hash = ?,
+             previous_session_token_hash = NULL, previous_token_grace_until = NULL,
+             user_agent_family = ?, browser_name = ?, device_label = ?,
+             last_active_at = ?, rotated_at = ?, expires_at = ?, passkey_until = ?
+         WHERE id = ? AND revoked_at IS NULL`,
+      )
+      .run(
+        sha256Hex(sessionToken),
+        sha256Hex(csrfToken),
+        userAgentFamily,
+        shortText(params.browserName, session.browserName),
+        shortText(params.deviceLabel, session.deviceLabel),
+        nowIso,
+        nowIso,
+        new Date(now.getTime() + WEB_SESSION_TTL_MS).toISOString(),
+        new Date(now.getTime() + PASSKEY_IDLE_TTL_MS).toISOString(),
+        session.id,
+      );
+    const woken = this.db
+      .prepare("SELECT * FROM web_sessions WHERE id = ?")
+      .get(session.id) as Record<string, any>;
+    return {
+      sessionToken,
+      csrfToken,
+      session: toWebSessionSummary(this.mapSession(woken)),
+    };
   }
 
   async getAccountHub(
@@ -2340,6 +2781,76 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
   async revokeSessionByBrowser(session: StoredWebSession, reason = "browser_logout"): Promise<void> {
     await this.invoke("revoke-session", { ...this.sessionProof(session), reason });
     this.events.emitSession({ sessionId: session.id, type: "revoked", reason });
+  }
+
+  async signOutSessionByBrowser(session: StoredWebSession): Promise<{ asleep: boolean }> {
+    const res = await this.invoke<{ asleep?: boolean }>("sign-out-session", this.sessionProof(session));
+    this.events.emitSession({ sessionId: session.id, type: "revoked", reason: "browser_logout" });
+    return { asleep: res.asleep === true };
+  }
+
+  async passkeyStatus(session: StoredWebSession): Promise<WebPasskeyStatus> {
+    const res = await this.invoke<{ available?: boolean; passkeys?: WebPasskey[] }>(
+      "passkey-list",
+      this.sessionProof(session),
+    );
+    return { available: res.available === true, passkeys: res.passkeys ?? [] };
+  }
+
+  async startPasskeyRegistration(session: StoredWebSession): Promise<PasskeyCeremony> {
+    return await this.invoke<PasskeyCeremony>("passkey-register-options", this.sessionProof(session));
+  }
+
+  async finishPasskeyRegistration(
+    session: StoredWebSession,
+    challengeId: string,
+    response: unknown,
+  ): Promise<WebPasskey> {
+    const res = await this.invoke<{ passkey: WebPasskey }>("passkey-register-verify", {
+      ...this.sessionProof(session),
+      challengeId,
+      response,
+    });
+    return res.passkey;
+  }
+
+  async deletePasskey(
+    session: StoredWebSession,
+    passkeyId: string,
+  ): Promise<{ deleted: boolean; credentialId: string | null }> {
+    try {
+      const res = await this.invoke<{ deleted?: boolean; credentialId?: string }>("passkey-delete", {
+        ...this.sessionProof(session),
+        passkeyId,
+      });
+      return { deleted: res.deleted === true, credentialId: res.credentialId ?? null };
+    } catch (error) {
+      if (error instanceof PairingStoreError && error.statusCode === 404) {
+        return { deleted: false, credentialId: null };
+      }
+      throw error;
+    }
+  }
+
+  async startPasskeyLogin(): Promise<PasskeyCeremony> {
+    return await this.invoke<PasskeyCeremony>("passkey-login-options");
+  }
+
+  async finishPasskeyLogin(params: {
+    challengeId: string;
+    response: unknown;
+    userAgentFamily: string;
+    browserName: string;
+    deviceLabel: string;
+  }): Promise<ClaimedWebSessionResult> {
+    const res = await this.invoke<{ claimed: ClaimedWebSessionResult }>("passkey-login-verify", {
+      challengeId: params.challengeId,
+      response: params.response,
+      userAgentFamily: params.userAgentFamily,
+      browserName: params.browserName,
+      deviceLabel: params.deviceLabel,
+    });
+    return res.claimed;
   }
 
   async revokeSessionForUser(

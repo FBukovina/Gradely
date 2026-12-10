@@ -355,6 +355,15 @@ export class SchoolProviderProxy {
     });
   }
 
+  /**
+   * Makes sure the school still accepts this session's tokens, refreshing them
+   * when they are due. Throws ProviderReauthRequiredError (and revokes the
+   * session) when the school has signed it out.
+   */
+  async checkSchoolSession(session: StoredWebSession, now: Date = new Date()): Promise<void> {
+    await this.ensureValidSecret(session, false, now);
+  }
+
   private async ensureValidSecret(
     session: StoredWebSession,
     forceRefresh: boolean,

@@ -9,6 +9,18 @@ import {
 } from "../_shared/notification-delivery.ts";
 import { sanitizeProviderSecret } from "../_shared/provider-secret.ts";
 import { signSessionAssertion, verifySessionAssertion } from "../_shared/session-assertion.ts";
+import {
+  credentialIdOf,
+  newWebAuthnUserId,
+  PASSKEY_CHALLENGE_TTL_MS,
+  PASSKEY_IDLE_TTL_MS,
+  passkeyLoginOptions,
+  passkeyRegistrationOptions,
+  passkeyRelyingPartyFromEnv,
+  userHandleOf,
+  verifyPasskeyLogin,
+  verifyPasskeyRegistration,
+} from "../_shared/webauthn.ts";
 
 const QR_CHALLENGE_TTL_MS = 60 * 1000;
 // Matches the web server's own store: an unused session ends after two weeks,
@@ -17,6 +29,10 @@ const WEB_SESSION_IDLE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const WEB_SESSION_ROTATION_INTERVAL_MS = 15 * 60 * 1000;
 const ROTATED_TOKEN_GRACE_MS = 30 * 1000;
 const MAX_CONFIRM_CODE_ATTEMPTS = 5;
+// Same 30-day lifetime web-linked-devices gives a freshly approved session.
+const WEB_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_PASSKEYS_PER_SESSION = 5;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function requireGatewaySecret(req: Request): Response | null {
   const expected = Deno.env.get("WEB_BFF_GATEWAY_SECRET") ?? "";
@@ -115,7 +131,13 @@ function mapSession(row: Record<string, unknown>) {
     expiresAt: String(row.expires_at),
     revokedAt: row.revoked_at ? String(row.revoked_at) : null,
     revokeReason: row.revoke_reason ? String(row.revoke_reason) : null,
+    passkeyUntil: row.passkey_until ? String(row.passkey_until) : null,
   };
+}
+
+/** The session can still be woken by one of its passkeys. */
+function hasLivePasskey(s: { passkeyUntil: string | null }, nowMs: number): boolean {
+  return s.passkeyUntil != null && Date.parse(s.passkeyUntil) > nowMs;
 }
 
 function toSessionSummary(s: ReturnType<typeof mapSession>) {
@@ -135,7 +157,11 @@ function toSessionSummary(s: ReturnType<typeof mapSession>) {
   };
 }
 
-function toLinkedWebDevice(s: ReturnType<typeof mapSession>) {
+function toLinkedWebDevice(s: ReturnType<typeof mapSession>, nowMs: number) {
+  const passkey = hasLivePasskey(s, nowMs);
+  const expiresAt = passkey && Date.parse(s.passkeyUntil!) > Date.parse(s.expiresAt)
+    ? s.passkeyUntil!
+    : s.expiresAt;
   return {
     id: s.id,
     provider: s.provider,
@@ -143,12 +169,118 @@ function toLinkedWebDevice(s: ReturnType<typeof mapSession>) {
     className: s.className,
     schoolName: s.schoolName,
     browserName: s.browserName,
-    osName: s.osName,
+    // Released app builds show osName under the browser; the suffix tells them
+    // this browser can sign back in without the phone.
+    osName: passkey ? `${s.osName} · passkey` : s.osName,
     deviceLabel: s.deviceLabel,
     firstLoginAt: s.createdAt,
     lastActiveAt: s.lastActiveAt,
-    expiresAt: s.expiresAt,
+    expiresAt,
+    hasPasskey: passkey,
   };
+}
+
+/** Linked browsers worth listing: live sessions and sleeping ones a passkey can wake. */
+function linkedSessionsFilter(nowIso: string): string {
+  return `expires_at.gt."${nowIso}",passkey_until.gt."${nowIso}"`;
+}
+
+function toPasskeySummary(row: Record<string, unknown>) {
+  return {
+    id: String(row.id),
+    createdAt: String(row.created_at),
+    lastUsedAt: row.last_used_at ? String(row.last_used_at) : null,
+    backedUp: row.backed_up === true,
+  };
+}
+
+function passkeysUnavailable(): Response {
+  return json({ error: "Passkeys are not set up on this server", code: "passkeys_unavailable" }, 503);
+}
+
+function passkeyUnknown(credentialId: string | null): Response {
+  return json(
+    { error: "This passkey no longer signs in to Gradey", code: "passkey_unknown", credentialId },
+    404,
+  );
+}
+
+function shortText(value: unknown, fallback: string): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  return (text || fallback).slice(0, 120);
+}
+
+/**
+ * Puts a session with a live passkey to sleep: its session token stops working
+ * and it counts as expired, but the school tokens stay for the passkey.
+ */
+async function sleepWebSession(
+  supabase: ReturnType<typeof adminClient>,
+  sessionId: string,
+  nowIso: string,
+) {
+  const { error } = await supabase
+    .from("web_sessions")
+    .update({
+      session_token_hash: await sha256Hex(generateOpaqueToken(32)),
+      csrf_token_hash: await sha256Hex(generateOpaqueToken(32)),
+      previous_session_token_hash: null,
+      previous_token_grace_until: null,
+      expires_at: nowIso,
+    })
+    .eq("id", sessionId)
+    .is("revoked_at", null);
+  if (error) throw error;
+}
+
+async function insertPasskeyChallenge(
+  supabase: ReturnType<typeof adminClient>,
+  row: {
+    challenge: string;
+    purpose: "register" | "login";
+    web_session_id?: string;
+    webauthn_user_id?: string;
+  },
+  nowMs: number,
+): Promise<string> {
+  // Old challenges are useless; clearing them here keeps the table small.
+  await supabase
+    .from("web_passkey_challenges")
+    .delete()
+    .lt("expires_at", new Date(nowMs - 60_000).toISOString());
+  const { data, error } = await supabase
+    .from("web_passkey_challenges")
+    .insert({ ...row, expires_at: new Date(nowMs + PASSKEY_CHALLENGE_TTL_MS).toISOString() })
+    .select("id")
+    .single();
+  if (error || !data) throw error ?? new Error("Failed to start the passkey request");
+  return String(data.id);
+}
+
+/** Uses up a passkey challenge once; null when it is unknown, used or too old. */
+async function consumePasskeyChallenge(
+  supabase: ReturnType<typeof adminClient>,
+  challengeId: unknown,
+  purpose: "register" | "login",
+  sessionId: string | null,
+  nowIso: string,
+): Promise<Record<string, unknown> | null> {
+  if (typeof challengeId !== "string" || !UUID_PATTERN.test(challengeId)) return null;
+  let query = supabase
+    .from("web_passkey_challenges")
+    .update({ used_at: nowIso })
+    .eq("id", challengeId)
+    .eq("purpose", purpose)
+    .is("used_at", null)
+    .gt("expires_at", nowIso);
+  query = sessionId ? query.eq("web_session_id", sessionId) : query.is("web_session_id", null);
+  const { data, error } = await query.select("*").maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
+function passkeyChallengeExpired(): Response {
+  return json({ error: "The passkey request expired. Try again.", code: "passkey_challenge_expired" }, 410);
 }
 
 async function fetchAllOwnedRows(
@@ -496,11 +628,15 @@ Deno.serve(async (req) => {
         Date.parse(session.expiresAt) <= nowMs ||
         Date.parse(session.lastActiveAt) + WEB_SESSION_IDLE_TTL_MS <= nowMs
       ) {
-        await supabase.rpc("revoke_web_session", {
-          p_user_id: session.userId,
-          p_session_id: session.id,
-          p_reason: "session_expired",
-        });
+        if (hasLivePasskey(session, nowMs)) {
+          await sleepWebSession(supabase, session.id, nowIso);
+        } else {
+          await supabase.rpc("revoke_web_session", {
+            p_user_id: session.userId,
+            p_session_id: session.id,
+            p_reason: "session_expired",
+          });
+        }
         return json({ result: null });
       }
 
@@ -634,6 +770,283 @@ Deno.serve(async (req) => {
       return json({ revoked: true });
     }
 
+    // Signing out keeps a browser that has a passkey linked, asleep, so the
+    // passkey can sign it back in. Without a passkey it is revoked as before.
+    if (action === "sign-out-session") {
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return json({ signedOut: true, asleep: false });
+      const { data: row, error } = await supabase
+        .from("web_sessions")
+        .select("*")
+        .eq("id", actor.sessionId)
+        .is("revoked_at", null)
+        .maybeSingle();
+      if (error) throw error;
+      if (row && hasLivePasskey(mapSession(row), nowMs)) {
+        await sleepWebSession(supabase, actor.sessionId, nowIso);
+        return json({ signedOut: true, asleep: true });
+      }
+      await supabase.rpc("revoke_web_session", {
+        p_user_id: actor.userId,
+        p_session_id: actor.sessionId,
+        p_reason: "browser_logout",
+      });
+      return json({ signedOut: true, asleep: false });
+    }
+
+    if (action === "passkey-list") {
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const { data, error } = await supabase
+        .from("web_passkeys")
+        .select("id,created_at,last_used_at,backed_up")
+        .eq("web_session_id", actor.sessionId)
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return json({
+        available: passkeyRelyingPartyFromEnv((name) => Deno.env.get(name)) !== null,
+        passkeys: (data ?? []).map(toPasskeySummary),
+      });
+    }
+
+    if (action === "passkey-register-options") {
+      const rp = passkeyRelyingPartyFromEnv((name) => Deno.env.get(name));
+      if (!rp) return passkeysUnavailable();
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const [{ data: row, error: rowErr }, { data: existing, error: existingErr }] = await Promise.all([
+        supabase.from("web_sessions").select("*").eq("id", actor.sessionId).maybeSingle(),
+        supabase
+          .from("web_passkeys")
+          .select("credential_id,public_key,sign_count,transports,webauthn_user_id")
+          .eq("web_session_id", actor.sessionId),
+      ]);
+      if (rowErr) throw rowErr;
+      if (existingErr) throw existingErr;
+      if (!row) return sessionRevoked();
+      const passkeys = existing ?? [];
+      if (passkeys.length >= MAX_PASSKEYS_PER_SESSION) {
+        return json({ error: "This browser already has enough passkeys", code: "passkey_limit" }, 409);
+      }
+      const session = mapSession(row);
+      const webauthnUserId = typeof passkeys[0]?.webauthn_user_id === "string"
+        ? passkeys[0].webauthn_user_id
+        : newWebAuthnUserId();
+      const options = await passkeyRegistrationOptions(rp, {
+        webauthnUserId,
+        userName: `${session.studentName} · ${session.deviceLabel}`,
+        userDisplayName: session.studentName,
+        exclude: passkeys.map((passkey) => ({
+          id: String(passkey.credential_id),
+          publicKey: String(passkey.public_key),
+          counter: Number(passkey.sign_count ?? 0),
+          transports: Array.isArray(passkey.transports) ? passkey.transports.map(String) : [],
+        })),
+      });
+      const challengeId = await insertPasskeyChallenge(supabase, {
+        challenge: options.challenge,
+        purpose: "register",
+        web_session_id: actor.sessionId,
+        webauthn_user_id: webauthnUserId,
+      }, nowMs);
+      return json({ challengeId, options });
+    }
+
+    if (action === "passkey-register-verify") {
+      const rp = passkeyRelyingPartyFromEnv((name) => Deno.env.get(name));
+      if (!rp) return passkeysUnavailable();
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const challenge = await consumePasskeyChallenge(
+        supabase,
+        body.challengeId,
+        "register",
+        actor.sessionId,
+        nowIso,
+      );
+      if (!challenge) return passkeyChallengeExpired();
+      const verified = await verifyPasskeyRegistration(rp, {
+        response: body.response,
+        expectedChallenge: String(challenge.challenge),
+      });
+      if (!verified) {
+        return json({ error: "The passkey could not be verified", code: "passkey_invalid" }, 400);
+      }
+      const { data: inserted, error: insertErr } = await supabase
+        .from("web_passkeys")
+        .insert({
+          user_id: actor.userId,
+          web_session_id: actor.sessionId,
+          credential_id: verified.credentialId,
+          public_key: verified.publicKey,
+          sign_count: verified.counter,
+          transports: verified.transports,
+          webauthn_user_id: String(challenge.webauthn_user_id),
+          device_type: verified.deviceType,
+          backed_up: verified.backedUp,
+        })
+        .select("id,created_at,last_used_at,backed_up")
+        .single();
+      if (insertErr || !inserted) {
+        if (insertErr?.code === "23505") {
+          return json({ error: "This passkey is already saved", code: "passkey_exists" }, 409);
+        }
+        throw insertErr ?? new Error("Failed to save the passkey");
+      }
+      const { error: untilErr } = await supabase
+        .from("web_sessions")
+        .update({ passkey_until: new Date(nowMs + PASSKEY_IDLE_TTL_MS).toISOString() })
+        .eq("id", actor.sessionId)
+        .is("revoked_at", null);
+      if (untilErr) throw untilErr;
+      return json({ passkey: toPasskeySummary(inserted) });
+    }
+
+    if (action === "passkey-delete") {
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return sessionRevoked();
+      const passkeyId = typeof body.passkeyId === "string" ? body.passkeyId : "";
+      if (!UUID_PATTERN.test(passkeyId)) return json({ deleted: false }, 404);
+      const { data: deleted, error } = await supabase
+        .from("web_passkeys")
+        .delete()
+        .eq("id", passkeyId)
+        .eq("web_session_id", actor.sessionId)
+        .select("credential_id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!deleted) return json({ deleted: false }, 404);
+      const { count, error: countErr } = await supabase
+        .from("web_passkeys")
+        .select("id", { count: "exact", head: true })
+        .eq("web_session_id", actor.sessionId);
+      if (countErr) throw countErr;
+      if (!count) {
+        await supabase
+          .from("web_sessions")
+          .update({ passkey_until: null })
+          .eq("id", actor.sessionId);
+      }
+      return json({ deleted: true, credentialId: String(deleted.credential_id) });
+    }
+
+    if (action === "passkey-login-options") {
+      const rp = passkeyRelyingPartyFromEnv((name) => Deno.env.get(name));
+      if (!rp) return passkeysUnavailable();
+      const options = await passkeyLoginOptions(rp);
+      const challengeId = await insertPasskeyChallenge(supabase, {
+        challenge: options.challenge,
+        purpose: "login",
+      }, nowMs);
+      return json({ challengeId, options });
+    }
+
+    // Wakes the browser session a passkey belongs to. Only a signature from
+    // that passkey over a fresh challenge does it; the gateway secret alone
+    // cannot.
+    if (action === "passkey-login-verify") {
+      const rp = passkeyRelyingPartyFromEnv((name) => Deno.env.get(name));
+      if (!rp) return passkeysUnavailable();
+      const challenge = await consumePasskeyChallenge(supabase, body.challengeId, "login", null, nowIso);
+      if (!challenge) return passkeyChallengeExpired();
+      const credentialId = credentialIdOf(body.response);
+      if (!credentialId) {
+        return json({ error: "The passkey could not be verified", code: "passkey_invalid" }, 400);
+      }
+      const { data: passkey, error: passkeyErr } = await supabase
+        .from("web_passkeys")
+        .select("*")
+        .eq("credential_id", credentialId)
+        .maybeSingle();
+      if (passkeyErr) throw passkeyErr;
+      if (!passkey) return passkeyUnknown(credentialId);
+      const { data: row, error: rowErr } = await supabase
+        .from("web_sessions")
+        .select("*")
+        .eq("id", String(passkey.web_session_id))
+        .is("revoked_at", null)
+        .maybeSingle();
+      if (rowErr) throw rowErr;
+      if (!row) return passkeyUnknown(credentialId);
+
+      const handle = userHandleOf(body.response);
+      const verified = handle && handle !== String(passkey.webauthn_user_id)
+        ? null
+        : await verifyPasskeyLogin(rp, {
+          response: body.response,
+          expectedChallenge: String(challenge.challenge),
+          credential: {
+            id: credentialId,
+            publicKey: String(passkey.public_key),
+            counter: Number(passkey.sign_count ?? 0),
+            transports: Array.isArray(passkey.transports) ? passkey.transports.map(String) : [],
+          },
+        });
+      if (!verified) {
+        return json({ error: "The passkey could not be verified", code: "passkey_invalid" }, 401);
+      }
+
+      const session = mapSession(row);
+      if (!hasLivePasskey(session, nowMs) || !row.secret_id) {
+        await supabase.rpc("revoke_web_session", {
+          p_user_id: session.userId,
+          p_session_id: session.id,
+          p_reason: row.secret_id ? "passkey_expired" : "missing_secret",
+        });
+        return json(
+          { error: "This passkey has expired. Sign in with a QR code.", code: "passkey_expired", credentialId },
+          410,
+        );
+      }
+      const userAgentFamily = shortText(body.userAgentFamily, "unknown:unknown");
+      if (!userAgentOsCompatible(session.userAgentFamily, userAgentFamily)) {
+        return json(
+          { error: "This passkey belongs to a browser on another system", code: "passkey_wrong_device" },
+          403,
+        );
+      }
+
+      await supabase
+        .from("web_passkeys")
+        .update({
+          sign_count: verified.newCounter,
+          backed_up: verified.backedUp,
+          last_used_at: nowIso,
+        })
+        .eq("id", String(passkey.id));
+
+      const sessionToken = generateOpaqueToken(32);
+      const csrfToken = generateOpaqueToken(32);
+      const { data: woken, error: wakeErr } = await supabase
+        .from("web_sessions")
+        .update({
+          session_token_hash: await sha256Hex(sessionToken),
+          csrf_token_hash: await sha256Hex(csrfToken),
+          previous_session_token_hash: null,
+          previous_token_grace_until: null,
+          user_agent_family: userAgentFamily,
+          browser_name: shortText(body.browserName, session.browserName),
+          device_label: shortText(body.deviceLabel, session.deviceLabel),
+          last_active_at: nowIso,
+          rotated_at: nowIso,
+          expires_at: new Date(nowMs + WEB_SESSION_TTL_MS).toISOString(),
+          passkey_until: new Date(nowMs + PASSKEY_IDLE_TTL_MS).toISOString(),
+        })
+        .eq("id", session.id)
+        .is("revoked_at", null)
+        .select("*")
+        .maybeSingle();
+      if (wakeErr) throw wakeErr;
+      if (!woken) return passkeyUnknown(credentialId);
+      return json({
+        claimed: {
+          sessionToken,
+          csrfToken,
+          session: toSessionSummary(mapSession(woken)),
+        },
+      });
+    }
+
     if (action === "revoke-user-session") {
       const actor = await resolveActor(supabase, body, nowMs, true);
       if (!actor) return sessionRevoked();
@@ -673,11 +1086,11 @@ Deno.serve(async (req) => {
         .select("*")
         .eq("user_id", userId)
         .is("revoked_at", null)
-        .gt("expires_at", nowIso)
+        .or(linkedSessionsFilter(nowIso))
         .order("last_active_at", { ascending: false });
       if (error) throw error;
       return json({
-        devices: (data ?? []).map((r) => toLinkedWebDevice(mapSession(r))),
+        devices: (data ?? []).map((r) => toLinkedWebDevice(mapSession(r), nowMs)),
       });
     }
 
@@ -712,7 +1125,7 @@ Deno.serve(async (req) => {
             .select("*")
             .eq("user_id", userId)
             .is("revoked_at", null)
-            .gt("expires_at", nowIso)
+            .or(linkedSessionsFilter(nowIso))
             .order("last_active_at", { ascending: false }),
         ]);
 
@@ -755,7 +1168,7 @@ Deno.serve(async (req) => {
           },
           linkedAccounts: (accountsRes.data ?? []).map(toLinkedAccount),
           notificationPreferences: toNotificationPreferences(prefs),
-          webDevices: (sessionsRes.data ?? []).map((r) => toLinkedWebDevice(mapSession(r))),
+          webDevices: (sessionsRes.data ?? []).map((r) => toLinkedWebDevice(mapSession(r), nowMs)),
           currentSessionId,
         },
       });
@@ -882,6 +1295,7 @@ Deno.serve(async (req) => {
         newMarkEvents,
         gradeHistory,
         auditLogs,
+        webPasskeys,
       ] = await Promise.all([
         supabase
           .from("profiles")
@@ -899,7 +1313,7 @@ Deno.serve(async (req) => {
           supabase,
           "web_sessions",
           userId,
-          "id,user_id,linked_account_id,provider,provider_user_id,base_url,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,rotated_at,expires_at,revoked_at,revoke_reason",
+          "id,user_id,linked_account_id,provider,provider_user_id,base_url,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,rotated_at,expires_at,revoked_at,revoke_reason,passkey_until",
         ),
         fetchAllOwnedRows(
           supabase,
@@ -925,6 +1339,12 @@ Deno.serve(async (req) => {
           userId,
           "id,user_id,linked_account_id,event_name,metadata,created_at",
         ),
+        fetchAllOwnedRows(
+          supabase,
+          "web_passkeys",
+          userId,
+          "id,user_id,web_session_id,device_type,backed_up,created_at,last_used_at",
+        ),
       ]);
 
       return json({
@@ -934,6 +1354,7 @@ Deno.serve(async (req) => {
           profile: profile.data,
           linkedAccounts,
           webSessions,
+          webPasskeys,
           notificationPreferences: preferences.data,
           markFingerprints,
           newMarkEvents,

@@ -302,6 +302,7 @@ struct ContentView: View {
                     // No hard-edged band under the toolbar: content fades out
                     // under it the way it does on iOS.
                     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                    .windowToolbarFullScreenVisibility(.onHover)
                     .scrollEdgeEffectStyle(.soft, for: .top)
                     .focusedSceneValue(\.macWindowActions, macWindowActions)
                     .sheet(isPresented: $isNewPlannerItemPresented) {

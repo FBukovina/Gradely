@@ -799,12 +799,9 @@ struct GradeyAccountHubView: View {
                 return AppL10n.string("settings.overview.club.invite")
             }
             if clubStore.isMember {
-                return String(
-                    format: AppL10n.string("settings.overview.club.member"),
-                    locale: AppLanguageOverride.locale,
-                    clubStore.level,
-                    GradeyClub.levelThresholds.count
-                )
+                // "Parta · #0042"
+                let name = GradeyClub.levelName(clubStore.level)
+                return clubStore.member.map { name + " · " + GradeyClub.memberNumber($0.number) } ?? name
             }
             if status.pendingInvites > 0 || status.joinedViaInvite?.status == .pending {
                 return AppL10n.string("settings.overview.club.pending")

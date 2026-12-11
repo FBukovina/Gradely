@@ -78,3 +78,6 @@ verify_jwt = false
 
 [functions.passkey-sign-in]
 verify_jwt = false
+
+[functions.club-notifications]
+verify_jwt = false

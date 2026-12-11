@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "club-summer-dock.png",
+      "idiom" : "mac"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

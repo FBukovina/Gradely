@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "club-hearts-dock.png",
+      "idiom" : "mac"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

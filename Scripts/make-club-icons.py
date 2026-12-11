@@ -14,8 +14,18 @@ plus ClubIconPreviewDefault and ClubIconPreviewChristmas for the icons the
 "Classic" choice stands for, and the invite page's images in
 club-invite/public/.
 
-Needs Pillow. Run from anywhere: python3 Scripts/make-club-icons.py
+The founding member's icon and the monthly drops are drawn by
+club_icon_art.py and written the same way (Founding, Frost, Hearts, Spring,
+Glitch, Graduation, Summer). Keep the names in step with ClubAppIcon in
+GradeyClub.swift and ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES.
+
+Needs Pillow and NumPy. Run from anywhere:
+  python3 Scripts/make-club-icons.py                 # everything
+  python3 Scripts/make-club-icons.py --only drawn    # just the drawn ones
+  python3 Scripts/make-club-icons.py --only Frost    # one icon
 """
+
+import argparse
 
 import importlib.util
 import json
@@ -104,39 +114,70 @@ def invite_images(gold: Image.Image) -> None:
     card.save(INVITE_PUBLIC / "og-image.png", optimize=True)
 
 
+def write_icon(icons, name: str, art: Image.Image) -> None:
+    """The iOS alternate icon, the Mac Dock tile and the picker thumbnail."""
+    slug = name.lower()
+    icon_dir = ASSETS / f"AppIconClub{name}.appiconset"
+    icon_dir.mkdir(exist_ok=True)
+    art.save(icon_dir / f"club-{slug}-1024.png", optimize=True)
+    contents = json.loads(json.dumps(APPICON_CONTENTS))
+    for image in contents["images"]:
+        image["filename"] = f"club-{slug}-1024.png"
+    write_json(icon_dir / "Contents.json", contents)
+
+    dock_dir = ASSETS / f"ClubDockIcon{name}.imageset"
+    dock_dir.mkdir(exist_ok=True)
+    icons.dock_tile(art).save(dock_dir / f"club-{slug}-dock.png", optimize=True)
+    write_json(dock_dir / "Contents.json", {
+        "images": [{"filename": f"club-{slug}-dock.png", "idiom": "mac"}],
+        "info": {"author": "xcode", "version": 1},
+    })
+    preview(art, name)
+    print(f"Wrote AppIconClub{name}, ClubDockIcon{name} and ClubIconPreview{name}")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--only", help="'colours', 'drawn', or comma-separated icon names")
+    only = parser.parse_args().only
+    wanted = None if only is None else set(only.split(","))
+
+    def wants(name: str, group: str) -> bool:
+        return wanted is None or group in wanted or name in wanted
+
     icons = app_icons_module()
     source = Image.open(SOURCE)
-    painted = {}
-    for name, (light, deep) in COLOURS.items():
-        art = icons.repaint(source, light, deep)
-        painted[name] = art
-        slug = name.lower()
+    if any(wants(name, "colours") for name in COLOURS):
+        painted = {}
+        for name, (light, deep) in COLOURS.items():
+            if not wants(name, "colours"):
+                continue
+            art = icons.repaint(source, light, deep)
+            painted[name] = art
+            write_icon(icons, name, art)
 
-        icon_dir = ASSETS / f"AppIconClub{name}.appiconset"
-        icon_dir.mkdir(exist_ok=True)
-        art.save(icon_dir / f"club-{slug}-1024.png", optimize=True)
-        contents = json.loads(json.dumps(APPICON_CONTENTS))
-        for image in contents["images"]:
-            image["filename"] = f"club-{slug}-1024.png"
-        write_json(icon_dir / "Contents.json", contents)
+        if wanted is None or "colours" in wanted:
+            preview(source, "Default")
+            # "Classic" means the Christmas icon from 29 November to 24 December.
+            preview(Image.open(ASSETS / "AppIconChristmas.appiconset" / "christmas-1024.png"), "Christmas")
 
-        dock_dir = ASSETS / f"ClubDockIcon{name}.imageset"
-        dock_dir.mkdir(exist_ok=True)
-        icons.dock_tile(art).save(dock_dir / f"club-{slug}-dock.png", optimize=True)
-        write_json(dock_dir / "Contents.json", {
-            "images": [{"filename": f"club-{slug}-dock.png", "idiom": "mac"}],
-            "info": {"author": "xcode", "version": 1},
-        })
-        preview(art, name)
-        print(f"Wrote AppIconClub{name}, ClubDockIcon{name} and ClubIconPreview{name}")
+        if "Gold" in painted:
+            invite_images(painted["Gold"])
+            print("Wrote club-invite/public images")
 
-    preview(source, "Default")
-    # "Classic" means the Christmas icon from 29 November to 24 December.
-    preview(Image.open(ASSETS / "AppIconChristmas.appiconset" / "christmas-1024.png"), "Christmas")
+    drawn = [(slug, make) for slug, _, make in club_icon_art().DRAFTS]
+    for slug, make in drawn:
+        name = slug[0].upper() + slug[1:]
+        if wants(name, "drawn"):
+            write_icon(icons, name, make())
 
-    invite_images(painted["Gold"])
-    print("Wrote club-invite/public images")
+
+def club_icon_art():
+    path = ROOT / "Scripts" / "club_icon_art.py"
+    spec = importlib.util.spec_from_file_location("club_icon_art", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 if __name__ == "__main__":

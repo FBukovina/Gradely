@@ -27,6 +27,9 @@ Deno.serve(async (req) => {
       auditLogs,
       clubCode,
       clubReferrals,
+      clubMember,
+      clubDropClaims,
+      clubPreferences,
     ] = await Promise.all([
       supabase
         .from("profiles")
@@ -89,12 +92,30 @@ Deno.serve(async (req) => {
         .or(`referrer_id.eq.${user.id},referee_id.eq.${user.id}`)
         .order("created_at", { ascending: true })
         .limit(1000),
+      supabase
+        .from("club_members")
+        .select("member_number,member_since,founding")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("club_drop_claims")
+        .select("drop_id,claimed_at")
+        .eq("user_id", user.id)
+        .order("claimed_at", { ascending: true }),
+      supabase
+        .from("club_preferences")
+        .select("friend_notifications,drop_notifications,updated_at")
+        .eq("user_id", user.id)
+        .maybeSingle(),
     ]);
 
     if (profile.error) throw profile.error;
     if (preferences.error) throw preferences.error;
     if (clubCode.error) throw clubCode.error;
     if (clubReferrals.error) throw clubReferrals.error;
+    if (clubMember.error) throw clubMember.error;
+    if (clubDropClaims.error) throw clubDropClaims.error;
+    if (clubPreferences.error) throw clubPreferences.error;
 
     const clubReferralRows = (clubReferrals.data ?? []) as {
       referrer_id: string | null;
@@ -114,7 +135,7 @@ Deno.serve(async (req) => {
     });
 
     const payload = {
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       profile: profile.data,
       linkedAccounts,
@@ -133,6 +154,24 @@ Deno.serve(async (req) => {
         joinedViaInvite: clubReferralRows
           .filter((row) => row.referee_id === user.id)
           .map(clubReferral)[0] ?? null,
+        member: clubMember.data
+          ? {
+            number: clubMember.data.member_number,
+            since: clubMember.data.member_since,
+            foundingMember: clubMember.data.founding,
+          }
+          : null,
+        monthlyIcons: (clubDropClaims.data ?? []).map((row) => ({
+          icon: row.drop_id,
+          collectedAt: row.claimed_at,
+        })),
+        notifications: clubPreferences.data
+          ? {
+            friends: clubPreferences.data.friend_notifications,
+            monthlyIcons: clubPreferences.data.drop_notifications,
+            updatedAt: clubPreferences.data.updated_at,
+          }
+          : null,
       },
     };
 

@@ -271,6 +271,8 @@ struct GradeyDebugPanel: View {
         )
         let serverSummary = store.status.map {
             "level \(store.serverLevel) · \($0.qualifiedInvites) qualified · \($0.pendingInvites) pending · \($0.code)"
+                + " · member \($0.member.map { "#\($0.number)\($0.founding ? " founding" : "")" } ?? "none")"
+                + " · drops \(($0.drops ?? []).map { $0.id + ($0.isClaimed ? "✓" : "") }.joined(separator: ","))"
         } ?? "no status"
         return SettingsSurface(padding: 0) {
             VStack(spacing: 0) {
@@ -303,6 +305,47 @@ struct GradeyDebugPanel: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, Spacing.md)
                     .textSelection(.enabled)
+
+                SettingsRowDivider(leadingInset: 20)
+                HStack(spacing: Spacing.md) {
+                    Text(verbatim: "Founding member")
+                        .font(.gradely(.subheadline).weight(.semibold))
+                    Spacer(minLength: Spacing.sm)
+                    Picker(selection: Binding<Int>(
+                        get: { store.debugFoundingOverride.map { $0 ? 1 : 0 } ?? -1 },
+                        set: { store.setDebugFounding($0 < 0 ? nil : $0 == 1) }
+                    )) {
+                        Text(verbatim: "Server").tag(-1)
+                        Text(verbatim: "Yes").tag(1)
+                        Text(verbatim: "No").tag(0)
+                    } label: {
+                        Text(verbatim: "Founding member")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("debugClubFounding")
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, Spacing.sm)
+
+                SettingsRowDivider(leadingInset: 20)
+                Toggle(isOn: Binding(get: { store.debugAllDrops }, set: { store.setDebugAllDrops($0) })) {
+                    Text(verbatim: "All monthly icons collected")
+                        .font(.gradely(.subheadline).weight(.semibold))
+                }
+                .tint(Brand.primary)
+                .padding(.horizontal, 20)
+                .padding(.vertical, Spacing.sm)
+                .accessibilityIdentifier("debugClubAllDrops")
+
+                SettingsRowDivider(leadingInset: 20)
+                clubDebugButton("Show \"You're in\" celebration") {
+                    store.showDebugCelebration(GradeyClubCelebration(kind: .level(max(store.level, 1))))
+                }
+                SettingsRowDivider(leadingInset: 20)
+                clubDebugButton("Show icon celebration") {
+                    store.showDebugCelebration(GradeyClubCelebration(kind: .icon(store.currentDrop?.art.icon ?? .frost)))
+                }
 
                 SettingsRowDivider(leadingInset: 20)
                 clubDebugButton("Reset Club colour and icon") {

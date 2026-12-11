@@ -13,7 +13,39 @@ struct GradeyClubReferral: Codable, Equatable, Sendable {
     var rewardsAt: Date?
 }
 
+/// A member's card: their number, since when, and whether they joined
+/// while Club was new.
+struct GradeyClubMember: Codable, Equatable, Sendable {
+    var number: Int
+    var since: Date?
+    var founding: Bool
+}
+
+/// One monthly Club icon. The server keeps the dates; the app ships the art
+/// and shows only the drops it has art for.
+struct GradeyClubDrop: Codable, Equatable, Sendable, Identifiable {
+    var id: String
+    var startsAt: Date
+    var endsAt: Date
+    var claimedAt: Date?
+
+    var isClaimed: Bool { claimedAt != nil }
+
+    func isOn(at date: Date) -> Bool {
+        startsAt <= date && date < endsAt
+    }
+}
+
+/// Which Club notifications this Gradey ID gets.
+struct GradeyClubNotificationSettings: Codable, Equatable, Sendable {
+    var friends: Bool
+    var drops: Bool
+}
+
 /// The signed-in Gradey ID's Club state.
+///
+/// The fields after `redeemUntil` came with the Club rewards update, so
+/// they're optional: a status saved by an older build still loads.
 struct GradeyClubStatus: Codable, Equatable, Sendable {
     var code: String
     var inviteURL: URL?
@@ -25,6 +57,15 @@ struct GradeyClubStatus: Codable, Equatable, Sendable {
     var redeemUntil: Date?
     /// True only for the Gradey IDs the server lists for Club debug.
     var debugAllowed: Bool? = nil
+    var member: GradeyClubMember? = nil
+    var drops: [GradeyClubDrop]? = nil
+    var notifications: GradeyClubNotificationSettings? = nil
+    /// Whether someone who joins now still becomes a founding member.
+    var foundingOpen: Bool? = nil
+    var foundingUntil: Date? = nil
+    /// The server's clock when it answered, so a drop's month doesn't
+    /// depend on the device's clock.
+    var serverTime: Date? = nil
 
     var hasJoinedViaInvite: Bool {
         joinedViaInvite?.status == .qualified
@@ -47,6 +88,8 @@ enum GradeyClubRedeemError: String, Error, Equatable, Sendable {
     case schoolNotLinked = "school_not_linked"
     case schoolAlreadyUsed = "school_already_used"
     case noProfile = "no_profile"
+    case notMember = "not_member"
+    case dropClosed = "drop_closed"
 
     var localizedMessage: String {
         switch self {
@@ -57,6 +100,8 @@ enum GradeyClubRedeemError: String, Error, Equatable, Sendable {
         case .schoolNotLinked: AppL10n.string("club.redeem.error.schoolNotLinked")
         case .schoolAlreadyUsed: AppL10n.string("club.redeem.error.schoolAlreadyUsed")
         case .noProfile: AppL10n.string("gradey.account.error.requestFailed")
+        case .notMember: AppL10n.string("club.drop.error.notMember")
+        case .dropClosed: AppL10n.string("club.drop.error.closed")
         }
     }
 
@@ -69,6 +114,8 @@ enum GradeyClubRedeemError: String, Error, Equatable, Sendable {
 protocol GradeyClubClient: Sendable {
     func status(gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
     func redeem(code: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
+    func claimDrop(id: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
+    func setNotifications(friends: Bool?, drops: Bool?, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
 }
 
 struct SupabaseGradeyClubClient: GradeyClubClient {
@@ -88,7 +135,37 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
         try await send(["action": "redeem", "code": code], gradeySession: gradeySession)
     }
 
+    func claimDrop(id: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        try await send(["action": "claim_drop", "dropId": id], gradeySession: gradeySession)
+    }
+
+    func setNotifications(friends: Bool?, drops: Bool?, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        var body: [String: ClubRequestValue] = ["action": .text("preferences")]
+        if let friends { body["friends"] = .flag(friends) }
+        if let drops { body["drops"] = .flag(drops) }
+        return try await send(body, gradeySession: gradeySession)
+    }
+
     private func send(_ body: [String: String], gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        try await send(body.mapValues(ClubRequestValue.text), gradeySession: gradeySession)
+    }
+
+    /// A request field: the function takes strings and, for preferences,
+    /// true or false.
+    private enum ClubRequestValue: Encodable {
+        case text(String)
+        case flag(Bool)
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .text(let value): try container.encode(value)
+            case .flag(let value): try container.encode(value)
+            }
+        }
+    }
+
+    private func send(_ body: [String: ClubRequestValue], gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
         guard let configuration else { throw GradeyAuthError.notConfigured }
         var request = URLRequest(url: configuration.url.appending(path: "functions/v1/club-referrals"))
         request.httpMethod = "POST"
@@ -139,7 +216,11 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
 
 /// Demo Club for UI tests, previews and screenshots.
 /// `-uiTestingClubInvites 3` sets the qualified invites (default 1),
-/// `-uiTestingClubPending 2` the friends still in their week (default 1).
+/// `-uiTestingClubPending 2` the friends still in their week (default 1),
+/// `-uiTestingClubNumber 128` the member number (default 128),
+/// `-uiTestingClubFounding NO` makes the member a regular one, and
+/// `-uiTestingClubDrop 2` picks which monthly icon is on now (default 2;
+/// the ones before it alternate collected and missed).
 final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
     private let lock = NSLock()
     private var current: GradeyClubStatus
@@ -160,6 +241,11 @@ final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
             let joined = now.addingTimeInterval(-Double(index + 12) * day)
             return GradeyClubReferral(status: .qualified, joinedAt: joined, rewardsAt: joined.addingTimeInterval(7 * day))
         }
+        let member = qualified > 0 ? GradeyClubMember(
+            number: argument("uiTestingClubNumber") ?? 128,
+            since: now.addingTimeInterval(-Double(qualified + 4) * day),
+            founding: arguments.object(forKey: "uiTestingClubFounding") == nil || arguments.bool(forKey: "uiTestingClubFounding")
+        ) : nil
         current = GradeyClubStatus(
             code: "K7MPQ2",
             inviteURL: URL(string: "https://\(GradeyClub.inviteHost)/i/K7MPQ2"),
@@ -169,8 +255,30 @@ final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
             joinedViaInvite: nil,
             canRedeem: true,
             redeemUntil: now.addingTimeInterval(10 * day),
-            debugAllowed: ProcessInfo.processInfo.arguments.contains("-uiTestingClubDebug")
+            debugAllowed: ProcessInfo.processInfo.arguments.contains("-uiTestingClubDebug"),
+            member: member,
+            drops: Self.demoDrops(current: argument("uiTestingClubDrop") ?? 2, isMember: member != nil, now: now),
+            notifications: GradeyClubNotificationSettings(friends: true, drops: false),
+            foundingOpen: true,
+            foundingUntil: now.addingTimeInterval(20 * day),
+            serverTime: now
         )
+    }
+
+    /// Every drop the app has art for, a month each, with `current` on now.
+    private static func demoDrops(current: Int, isMember: Bool, now: Date) -> [GradeyClubDrop] {
+        let month: TimeInterval = 30 * 86_400
+        let currentStart = now.addingTimeInterval(-6 * 86_400)
+        return ClubDropArt.allCases.enumerated().map { index, art in
+            let start = currentStart.addingTimeInterval(Double(index - current) * month)
+            let isPast = index < current
+            return GradeyClubDrop(
+                id: art.rawValue,
+                startsAt: start,
+                endsAt: start.addingTimeInterval(month),
+                claimedAt: isMember && isPast && index.isMultiple(of: 2) ? start.addingTimeInterval(86_400) : nil
+            )
+        }
     }
 
     func status(gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
@@ -189,6 +297,29 @@ final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
             )
             current.canRedeem = false
             current.redeemUntil = nil
+            return current
+        }
+    }
+
+    func claimDrop(id: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        try lock.withLock {
+            guard current.member != nil else { throw GradeyClubRedeemError.notMember }
+            guard let index = current.drops?.firstIndex(where: { $0.id == id && $0.isOn(at: .now) }) else {
+                throw GradeyClubRedeemError.dropClosed
+            }
+            if current.drops?[index].claimedAt == nil {
+                current.drops?[index].claimedAt = .now
+            }
+            return current
+        }
+    }
+
+    func setNotifications(friends: Bool?, drops: Bool?, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        lock.withLock {
+            var settings = current.notifications ?? GradeyClubNotificationSettings(friends: true, drops: false)
+            if let friends { settings.friends = friends }
+            if let drops { settings.drops = drops }
+            current.notifications = settings
             return current
         }
     }

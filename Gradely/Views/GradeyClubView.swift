@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Gradey Club page in Settings: your invite, your levels, the friends
-/// you invited, the perks to pick and a field for a friend's code.
+/// The Gradey Club page in Settings: the member card, the invite, this
+/// month's icon, every Club icon, the levels, the friends you invited, Club
+/// notifications and a field for a friend's code.
 struct GradeyClubSettingsDetail: View {
     @Bindable var store: GradeyClubStore
     let isGuestMode: Bool
@@ -13,65 +14,85 @@ struct GradeyClubSettingsDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xl) {
-            hero
-
             if isGuestMode || !store.isSignedIn {
+                header
                 signInPrompt
             } else if let status = store.status {
+                cardSection(status)
                 inviteSection(status)
-                levelsSection(status)
-                if store.isMember {
-                    lookSection
+                if store.currentDrop != nil {
+                    dropSection
                 }
+                iconsSection
+                if store.isMember {
+                    accentSection
+                }
+                levelsSection(status)
                 friendsSection(status)
+                notificationsSection
                 joinSection(status)
             } else if store.isLoading {
+                header
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
+                header
                 loadFailed
             }
         }
         .task { await store.refresh(force: true) }
         .onAppear {
+            store.isClubPageVisible = true
             if let pending = store.pendingCode, codeDraft.isEmpty {
                 codeDraft = pending
             }
         }
+        .onDisappear { store.isClubPageVisible = false }
+        .gradeyClubCelebrations(isActive: true)
         .accessibilityIdentifier("gradeyClubDetail")
     }
 
-    // MARK: Hero
+    // MARK: Card
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            HStack(spacing: Spacing.sm) {
-                GradelyIcon("crown", size: 24)
-                    .foregroundStyle(Brand.primary)
-                Text(verbatim: "Gradey Club")
-                    .font(.gradelyDisplay(size: 30))
-                    .accessibilityAddTraits(.isHeader)
-                if store.isMember {
-                    GradeyClubBadge()
-                }
-            }
+    private var header: some View {
+        GradeyClubWordmark(size: 26)
+            .foregroundStyle(Brand.primary)
+            .padding(.horizontal, Spacing.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
 
-            Text(verbatim: heroMessage)
+    private func cardSection(_ status: GradeyClubStatus) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            GradeyClubCard(model: GradeyClubCardModel(store: store))
+                .frame(maxWidth: 440)
+                .frame(maxWidth: .infinity)
+
+            Text(verbatim: statusLine(status))
                 .font(.gradely(.subheadline))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Spacing.xs)
                 .accessibilityIdentifier("gradeyClubStatusLine")
         }
-        .padding(.horizontal, Spacing.xs)
     }
 
-    private var heroMessage: String {
-        guard store.isMember else { return AppL10n.string("club.hero.notMember") }
+    private func statusLine(_ status: GradeyClubStatus) -> String {
+        guard store.isMember else {
+            if status.pendingInvites > 0 || status.joinedViaInvite?.status == .pending {
+                return AppL10n.string("club.status.waiting")
+            }
+            return AppL10n.string("club.status.notMember")
+        }
+        guard let missing = GradeyClub.invitesToNextLevel(qualifiedInvites: status.qualifiedInvites, level: store.level) else {
+            return AppL10n.string("club.status.top")
+        }
+        // "Do Party ti chybí 2 kamarádi": the level's name is declined, so
+        // each level has its own sentence.
+        let key = "club.status.next\(min(store.level + 1, GradeyClub.levelThresholds.count))"
         return String(
-            format: AppL10n.string("club.hero.member"),
+            format: AppL10n.string(String.LocalizationValue(key)),
             locale: AppLanguageOverride.locale,
-            store.level,
-            GradeyClub.levelThresholds.count
+            RecapText.plural("club.levels.friends", missing)
         )
     }
 
@@ -164,6 +185,8 @@ struct GradeyClubSettingsDetail: View {
                         }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("gradeyClubShareButton")
+
+                        GradeyClubStoryShareButton(model: GradeyClubCardModel(store: store))
                     }
 
                     Text("club.invite.howItWorks")
@@ -177,6 +200,309 @@ struct GradeyClubSettingsDetail: View {
 
     private func shareMessage(code: String) -> String {
         String(format: AppL10n.string("club.invite.shareMessage"), locale: AppLanguageOverride.locale, code)
+    }
+
+    // MARK: This month's icon
+
+    @ViewBuilder
+    private var dropSection: some View {
+        if let current = store.currentDrop {
+            let isCollected = store.isCollected(current.art)
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                DetailSectionHeader(title: "club.drop.title")
+
+                SettingsSurface {
+                    VStack(alignment: .leading, spacing: Spacing.md) {
+                        HStack(alignment: .center, spacing: Spacing.md) {
+                            ClubIconThumbnail(
+                                imageName: current.art.icon.previewImageName,
+                                size: 64,
+                                isLocked: !store.isMember
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: current.art.icon.localizedTitle)
+                                    .font(.gradely(.headline))
+                                Text(verbatim: dropTimeLeft(current.drop))
+                                    .font(.gradely(.subheadline))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        if !store.isMember {
+                            Text("club.drop.membersOnly")
+                                .font(.gradely(.footnote))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if isCollected {
+                            Button {
+                                store.selectIcon(current.art.icon)
+                            } label: {
+                                GradelyLabel(
+                                    store.activeIcon == current.art.icon ? "club.drop.inUse" : "club.drop.use",
+                                    systemImage: store.activeIcon == current.art.icon ? "checkmark" : "image-01"
+                                )
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(Brand.primary)
+                            .disabled(store.activeIcon == current.art.icon)
+                            .accessibilityIdentifier("gradeyClubDropUse")
+                        } else {
+                            Button {
+                                Task { await store.claimCurrentDrop() }
+                            } label: {
+                                if store.isClaimingDrop {
+                                    ProgressView()
+                                        .frame(maxWidth: .infinity)
+                                } else {
+                                    GradelyLabel("club.drop.claim", systemImage: "gift")
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                            .buttonStyle(PrimaryButtonStyle())
+                            .disabled(store.isClaimingDrop)
+                            .accessibilityIdentifier("gradeyClubDropClaim")
+                        }
+
+                        if let message = store.dropErrorMessage {
+                            Text(verbatim: message)
+                                .font(.gradely(.caption))
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .accessibilityIdentifier("gradeyClubDrop")
+        }
+    }
+
+    private func dropTimeLeft(_ drop: GradeyClubDrop) -> String {
+        let calendar = Calendar.current
+        let days = max(calendar.dateComponents([.day], from: calendar.startOfDay(for: store.serverNow), to: drop.endsAt).day ?? 0, 0)
+        if days < 1 {
+            return AppL10n.string("club.drop.lastDay")
+        }
+        return RecapText.plural("club.drop.daysLeft", days)
+    }
+
+    // MARK: Icons
+
+    private var iconsSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            #if os(iOS)
+            DetailSectionHeader(title: "club.icons.title")
+            #else
+            DetailSectionHeader(title: "club.icons.titleMac")
+            #endif
+
+            SettingsSurface {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 76, maximum: 96), spacing: Spacing.md, alignment: .top)],
+                    alignment: .leading,
+                    spacing: Spacing.md
+                ) {
+                    iconCell(nil)
+                    ForEach(collection, id: \.self) { icon in
+                        iconCell(icon)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Level colours, the founding one (for founding members, and for
+    /// everyone while it can still be had), then the monthly icons.
+    private var collection: [ClubAppIcon] {
+        var icons = ClubTheme.allCases.map(\.icon)
+        if store.isFounding || store.isFoundingOpen {
+            icons.append(.founding)
+        }
+        icons += store.drops.map(\.art.icon)
+        return icons
+    }
+
+    private func iconCell(_ icon: ClubAppIcon?) -> some View {
+        let isUnlocked = icon.map(store.isUnlocked) ?? true
+        let isSelected = isUnlocked && icon == store.activeIcon
+        let state = iconState(icon)
+        return Button {
+            store.selectIcon(icon)
+        } label: {
+            VStack(spacing: Spacing.xs) {
+                Group {
+                    if state == .upcoming {
+                        // Next months' icons stay a surprise.
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.gradelyTertiaryFill)
+                            .frame(width: 60, height: 60)
+                            .overlay {
+                                Text(verbatim: "?")
+                                    .font(.gradely(size: 26, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                    } else {
+                        ClubIconThumbnail(
+                            imageName: icon?.previewImageName ?? (ChristmasSeason.isActive ? "ClubIconPreviewChristmas" : "ClubIconPreviewDefault"),
+                            size: 60,
+                            isLocked: !isUnlocked
+                        )
+                    }
+                }
+                .overlay {
+                    if state != .upcoming, !isUnlocked {
+                        GradelyIcon("square-lock-02", size: 15)
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(.black.opacity(0.55), in: Circle())
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .strokeBorder(Brand.primary, lineWidth: isSelected ? 3 : 0)
+                        .padding(-4)
+                }
+                Text(verbatim: iconTitle(icon, state: state))
+                    .font(.gradely(.caption).weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isUnlocked ? Color.primary : Color.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: iconNote(icon, state: state))
+                    .font(.gradely(.caption2))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isUnlocked)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(Text(verbatim: isSelected ? AppL10n.string("club.look.selected") : (isUnlocked ? "" : AppL10n.string("club.look.locked"))))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("gradeyClubIcon-\(icon?.rawValue ?? "default")")
+    }
+
+    private enum IconState: Equatable {
+        case unlocked
+        case level(Int)
+        case founding
+        case current
+        case missed
+        case upcoming
+    }
+
+    private func iconState(_ icon: ClubAppIcon?) -> IconState {
+        guard let icon else { return .unlocked }
+        if store.isUnlocked(icon) { return .unlocked }
+        if let theme = icon.theme { return .level(theme.requiredLevel) }
+        if icon == .founding { return .founding }
+        if let art = icon.drop, let drop = store.drops.first(where: { $0.art == art })?.drop {
+            let now = store.serverNow
+            if drop.isOn(at: now) { return .current }
+            return drop.endsAt <= now ? .missed : .upcoming
+        }
+        return .upcoming
+    }
+
+    private func iconTitle(_ icon: ClubAppIcon?, state: IconState) -> String {
+        guard let icon else { return AppL10n.string("club.theme.default") }
+        if case .upcoming = state { return monthName(for: icon) ?? icon.localizedTitle }
+        return icon.localizedTitle
+    }
+
+    private func iconNote(_ icon: ClubAppIcon?, state: IconState) -> String {
+        switch state {
+        case .unlocked:
+            if let icon, icon.drop != nil { return monthName(for: icon) ?? "" }
+            return ""
+        case .level(let level):
+            return GradeyClub.levelName(level)
+        case .founding:
+            return AppL10n.string("club.icons.founding")
+        case .current:
+            return AppL10n.string("club.icons.now")
+        case .missed:
+            return AppL10n.string("club.icons.missed")
+        case .upcoming:
+            return AppL10n.string("club.icons.soon")
+        }
+    }
+
+    /// "Leden" for a drop that runs in January.
+    private func monthName(for icon: ClubAppIcon) -> String? {
+        guard let art = icon.drop, let drop = store.drops.first(where: { $0.art == art })?.drop else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguageOverride.locale
+        formatter.setLocalizedDateFormatFromTemplate("LLLL")
+        return formatter.string(from: drop.startsAt.addingTimeInterval(86_400)).capitalized(with: AppLanguageOverride.locale)
+    }
+
+    // MARK: Accent
+
+    private var accentSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            DetailSectionHeader(title: "club.look.accent")
+
+            SettingsSurface {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.md) {
+                        ForEach([nil] + ClubTheme.allCases.map(Optional.some), id: \.self) { theme in
+                            accentSwatch(theme)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+            }
+        }
+    }
+
+    private func accentSwatch(_ theme: ClubTheme?) -> some View {
+        let isUnlocked = theme.map(store.isUnlocked) ?? true
+        let isSelected = isUnlocked && theme == store.activeAccent
+        let colours = theme.map { [$0.primary, $0.secondary] } ?? [Brand.defaultPrimary, Brand.defaultSecondary]
+        return Button {
+            store.selectAccent(theme)
+        } label: {
+            VStack(spacing: Spacing.xs) {
+                HStack(spacing: 0) {
+                    ForEach(Array(colours.enumerated()), id: \.offset) { _, colour in
+                        Rectangle().fill(colour)
+                    }
+                }
+                .frame(width: 52, height: 52)
+                .clipShape(Circle())
+                .saturation(isUnlocked ? 1 : 0.35)
+                .overlay {
+                    if !isUnlocked {
+                        GradelyIcon("square-lock-02", size: 14)
+                            .foregroundStyle(.white)
+                    }
+                }
+                .overlay {
+                    Circle()
+                        .strokeBorder(Brand.primary, lineWidth: isSelected ? 3 : 0)
+                        .padding(-5)
+                }
+                Text(verbatim: theme?.localizedTitle ?? AppL10n.string("club.theme.default"))
+                    .font(.gradely(.caption).weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isUnlocked ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isUnlocked)
+        .accessibilityLabel(Text(verbatim: theme?.localizedTitle ?? AppL10n.string("club.theme.default")))
+        .accessibilityValue(Text(verbatim: isUnlocked ? (isSelected ? AppL10n.string("club.look.selected") : "") : AppL10n.string("club.look.locked")))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("gradeyClubAccent-\(theme?.rawValue ?? "default")")
     }
 
     // MARK: Levels
@@ -193,28 +519,23 @@ struct GradeyClubSettingsDetail: View {
                     }
                 }
             }
-
-            if let missing = GradeyClub.invitesToNextLevel(qualifiedInvites: status.qualifiedInvites, level: store.level) {
-                Text(verbatim: RecapText.plural("club.levels.next", missing))
-                    .font(.gradely(.footnote))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, Spacing.xs)
-                    .accessibilityIdentifier("gradeyClubNextLevel")
-            }
         }
     }
 
     private func levelRow(level: Int, threshold: Int, status: GradeyClubStatus) -> some View {
         let isUnlocked = store.level >= level
         let perksKey = "club.levels.\(level).perks"
-        return HStack(alignment: .top, spacing: Spacing.md) {
-            SettingsIcon(
-                name: isUnlocked ? "checkmark-circle-02" : "square-lock-02",
-                color: isUnlocked ? Brand.primary : Color.secondary
-            )
+        let theme = ClubTheme.forLevel(level)
+        return HStack(alignment: .center, spacing: Spacing.md) {
+            Text(verbatim: "\(level)")
+                .font(.gradely(.headline).weight(.bold))
+                .foregroundStyle(isUnlocked ? RecapPalette.ink : Color.secondary)
+                .frame(width: 34, height: 34)
+                .background(isUnlocked ? theme.recapTile : Color.gradelyTertiaryFill, in: Circle())
+                .environment(\.colorScheme, .light)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: RecapText.plural("club.levels.friends", threshold))
+                Text(verbatim: GradeyClub.levelName(level) + " · " + RecapText.plural("club.levels.friends", threshold))
                     .font(.gradely(.body).weight(.medium))
                     .foregroundStyle(.primary)
                 Text(verbatim: AppL10n.string(String.LocalizationValue(perksKey)))
@@ -224,7 +545,10 @@ struct GradeyClubSettingsDetail: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !isUnlocked {
+            if isUnlocked {
+                GradelyIcon("checkmark-circle-02", size: 18)
+                    .foregroundStyle(Brand.primary)
+            } else {
                 Text(verbatim: "\(min(status.qualifiedInvites, threshold))/\(threshold)")
                     .font(.gradely(.subheadline).weight(.semibold))
                     .monospacedDigit()
@@ -234,140 +558,6 @@ struct GradeyClubSettingsDetail: View {
         .settingsRowInsets(vertical: Spacing.md)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("gradeyClubLevel-\(level)")
-    }
-
-    // MARK: Look
-
-    private var lookSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            DetailSectionHeader(title: "club.look.title")
-
-            SettingsSurface {
-                VStack(alignment: .leading, spacing: Spacing.lg) {
-                    #if os(iOS)
-                    themePicker(
-                        title: "club.look.icon",
-                        selection: store.selectedIcon,
-                        identifier: "gradeyClubIcon",
-                        select: store.selectIcon
-                    ) { theme in
-                        iconSwatch(theme)
-                    }
-                    #else
-                    themePicker(
-                        title: "club.look.dockIcon",
-                        selection: store.selectedIcon,
-                        identifier: "gradeyClubIcon",
-                        select: store.selectIcon
-                    ) { theme in
-                        iconSwatch(theme)
-                    }
-                    #endif
-
-                    Divider()
-
-                    themePicker(
-                        title: "club.look.accent",
-                        selection: store.selectedAccent,
-                        identifier: "gradeyClubAccent",
-                        select: store.selectAccent
-                    ) { theme in
-                        colourSwatch(theme)
-                    }
-
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        perkLine("club.perk.badge", icon: "medal-01")
-                        perkLine("club.perk.earlyAccess", icon: "rocket-01")
-                        perkLine("club.perk.recap", icon: "sparkles")
-                    }
-                }
-            }
-        }
-    }
-
-    private func themePicker<Swatch: View>(
-        title: LocalizedStringKey,
-        selection: ClubTheme?,
-        identifier: String,
-        select: @escaping (ClubTheme?) -> Void,
-        @ViewBuilder swatch: @escaping (ClubTheme?) -> Swatch
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text(title)
-                .font(.gradely(.subheadline).weight(.semibold))
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.md) {
-                    ForEach([nil] + ClubTheme.allCases.map(Optional.some), id: \.self) { theme in
-                        let isUnlocked = theme.map(store.isUnlocked) ?? true
-                        // A pick that's locked again falls back to the default.
-                        let isSelected = isUnlocked && theme == selection.flatMap { store.isUnlocked($0) ? $0 : nil }
-                        Button {
-                            select(theme)
-                        } label: {
-                            VStack(spacing: Spacing.xs) {
-                                swatch(theme)
-                                    .overlay {
-                                        if !isUnlocked {
-                                            GradelyIcon("square-lock-02", size: 16)
-                                                .foregroundStyle(.white)
-                                                .padding(6)
-                                                .background(.black.opacity(0.55), in: Circle())
-                                        }
-                                    }
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .strokeBorder(Brand.primary, lineWidth: isSelected ? 3 : 0)
-                                            .padding(-4)
-                                    }
-                                Text(verbatim: theme?.localizedTitle ?? AppL10n.string("club.theme.default"))
-                                    .font(.gradely(.caption).weight(isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isUnlocked ? Color.primary : Color.secondary)
-                                    .lineLimit(1)
-                            }
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!isUnlocked)
-                        .accessibilityLabel(Text(verbatim: theme?.localizedTitle ?? AppL10n.string("club.theme.default")))
-                        .accessibilityValue(Text(verbatim: isUnlocked ? (isSelected ? AppL10n.string("club.look.selected") : "") : AppL10n.string("club.look.locked")))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        .accessibilityIdentifier("\(identifier)-\(theme?.rawValue ?? "default")")
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-        }
-    }
-
-    private func iconSwatch(_ theme: ClubTheme?) -> some View {
-        Image(theme?.previewImageName ?? (ChristmasSeason.isActive ? "ClubIconPreviewChristmas" : "ClubIconPreviewDefault"))
-            .resizable()
-            .interpolation(.high)
-            .frame(width: 60, height: 60)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .saturation(theme.map(store.isUnlocked) ?? true ? 1 : 0.35)
-    }
-
-    private func colourSwatch(_ theme: ClubTheme?) -> some View {
-        let colours = theme.map { [$0.primary, $0.secondary] } ?? [Brand.defaultPrimary, Brand.defaultSecondary]
-        return LinearGradient(colors: colours, startPoint: .topLeading, endPoint: .bottomTrailing)
-            .frame(width: 60, height: 60)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .saturation(theme.map(store.isUnlocked) ?? true ? 1 : 0.35)
-    }
-
-    private func perkLine(_ title: LocalizedStringKey, icon: String) -> some View {
-        Label {
-            Text(title)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            GradelyIcon(icon, size: 15)
-                .foregroundStyle(Brand.primary)
-        }
-        .font(.gradely(.subheadline))
     }
 
     // MARK: Friends
@@ -426,6 +616,39 @@ struct GradeyClubSettingsDetail: View {
         case .pending, .void:
             guard let rewardsAt = referral.rewardsAt else { return AppL10n.string("club.friends.waiting") }
             return String(format: AppL10n.string("club.friends.rewardOn"), locale: AppLanguageOverride.locale, SchoolDateFormatting.shortDate(rewardsAt))
+        }
+    }
+
+    // MARK: Notifications
+
+    private var notificationsSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            DetailSectionHeader(title: "club.notifications.title")
+
+            SettingsSurface(padding: Spacing.md) {
+                VStack(alignment: .leading, spacing: Spacing.md) {
+                    Toggle(isOn: Binding(
+                        get: { store.notificationSettings.friends },
+                        set: { enabled in Task { await store.setNotifications(friends: enabled) } }
+                    )) {
+                        Text("club.notifications.friends")
+                    }
+                    .tint(Brand.primary)
+                    .accessibilityIdentifier("gradeyClubNotifyFriends")
+
+                    Divider()
+
+                    Toggle(isOn: Binding(
+                        get: { store.notificationSettings.drops },
+                        set: { enabled in Task { await store.setNotifications(drops: enabled) } }
+                    )) {
+                        Text("club.notifications.drops")
+                    }
+                    .tint(Brand.primary)
+                    .accessibilityIdentifier("gradeyClubNotifyDrops")
+                }
+                .disabled(store.isSavingNotifications)
+            }
         }
     }
 

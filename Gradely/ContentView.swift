@@ -349,6 +349,7 @@ struct ContentView: View {
             isAccountHubPresented: isAccountHubPresented,
             onAccountHubClosed: { pendingSettingsDestination = nil }
         ))
+        .gradeyClubCelebrations(isActive: canShowClubCelebration)
         .onChange(of: christmasOverride) { refreshChristmasSeason() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -651,6 +652,12 @@ struct ContentView: View {
         guard canHandleSchoolRoutes else { return }
         _ = notificationRouter.takePendingURL(ifReady: true)
 
+        // A Club notification opens Gradey Club.
+        if GradeyClub.isClubURL(url) {
+            openClubInvite(url)
+            return
+        }
+
         if let identifier = GradeySiriID.from(url: url) {
             do {
                 let destination = try await siriService.resolveDestination(identifier.value)
@@ -694,6 +701,13 @@ struct ContentView: View {
     private func consumeNotificationRoute() async {
         guard let url = notificationRouter.pendingURL else { return }
         await handleOpenURL(url)
+    }
+
+    /// Club celebrations wait for the main screen: not over setup, a policy
+    /// update, Settings (where the Club page shows its own), Recap or AI.
+    private var canShowClubCelebration: Bool {
+        canHandleSchoolRoutes && !isAccountHubPresented && recapPeriod == nil
+            && !GradeyClubStore.shared.isClubPageVisible
     }
 
     private var canHandleSchoolRoutes: Bool {

@@ -22,7 +22,13 @@ final class GradeyClubStore {
     /// Club debug's level. Only used while the server allows debug for
     /// this Gradey ID, so setting the key by hand does nothing.
     static let debugLevelKey = "club.debug.level"
+    /// Club debug's founding member switch, like `debugLevelKey`.
+    static let debugFoundingKey = "club.debug.founding"
+    /// Club debug: every monthly icon counts as collected.
+    static let debugAllDropsKey = "club.debug.allDrops"
     private static let statusKeyPrefix = "club.status."
+    /// The level whose celebration this device has shown, per Gradey ID.
+    private static let celebratedLevelKeyPrefix = "club.celebratedLevel."
 
     private(set) var status: GradeyClubStatus?
     /// The server's level (0 = not a member). Kept on its own so `Brand` has
@@ -40,11 +46,26 @@ final class GradeyClubStore {
     /// a linked school account.
     private(set) var pendingCode: String?
     private(set) var selectedAccent: ClubTheme?
-    private(set) var selectedIcon: ClubTheme?
+    private(set) var selectedIcon: ClubAppIcon?
+    /// Club debug's founding member switch, nil for the server's.
+    private(set) var debugFoundingOverride: Bool?
+    private(set) var debugAllDrops: Bool
+    private(set) var isClaimingDrop = false
+    /// Why the last monthly icon couldn't be collected.
+    var dropErrorMessage: String?
+    private(set) var isSavingNotifications = false
+    /// A level-up or a collected icon to celebrate. The app shows it over
+    /// whatever is on screen, once.
+    private(set) var pendingCelebration: GradeyClubCelebration?
+    /// Set while the Club page is on screen, so it shows celebrations itself
+    /// and the main window doesn't show the same one too.
+    var isClubPageVisible = false
 
     @ObservationIgnored private var client: (any GradeyClubClient)?
     @ObservationIgnored private var authClient: (any GradeyAuthClient)?
     @ObservationIgnored private var lastRefresh: Date?
+    /// The server's clock minus this device's, from the last answer.
+    @ObservationIgnored private var clockOffset: TimeInterval = 0
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -53,7 +74,9 @@ final class GradeyClubStore {
         debugLevelOverride = defaults.object(forKey: Self.debugLevelKey) as? Int
         pendingCode = defaults.string(forKey: Self.pendingCodeKey)
         selectedAccent = defaults.string(forKey: Self.accentKey).flatMap(ClubTheme.init(rawValue:))
-        selectedIcon = defaults.string(forKey: Self.iconKey).flatMap(ClubTheme.init(rawValue:))
+        selectedIcon = defaults.string(forKey: Self.iconKey).flatMap(ClubAppIcon.init(rawValue:))
+        debugFoundingOverride = defaults.object(forKey: Self.debugFoundingKey) as? Bool
+        debugAllDrops = defaults.bool(forKey: Self.debugAllDropsKey)
     }
 
     func configure(client: any GradeyClubClient, authClient: any GradeyAuthClient) {
@@ -87,12 +110,138 @@ final class GradeyClubStore {
     }
 
     /// The app icon in use: the member's pick, if it's unlocked.
-    var activeIcon: ClubTheme? {
+    var activeIcon: ClubAppIcon? {
         selectedIcon.flatMap { isUnlocked($0) ? $0 : nil }
     }
 
     func isUnlocked(_ theme: ClubTheme) -> Bool {
         level >= theme.requiredLevel
+    }
+
+    /// Level colours by level, the foil one for founding members, and a
+    /// monthly icon once it's collected.
+    func isUnlocked(_ icon: ClubAppIcon) -> Bool {
+        if let theme = icon.theme { return isUnlocked(theme) }
+        guard isMember else { return false }
+        if icon == .founding { return isFounding }
+        if let art = icon.drop { return isCollected(art) }
+        return false
+    }
+
+    /// The member card, nil before the server has made one (or while Club
+    /// debug tries a level the account doesn't have).
+    var member: GradeyClubMember? {
+        guard isVisible, isMember else { return nil }
+        return status?.member
+    }
+
+    var isFounding: Bool {
+        guard isMember else { return false }
+        if debugAllowed, let debugFoundingOverride { return debugFoundingOverride }
+        return status?.member?.founding == true
+    }
+
+    /// Whether someone who joins now still becomes a founding member.
+    var isFoundingOpen: Bool {
+        status?.foundingOpen == true
+    }
+
+    // MARK: Monthly icons
+
+    /// Now by the server's clock, so a drop's month doesn't depend on how
+    /// the device's clock is set.
+    var serverNow: Date { Date.now.addingTimeInterval(clockOffset) }
+
+    /// The drops the app has art for, oldest first.
+    var drops: [(drop: GradeyClubDrop, art: ClubDropArt)] {
+        (status?.drops ?? []).compactMap { drop in
+            ClubDropArt(rawValue: drop.id).map { (drop, $0) }
+        }
+    }
+
+    /// This month's icon, if one is on.
+    var currentDrop: (drop: GradeyClubDrop, art: ClubDropArt)? {
+        let now = serverNow
+        return drops.first { $0.drop.isOn(at: now) }
+    }
+
+    func isCollected(_ art: ClubDropArt) -> Bool {
+        if debugAllowed, debugAllDrops { return true }
+        return drops.first { $0.art == art }?.drop.isClaimed == true
+    }
+
+    /// Keeps this month's icon. True when it went through.
+    @discardableResult
+    func claimCurrentDrop() async -> Bool {
+        dropErrorMessage = nil
+        guard let current = currentDrop, let client, let authClient, !isClaimingDrop else { return false }
+        isClaimingDrop = true
+        defer { isClaimingDrop = false }
+        do {
+            let session = try await authClient.validSession()
+            let updated = try await client.claimDrop(id: current.drop.id, gradeySession: session)
+            apply(updated)
+            save(updated, for: session.account.id)
+            pendingCelebration = GradeyClubCelebration(kind: .icon(current.art.icon))
+            return true
+        } catch let error as GradeyClubRedeemError {
+            dropErrorMessage = error.localizedMessage
+            return false
+        } catch {
+            dropErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return false
+        }
+    }
+
+    // MARK: Notifications
+
+    var notificationSettings: GradeyClubNotificationSettings {
+        status?.notifications ?? GradeyClubNotificationSettings(friends: true, drops: false)
+    }
+
+    func setNotifications(friends: Bool? = nil, drops: Bool? = nil) async {
+        guard let client, let authClient, !isSavingNotifications else { return }
+        isSavingNotifications = true
+        defer { isSavingNotifications = false }
+        if var status {
+            var settings = notificationSettings
+            if let friends { settings.friends = friends }
+            if let drops { settings.drops = drops }
+            status.notifications = settings
+            self.status = status
+        }
+        do {
+            let session = try await authClient.validSession()
+            let updated = try await client.setNotifications(friends: friends, drops: drops, gradeySession: session)
+            apply(updated)
+            save(updated, for: session.account.id)
+        } catch {
+            await refresh(force: true)
+        }
+        if friends == true || drops == true {
+            await GradeyClubNotificationPermission.requestIfNeeded()
+        }
+    }
+
+    // MARK: Celebrations
+
+    func dismissCelebration() {
+        pendingCelebration = nil
+    }
+
+    /// Queues "you're in" or "level up" when the level went past the last
+    /// one celebrated on this device for this Gradey ID.
+    private func checkForLevelCelebration() {
+        guard isVisible, let accountID = currentAccountID else { return }
+        let key = Self.celebratedLevelKeyPrefix + accountID
+        let celebrated = defaults.object(forKey: key) as? Int ?? 0
+        if level > celebrated {
+            defaults.set(level, forKey: key)
+            pendingCelebration = GradeyClubCelebration(kind: .level(level))
+        } else if level < celebrated {
+            // Club debug went down a level; going back up celebrates again.
+            defaults.set(level, forKey: key)
+        }
     }
 
     func selectAccent(_ theme: ClubTheme?) {
@@ -101,10 +250,10 @@ final class GradeyClubStore {
         defaults.set(theme?.rawValue, forKey: Self.accentKey)
     }
 
-    func selectIcon(_ theme: ClubTheme?) {
-        guard theme.map(isUnlocked) ?? true else { return }
-        selectedIcon = theme
-        defaults.set(theme?.rawValue, forKey: Self.iconKey)
+    func selectIcon(_ icon: ClubAppIcon?) {
+        guard icon.map(isUnlocked) ?? true else { return }
+        selectedIcon = icon
+        defaults.set(icon?.rawValue, forKey: Self.iconKey)
         Task { await SeasonalAppIcon.apply(userInitiated: true) }
     }
 
@@ -126,6 +275,38 @@ final class GradeyClubStore {
         if activeIcon != iconBefore {
             Task { await SeasonalAppIcon.apply() }
         }
+        checkForLevelCelebration()
+    }
+
+    /// Tries founding membership on this device, or the server's with nil.
+    func setDebugFounding(_ founding: Bool?) {
+        guard debugAllowed else { return }
+        let iconBefore = activeIcon
+        debugFoundingOverride = founding
+        if let founding {
+            defaults.set(founding, forKey: Self.debugFoundingKey)
+        } else {
+            defaults.removeObject(forKey: Self.debugFoundingKey)
+        }
+        if activeIcon != iconBefore {
+            Task { await SeasonalAppIcon.apply() }
+        }
+    }
+
+    func setDebugAllDrops(_ enabled: Bool) {
+        guard debugAllowed else { return }
+        let iconBefore = activeIcon
+        debugAllDrops = enabled
+        defaults.set(enabled, forKey: Self.debugAllDropsKey)
+        if activeIcon != iconBefore {
+            Task { await SeasonalAppIcon.apply() }
+        }
+    }
+
+    /// Shows a celebration right away, to check how it looks.
+    func showDebugCelebration(_ celebration: GradeyClubCelebration) {
+        guard debugAllowed else { return }
+        pendingCelebration = celebration
     }
 
     // MARK: Server
@@ -151,6 +332,9 @@ final class GradeyClubStore {
             let session = try await authClient.validSession()
             let loaded = try await client.status(gradeySession: session)
             lastRefresh = .now
+            if let serverTime = loaded.serverTime {
+                clockOffset = serverTime.timeIntervalSinceNow
+            }
             loadErrorMessage = nil
             apply(loaded)
             save(loaded, for: session.account.id)
@@ -224,6 +408,8 @@ final class GradeyClubStore {
         lastRefresh = nil
         loadErrorMessage = nil
         redeemErrorMessage = nil
+        dropErrorMessage = nil
+        pendingCelebration = nil
         setLevel(0)
         Task { await SeasonalAppIcon.apply() }
     }
@@ -241,6 +427,7 @@ final class GradeyClubStore {
         if activeIcon != iconBefore {
             Task { await SeasonalAppIcon.apply() }
         }
+        checkForLevelCelebration()
     }
 
     private func setLevel(_ newLevel: Int) {
@@ -257,5 +444,36 @@ final class GradeyClubStore {
     private func save(_ status: GradeyClubStatus, for accountID: String) {
         guard let data = try? JSONEncoder().encode(status) else { return }
         defaults.set(data, forKey: Self.statusKeyPrefix + accountID)
+    }
+}
+
+/// Something to celebrate full screen: a new level (1 = joined) or an icon
+/// that just became yours.
+struct GradeyClubCelebration: Identifiable, Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case level(Int)
+        case icon(ClubAppIcon)
+    }
+
+    let id = UUID()
+    var kind: Kind
+}
+
+/// Club notifications need the system's permission and this device's push
+/// token on the server; mark notifications usually took care of both.
+@MainActor
+enum GradeyClubNotificationPermission {
+    static func requestIfNeeded() async {
+        // The system prompt would get in the way of the demo and UI tests.
+        guard !ProcessInfo.processInfo.arguments.contains("-uiTestingMockAPI") else { return }
+        let service = PushRegistrationService.shared
+        switch await service.authorizationStatus() {
+        case .notDetermined:
+            await service.requestAuthorization()
+        case .authorized:
+            await service.refreshRegistrationIfAuthorized()
+        default:
+            break
+        }
     }
 }

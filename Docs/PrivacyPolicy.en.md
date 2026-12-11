@@ -136,6 +136,8 @@ When you enter a friend's code, Gradey's backend stores which Gradey ID the code
 
 The reward is added a week later if you still have a Gradey ID with a linked school account by then. The Club icon and colour you pick are stored only on your device.
 
+When you become a member, Gradey's backend stores your member number, the date you joined and whether you're a founding member. It also stores which monthly Club icons you collected and when, and your Club notification settings (a friend joining is on; a new icon of the month is off until you turn it on). Club notifications go through the Apple Push Notification service to devices where you allow Gradey's notifications. Their text is built into the app, so they don't contain your name or code.
+
 ## 4. Why we process data
 
 We use personal data to provide the features you request, maintain your account, retrieve school information, deliver notifications, provide support, recognise purchases and protect the service.
@@ -182,7 +184,7 @@ AI conversations, support records and purchase records may be held in separate s
 
 Historical backups and service logs are separate from the active database. They may retain older copies according to the relevant system's retention schedule and any applicable legal obligation. The 8 September cleanup did not verify or erase every historical backup, log or export, so it must not be understood as confirmation that all historical copies were deleted on that date. Contact **filip@openside.tech** for information about a specific record, its retention or a deletion request.
 
-**Gradey Club:** Deleting your Gradey ID deletes your code and removes your Gradey ID from every invite. The school-account fingerprint on a used invite stays, so one school account can't collect the reward again by creating a new Gradey ID; the fingerprint alone doesn't identify you.
+**Gradey Club:** Deleting your Gradey ID deletes your code, member number, collected icons and Club notification settings, and removes your Gradey ID from every invite. A deleted member number isn't given out again. The school-account fingerprint on a used invite stays, so one school account can't collect the reward again by creating a new Gradey ID; the fingerprint alone doesn't identify you.
 
 On-device data and Calendar exports are separate from backend records. Signing out clears the relevant school session and removes friends' logins and timetables, but personal Planner data can remain. Deleting the app does not guarantee removal of every Keychain item, cloud record, Watch copy or exported Calendar event. Manage those records through the relevant app, device or service controls.
 

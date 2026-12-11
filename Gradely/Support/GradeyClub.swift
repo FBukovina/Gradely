@@ -88,10 +88,102 @@ nonisolated enum GradeyClub {
         guard level < levelThresholds.count else { return nil }
         return max(levelThresholds[level] - qualifiedInvites, 1)
     }
+
+    /// Člen, Parta, Legenda: what a level is called on the card.
+    @MainActor static func levelName(_ level: Int) -> String {
+        let key = "club.level.\(min(max(level, 1), levelThresholds.count)).name"
+        return AppL10n.string(String.LocalizationValue(key))
+    }
+
+    /// "#0042": a member number on the card, at least four digits.
+    static func memberNumber(_ number: Int) -> String {
+        "#" + String(format: "%04d", number)
+    }
 }
 
-/// The Club colours. Each one is both an app icon and an accent colour, and
-/// unlocks at a level. Keep in step with `Scripts/make-club-icons.py`.
+/// The monthly Club icons the app has art for. The server decides when
+/// each one is on (`club_drops`); a drop the app doesn't know is skipped.
+/// Keep in step with `Scripts/make-club-icons.py`.
+enum ClubDropArt: String, CaseIterable, Identifiable, Sendable {
+    case frost
+    case hearts
+    case spring
+    case glitch
+    case graduation
+    case summer
+
+    var id: String { rawValue }
+
+    var icon: ClubAppIcon {
+        switch self {
+        case .frost: .frost
+        case .hearts: .hearts
+        case .spring: .spring
+        case .glitch: .glitch
+        case .graduation: .graduation
+        case .summer: .summer
+        }
+    }
+}
+
+/// Every app icon Club gives out: the level colours, the founding
+/// member's foil one and the monthly drops. Raw values of the level colours
+/// match `ClubTheme`, so a pick saved by an older build still loads.
+enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
+    case midnight
+    case violet
+    case pink
+    case gold
+    case founding
+    case frost
+    case hearts
+    case spring
+    case glitch
+    case graduation
+    case summer
+
+    var id: String { rawValue }
+
+    /// The level colour this icon belongs to, if it's one of those.
+    var theme: ClubTheme? { ClubTheme(rawValue: rawValue) }
+
+    var drop: ClubDropArt? { ClubDropArt(rawValue: rawValue) }
+
+    /// The Club colour that goes with this icon's art, for the screens
+    /// that show it big.
+    var backdrop: ClubTheme {
+        if let theme { return theme }
+        switch self {
+        case .frost, .graduation: return .midnight
+        case .hearts: return .pink
+        case .spring, .glitch: return .violet
+        default: return .gold
+        }
+    }
+
+    var localizedTitle: String {
+        let key = "club.icon.\(rawValue)"
+        return AppL10n.string(String.LocalizationValue(key))
+    }
+
+    private var assetName: String {
+        rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+    }
+
+    /// iOS alternate icon in the asset catalog.
+    var iconName: String { "AppIconClub\(assetName)" }
+
+    /// Pre-masked Mac Dock tile.
+    var dockImageName: String { "ClubDockIcon\(assetName)" }
+
+    /// Small copy of the icon for pickers; app icon sets can't be loaded as
+    /// images.
+    var previewImageName: String { "ClubIconPreview\(assetName)" }
+}
+
+/// The Club colours. Each one is both an app icon (`icon`) and an accent
+/// colour, and unlocks at a level. Keep in step with
+/// `Scripts/make-club-icons.py`.
 enum ClubTheme: String, CaseIterable, Identifiable, Codable, Sendable {
     case midnight
     case violet
@@ -116,21 +208,8 @@ enum ClubTheme: String, CaseIterable, Identifiable, Codable, Sendable {
         AppL10n.string(String.LocalizationValue(titleKey))
     }
 
-    /// iOS alternate icon in the asset catalog.
-    var iconName: String {
-        "AppIconClub\(rawValue.capitalized)"
-    }
-
-    /// Pre-masked Mac Dock tile.
-    var dockImageName: String {
-        "ClubDockIcon\(rawValue.capitalized)"
-    }
-
-    /// Small copy of the icon for the picker; app icon sets can't be loaded
-    /// as images.
-    var previewImageName: String {
-        "ClubIconPreview\(rawValue.capitalized)"
-    }
+    /// The app icon in this colour.
+    var icon: ClubAppIcon { ClubAppIcon(rawValue: rawValue) ?? .midnight }
 
     var primary: Color {
         switch self {

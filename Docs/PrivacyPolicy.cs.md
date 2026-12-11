@@ -136,6 +136,8 @@ Když kód od kamaráda zadáte, backend Gradey uloží, které Gradey ID kód p
 
 Odměna se připíše za týden, pokud v té době stále máte Gradey ID s propojeným školním účtem. Vybraná ikona a barva Clubu se ukládají jen ve vašem zařízení.
 
+Když se stanete členem, backend Gradey uloží vaše členské číslo, datum, kdy jste se členem stali, a zda jste zakládající člen. Uloží také, které měsíční ikony Clubu jste si vzali a kdy, a vaše nastavení oznámení Clubu (oznámení o příchodu kamaráda je zapnuté, oznámení o nové ikoně měsíce je vypnuté, dokud si ho nezapnete). Oznámení Clubu posíláme přes službu Apple Push Notification na zařízení, kde máte oznámení Gradey povolená. Jejich text je součástí aplikace, takže oznámení neobsahují vaše jméno ani kód.
+
 ## 4. Proč údaje zpracováváme
 
 Osobní údaje používáme k poskytování funkcí, o které požádáte, ke správě vašeho účtu, ke stahování školních informací, k doručování oznámení, k podpoře, k rozpoznání nákupů a k ochraně služby.
@@ -182,7 +184,7 @@ Konverzace s AI, záznamy podpory a záznamy o nákupech mohou být v samostatn�
 
 Historické zálohy a protokoly služeb jsou oddělené od aktivní databáze. Mohou uchovávat starší kopie podle plánu uchovávání příslušného systému a případné zákonné povinnosti. Výmaz z 8. září neověřil ani nesmazal každou historickou zálohu, protokol nebo export, a nelze ho proto chápat jako potvrzení, že k tomuto datu byly smazány všechny historické kopie. Informace o konkrétním záznamu, jeho uchovávání nebo žádost o výmaz vyřídíme na **filip@openside.tech**.
 
-**Gradey Club:** Smazáním Gradey ID se smaže váš kód a vaše Gradey ID se odebere ze všech pozvánek. Otisk školního účtu u použité pozvánky zůstává, aby jeden školní účet nemohl odměnu získat opakovaně založením nového Gradey ID; samotný otisk vás neidentifikuje.
+**Gradey Club:** Smazáním Gradey ID se smaže váš kód, členské číslo, získané ikony a nastavení oznámení Clubu a vaše Gradey ID se odebere ze všech pozvánek. Smazané členské číslo se znovu nepřiděluje. Otisk školního účtu u použité pozvánky zůstává, aby jeden školní účet nemohl odměnu získat opakovaně založením nového Gradey ID; samotný otisk vás neidentifikuje.
 
 Data v zařízení a exporty do Kalendáře jsou oddělené od záznamů na backendu. Odhlášením se vymaže příslušná školní relace a odeberou se přihlášení a rozvrhy kamarádů, osobní data Plánovače ale mohou zůstat. Smazání aplikace nezaručuje odstranění každé položky Klíčenky, cloudového záznamu, kopie v hodinkách nebo exportované události v Kalendáři. Tyto záznamy spravujte v příslušné aplikaci, zařízení nebo službě.
 

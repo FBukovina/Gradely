@@ -18,7 +18,7 @@ Same as iOS, with Touch ID.
 
 ## Before release
 
-- 2.11 (1) / Mac (55), 2.11 (2) (10 December), 2.11 (3) and 2.11 (4) (11 December, new Recap `c874894`) are TestFlight builds for the user only. The server keeps school passkeys to the Gradey IDs in `SCHOOL_PASSKEY_USER_IDS` (only the user's), so everyone else sees no passkey section and no passkey button (the welcome-screen passkey button also shows only in TestFlight and debug builds: drop that gate in `PasskeySignInAvailability` before release); widen it (or set `*`) before 2.11 goes to the App Store.
+- 2.11 (1) / Mac (55), 2.11 (2) (10 December), 2.11 (3) and 2.11 (4) (11 December, new Recap `c874894`) and Mac (56) (11 December, Mac performance and stability fixes from PR #8, `d51f893`) are TestFlight builds for the user only. The server keeps school passkeys to the Gradey IDs in `SCHOOL_PASSKEY_USER_IDS` (only the user's), so everyone else sees no passkey section and no passkey button (the welcome-screen passkey button also shows only in TestFlight and debug builds: drop that gate in `PasskeySignInAvailability` before release); widen it (or set `*`) before 2.11 goes to the App Store.
 - 2.10.1 (3) / (54) is in review. If 2.10.1 isn't released before 2.11 ships, copy its What's new lines here.
 - Code: `0e97ad9` (passkeys), `19fd8f9` (rollout list), `f1889e0` (re-arm when Settings opens), then one passkey for web and app in 2.11 (2): migration `20261210220000`, new function `passkey-sign-in`, silent re-arm push from `send-apns`; security alerts, per-client sign-in limit and 30-day waiting sign-ins in 2.11 (3) (`bb78a13`, migration `20261210233000`, live 11 December). Passkey alerts also go only to the rollout list (`requestPasskeyAlert`): drop that gate together with the rollout gate. Backend and web went live on 10 December: migration `20261210180000`, functions `school-passkeys`, `keep-school-passkeys-alive`, `web-bff-gateway`, the hourly keep-alive cron and the apple-app-site-association file on gradey.openside.tech.
 - Recap music was made with ElevenLabs Music; confirm the licence of that plan covers shipping it in the app before 2.11 goes to the App Store.
@@ -27,4 +27,4 @@ Same as iOS, with Touch ID.
 ## Builds
 
 - iPhone, iPad, and Apple Watch: **2.11 (4)**
-- Mac and Mac widgets: **2.11 (55)**
+- Mac and Mac widgets: **2.11 (56)**

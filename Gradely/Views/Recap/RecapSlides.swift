@@ -3,10 +3,14 @@ import SwiftUI
 
 // MARK: - Palette
 
-/// Gradey Recap's solid slide colours. Light and saturated, so the dark ink
-/// text keeps at least 4.5 : 1 on every one, in light and dark mode alike.
+/// Gradey Recap's colours. Light and saturated, so the dark ink text keeps at
+/// least 4.5 : 1 on every one and on every blend of them, in light and dark
+/// mode alike.
 enum RecapPalette {
     static let ink = Brand.standardOnAccent
+    /// Gradey's own bright teal and green, whatever the season.
+    static let mint = Color(.sRGB, red: 0.102, green: 1.0, blue: 0.745)
+    static let spring = Color(.sRGB, red: 0.122, green: 0.976, blue: 0.549)
     static let emerald = Color(.sRGB, red: 0.239, green: 0.863, blue: 0.592)
     static let teal = Color(.sRGB, red: 0.235, green: 0.812, blue: 0.812)
     static let sky = Color(.sRGB, red: 0.486, green: 0.784, blue: 1.0)
@@ -15,9 +19,8 @@ enum RecapPalette {
     static let rose = Color(.sRGB, red: 1.0, green: 0.561, blue: 0.639)
     static let lilac = Color(.sRGB, red: 0.725, green: 0.651, blue: 1.0)
 
-    /// A recap's own colour: its tile in the list and its first slide. Never
-    /// sky, which is the slide that follows the first one. Gradey Club
-    /// members get the Club colours instead.
+    /// A recap's own colour: its tile in the list and the accent of its
+    /// first slide. Gradey Club members get the Club colours instead.
     static func tile(for period: RecapPeriod) -> Color {
         if GradeyClubStore.shared.isMember {
             return clubTile(for: period)
@@ -41,17 +44,23 @@ enum RecapPalette {
         }
     }
 
-    static func background(for slide: RecapSlide, in recap: Recap) -> Color {
+    /// The first and the last slide are Gradey's teal with the recap's own
+    /// colour; every slide between has a blend of its own.
+    static func gradient(for slide: RecapSlide, in recap: Recap) -> RecapGradient {
         switch slide {
-        case .intro: tile(for: recap.period)
-        case .reportCard: emerald
-        case .marks, .summary, .lastYear: sky
-        case .average: band(GradeMath.band(for: recap.average))
-        case .topSubject, .personality: lilac
-        case .toughestSubject: amber
-        case .moments: teal
-        case .absence: rose
-        case .timetable: lime
+        case .intro: RecapGradient(mint, tile(for: recap.period), spring)
+        case .summary: RecapGradient(spring, sky, tile(for: recap.period))
+        case .marks: RecapGradient(sky, lilac, teal)
+        case .average: RecapGradient(band(GradeMath.band(for: recap.average)), teal, mint)
+        case .topSubject: RecapGradient(lilac, rose, amber)
+        case .toughestSubject: RecapGradient(amber, rose, lime)
+        case .moments: RecapGradient(teal, lime, sky)
+        case .absence: RecapGradient(rose, amber, lilac)
+        case .school: RecapGradient(sky, mint, lime)
+        case .timetable: RecapGradient(lime, teal, amber)
+        case .personality: RecapGradient(lilac, sky, rose)
+        case .reportCard: RecapGradient(spring, lime, teal)
+        case .lastYear: RecapGradient(sky, lilac, mint)
         }
     }
 
@@ -205,6 +214,17 @@ enum RecapText {
         }
     }
 
+    /// "Nejlíp ti to šlo ve středu": one key per weekday, because Czech
+    /// changes the preposition and the ending.
+    static func bestWeekday(_ day: RecapWeekday) -> String {
+        localized("recap.marks.bestWeekday.\(day.weekday)")
+    }
+
+    /// "Jan Novák · 24 hodin".
+    static func lessons(_ name: String, _ count: Int) -> String {
+        name + " · " + plural("recap.school.lessons", count)
+    }
+
     static func bandLine(_ average: Double) -> String {
         switch GradeMath.band(for: average) {
         case .excellent: AppL10n.string("recap.average.band.excellent")
@@ -229,12 +249,12 @@ enum RecapText {
 
 // MARK: - Slide content
 
-/// One slide's content, without the story chrome. The story and the share
-/// image both draw it; `animated` counts the big numbers up.
+/// One slide's content, without the story chrome. The story, the share image
+/// and the video all draw it; how far its entrance has got comes from
+/// `\.recapSlideTime`.
 struct RecapSlideView: View {
     let recap: Recap
     let slide: RecapSlide
-    var animated = true
 
     private let ink = RecapPalette.ink
 
@@ -247,16 +267,19 @@ struct RecapSlideView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var tint: Color { RecapPalette.gradient(for: slide, in: recap).lead }
+
     @ViewBuilder
     private var content: some View {
         switch slide {
         case .intro: intro
         case .marks: marks
         case .average: average
-        case .topSubject: subject(kicker: "recap.top.kicker", stat: recap.topSubject, note: nil)
-        case .toughestSubject: subject(kicker: "recap.toughest.kicker", stat: recap.toughestSubject, note: AppL10n.string("recap.toughest.note"))
+        case .topSubject: topSubjects
+        case .toughestSubject: toughest
         case .moments: moments
         case .absence: absence
+        case .school: school
         case .timetable: timetable
         case .personality: personality
         case .reportCard: reportCard
@@ -271,82 +294,185 @@ struct RecapSlideView: View {
         Group {
             RecapLogo(size: 30, showsGradey: true)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: Spacing.xl)
+                .recapReveal(0)
+            Spacer(minLength: Spacing.lg)
             Text(verbatim: RecapText.headline(recap.period))
                 .font(.gradely(size: 54, weight: .bold, relativeTo: .largeTitle))
                 .lineLimit(3)
                 .minimumScaleFactor(0.5)
+                .recapReveal(0.2, distance: 48)
             Text(verbatim: RecapText.title(recap.period))
                 .font(.gradely(.title2).weight(.semibold))
                 .opacity(0.75)
+                .recapReveal(0.45)
             if recap.isOngoing {
-                note(AppL10n.string("recap.intro.ongoing"))
+                note(AppL10n.string("recap.intro.ongoing")).recapReveal(0.6)
             }
             if recap.springFromReportCard {
-                note(AppL10n.string("recap.intro.springFromReportCard"))
+                note(AppL10n.string("recap.intro.springFromReportCard")).recapReveal(0.6)
             }
-            Spacer(minLength: Spacing.xl)
+            RecapMarquee(text: RecapText.shortTitle(recap.period) + "   ·   Gradey Recap", tint: tint)
+                .recapReveal(0.8, distance: 0)
+            Spacer(minLength: Spacing.lg)
         }
     }
 
     private var marks: some View {
         Group {
-            kicker("recap.marks.kicker")
-            Text(verbatim: AppL10n.string("recap.marks.headline"))
-                .font(.gradely(.title2).weight(.semibold))
-            RecapNumber(value: Double(recap.markCount), animated: animated) { Int($0).formatted() }
-            Text(verbatim: RecapText.noun("recap.marks.noun", count: recap.markCount))
-                .font(.gradely(.title2).weight(.semibold))
-                .padding(.top, -Spacing.md)
-            Spacer(minLength: Spacing.md)
-            RecapDistribution(counts: recap.distribution, other: recap.otherMarks)
+            kicker("recap.marks.kicker").recapReveal(0)
+            HStack(alignment: .lastTextBaseline, spacing: Spacing.md) {
+                RecapNumber(value: Double(recap.markCount), size: 96) { Int($0).formatted() }
+                Text(verbatim: RecapText.noun("recap.marks.noun", count: recap.markCount))
+                    .font(.gradely(.title2).weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+            }
+            .recapReveal(0.1)
+            RecapMarkWall(chips: recap.markWall, delay: 0.5)
+                .frame(maxWidth: .infinity, minHeight: 80, maxHeight: .infinity)
+            gradeCounts.recapReveal(1.8)
+            if let day = recap.bestWeekday {
+                note(RecapText.bestWeekday(day)).recapReveal(2.1)
+            }
+        }
+    }
+
+    /// 1 to 5 with how many of each, under the wall.
+    private var gradeCounts: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            HStack(spacing: 0) {
+                ForEach(Array(recap.distribution.enumerated()), id: \.offset) { offset, count in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: count.formatted())
+                            .font(.gradely(.title2).weight(.bold).monospacedDigit())
+                        Text(verbatim: String(offset + 1))
+                            .font(.gradely(.subheadline).weight(.semibold))
+                            .opacity(0.7)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if recap.otherMarks > 0 {
+                Text(verbatim: String(format: AppL10n.string("recap.marks.other"), recap.otherMarks.formatted()))
+                    .font(.gradely(.subheadline).weight(.semibold))
+                    .opacity(0.7)
+            }
         }
     }
 
     private var average: some View {
         Group {
-            kicker("recap.average.kicker")
-            Spacer(minLength: Spacing.lg)
+            kicker("recap.average.kicker").recapReveal(0)
             if let average = recap.average {
-                RecapNumber(value: average, animated: animated, from: 5) { GradeMath.formattedAverage($0) }
+                RecapNumber(value: average, from: 5) { GradeMath.formattedAverage($0) }
+                    .recapReveal(0.1)
                 Text(verbatim: RecapText.bandLine(average))
                     .font(.gradely(.title2).weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                    .recapReveal(0.5)
                 if let comparison = recap.comparison {
-                    note(RecapText.comparison(comparison, average: average))
+                    note(RecapText.comparison(comparison, average: average)).recapReveal(0.7)
                 }
             }
-            Spacer(minLength: Spacing.lg)
+            if recap.trend.isEmpty {
+                Spacer(minLength: Spacing.lg)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    Text(verbatim: AppL10n.string("recap.average.trend"))
+                        .font(.gradely(.subheadline).weight(.semibold))
+                        .opacity(0.7)
+                    RecapTrendChart(points: recap.trend, delay: 1.0)
+                        .frame(maxWidth: .infinity, minHeight: 90, maxHeight: 220)
+                }
+                .recapReveal(0.85, distance: 0)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
         }
     }
 
-    private func subject(kicker key: String.LocalizationValue, stat: RecapSubjectStat?, note text: String?) -> some View {
+    @ViewBuilder
+    private var topSubjects: some View {
+        let subjects = recap.topSubjects.isEmpty ? Array(recap.topSubject.map { [$0] } ?? []) : recap.topSubjects
+        kicker(subjects.count > 1 ? "recap.top5.kicker" : "recap.top.kicker").recapReveal(0)
+        Spacer(minLength: Spacing.sm)
+        if let first = subjects.first {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                Text(verbatim: "1")
+                    .font(.gradely(size: 64, weight: .bold, relativeTo: .largeTitle).monospacedDigit())
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(verbatim: first.name)
+                        .font(.gradely(size: 40, weight: .bold, relativeTo: .largeTitle))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.5)
+                    Text(verbatim: String(format: AppL10n.string("recap.subject.detail"), GradeMath.formattedAverage(first.average), RecapText.marks(first.markCount)))
+                        .font(.gradely(.headline))
+                        .opacity(0.8)
+                }
+            }
+            .recapReveal(0.25, distance: 40)
+        }
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            ForEach(Array(subjects.dropFirst().enumerated()), id: \.element.id) { offset, subject in
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                    Text(verbatim: String(offset + 2))
+                        .font(.gradely(.title2).weight(.bold).monospacedDigit())
+                        .frame(minWidth: 26, alignment: .leading)
+                    Text(verbatim: subject.name)
+                        .font(.gradely(.title3).weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .layoutPriority(1)
+                    Spacer(minLength: Spacing.sm)
+                    Text(verbatim: GradeMath.formattedAverage(subject.average))
+                        .font(.gradely(.title3).weight(.semibold).monospacedDigit())
+                        .opacity(0.8)
+                }
+                .recapReveal(0.6 + Double(offset) * 0.18)
+            }
+        }
+        // Keep every row at its full size: on the shorter 9:16 video canvas
+        // the names would otherwise shrink one by one to make room.
+        .fixedSize(horizontal: false, vertical: true)
+        if let first = subjects.first {
+            RecapMarquee(text: first.name, tint: tint)
+                .recapReveal(1.4, distance: 0)
+        }
+        Spacer(minLength: 0)
+    }
+
+    private var toughest: some View {
         Group {
-            kicker(verbatim: AppL10n.string(key))
+            kicker("recap.toughest.kicker").recapReveal(0)
             Spacer(minLength: Spacing.lg)
-            if let stat {
+            if let stat = recap.toughestSubject {
                 Text(verbatim: stat.name)
                     .font(.gradely(size: 52, weight: .bold, relativeTo: .largeTitle))
                     .lineLimit(3)
                     .minimumScaleFactor(0.5)
+                    .recapReveal(0.2, distance: 48)
                 Text(verbatim: String(format: AppL10n.string("recap.subject.detail"), GradeMath.formattedAverage(stat.average), RecapText.marks(stat.markCount)))
                     .font(.gradely(.title3).weight(.semibold))
                     .opacity(0.8)
+                    .recapReveal(0.45)
             }
-            if let text { note(text) }
+            note(AppL10n.string("recap.toughest.note")).recapReveal(0.7)
             Spacer(minLength: Spacing.lg)
         }
     }
 
     private var moments: some View {
         Group {
-            kicker("recap.moments.kicker")
+            kicker("recap.moments.kicker").recapReveal(0)
             Spacer(minLength: Spacing.md)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(recap.moments.enumerated()), id: \.offset) { offset, moment in
-                    if offset > 0 { Rectangle().fill(ink.opacity(0.18)).frame(height: 1) }
-                    momentRow(moment)
-                        .padding(.vertical, Spacing.lg)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if offset > 0 { Rectangle().fill(ink.opacity(0.18)).frame(height: 1) }
+                        momentRow(moment)
+                            .padding(.vertical, Spacing.lg)
+                    }
+                    .recapReveal(0.25 + Double(offset) * 0.35)
                 }
             }
             Spacer(minLength: Spacing.md)
@@ -369,109 +495,161 @@ struct RecapSlideView: View {
             title = AppL10n.string("recap.moment.busiest.title")
             value = SchoolDateFormatting.weekdayShortDate(date) + " · " + RecapText.marks(count)
         }
-        return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: title)
-                .font(.gradely(.subheadline).weight(.semibold))
-                .opacity(0.7)
-            Text(verbatim: value)
-                .font(.gradely(.title2).weight(.bold))
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        return factRow(title: title, value: value)
     }
 
     @ViewBuilder
     private var absence: some View {
-        kicker("recap.absence.kicker")
+        kicker("recap.absence.kicker").recapReveal(0)
         if let absence = recap.absence {
             let counts = absence.counts
-            Spacer(minLength: Spacing.lg)
-            RecapNumber(value: Double(counts.total), animated: animated) { Int($0).formatted() }
+            HStack(alignment: .lastTextBaseline, spacing: Spacing.md) {
+                RecapNumber(value: Double(counts.total), size: 96) { Int($0).formatted() }
+                if counts.total > 0 {
+                    Text(verbatim: RecapText.noun("recap.absence.noun", count: counts.total))
+                        .font(.gradely(.title2).weight(.semibold))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .recapReveal(0.1)
             if counts.total == 0 {
                 Text(verbatim: AppL10n.string("recap.absence.zero.title"))
                     .font(.gradely(.title2).weight(.semibold))
-                note(AppL10n.string("recap.absence.zero.detail"))
+                    .recapReveal(0.4)
+                note(AppL10n.string("recap.absence.zero.detail")).recapReveal(0.55)
             } else {
-                Text(verbatim: RecapText.noun("recap.absence.noun", count: counts.total))
-                    .font(.gradely(.title2).weight(.semibold))
-                    .padding(.top, -Spacing.md)
                 let parts = [
                     (AppL10n.string("absence.category.short.ok"), counts.ok),
                     (AppL10n.string("absence.category.short.unsolved"), counts.unsolved),
                     (AppL10n.string("absence.category.short.missed"), counts.missed),
                     (AppL10n.string("absence.category.short.late"), counts.late)
                 ].filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }
-                if !parts.isEmpty { note(parts.joined(separator: " · ")) }
+                if !parts.isEmpty { note(parts.joined(separator: " · ")).recapReveal(0.4) }
                 if let subject = absence.topSubject {
                     note(String(format: AppL10n.string("recap.absence.topSubject"), subject, RecapText.hours(absence.topSubjectHours)))
+                        .recapReveal(0.55)
                 }
             }
-            Spacer(minLength: Spacing.lg)
+            if recap.schoolDays.isEmpty {
+                Spacer(minLength: Spacing.lg)
+            } else {
+                RecapDayDots(days: recap.schoolDays, absent: recap.absentDays, delay: 0.7)
+                    .frame(maxWidth: .infinity, minHeight: 60, maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var school: some View {
+        kicker("recap.school.kicker").recapReveal(0)
+        if let school = recap.school {
+            Spacer(minLength: Spacing.sm)
+            RecapNumber(value: Double(school.hours)) { Int($0).formatted() }
+                .recapReveal(0.1)
+            Text(verbatim: RecapText.noun("recap.school.noun", count: school.hours))
+                .font(.gradely(.title2).weight(.semibold))
+                .padding(.top, -Spacing.md)
+                .recapReveal(0.3)
+            RecapMarquee(text: RecapText.hours(school.hours) + "   ·   " + RecapText.noun("recap.school.noun", count: school.hours), tint: tint, angle: 4)
+                .recapReveal(0.6, distance: 0)
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                if let teacher = school.topTeacher {
+                    factRow(title: AppL10n.string("recap.school.teacher"), value: RecapText.lessons(teacher, school.topTeacherLessons))
+                        .recapReveal(0.9)
+                }
+                if let subject = school.topSubject {
+                    factRow(title: AppL10n.string("recap.school.subject"), value: RecapText.lessons(subject, school.topSubjectLessons))
+                        .recapReveal(1.1)
+                }
+                if let day = school.longestDay {
+                    factRow(title: AppL10n.string("recap.school.longestDay"),
+                            value: RecapText.lessons(SchoolDateFormatting.weekdayShortDate(day), school.longestDayLessons))
+                        .recapReveal(1.3)
+                }
+            }
+            Spacer(minLength: 0)
         }
     }
 
     @ViewBuilder
     private var timetable: some View {
-        kicker("recap.timetable.kicker")
+        kicker("recap.timetable.kicker").recapReveal(0)
         if let timetable = recap.timetable {
-            Spacer(minLength: Spacing.lg)
-            RecapNumber(value: Double(timetable.canceled), animated: animated) { Int($0).formatted() }
-            Text(verbatim: timetable.canceled == 0
-                 ? AppL10n.string("recap.timetable.zero")
-                 : RecapText.noun("recap.timetable.canceledNoun", count: timetable.canceled))
-                .font(.gradely(.title2).weight(.semibold))
-                .padding(.top, -Spacing.md)
+            HStack(alignment: .lastTextBaseline, spacing: Spacing.md) {
+                RecapNumber(value: Double(timetable.canceled), size: 96) { Int($0).formatted() }
+                Text(verbatim: timetable.canceled == 0
+                     ? AppL10n.string("recap.timetable.zero")
+                     : RecapText.noun("recap.timetable.canceledNoun", count: timetable.canceled))
+                    .font(.gradely(.title2).weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+            }
+            .recapReveal(0.1)
+            RecapLessonGrid(lessons: timetable.sequence, delay: 0.5)
+                .frame(maxWidth: .infinity, minHeight: 80, maxHeight: .infinity)
             note(String(format: AppL10n.string("recap.timetable.substitutions"), timetable.substitutions.formatted())
                  + " · " + String(format: AppL10n.string("recap.timetable.lessons"), timetable.lessons.formatted()))
+                .recapReveal(1.6)
             if let subject = timetable.topCanceledSubject {
-                note(String(format: AppL10n.string("recap.timetable.topCanceled"), subject))
+                note(String(format: AppL10n.string("recap.timetable.topCanceled"), subject)).recapReveal(1.8)
             }
-            Spacer(minLength: Spacing.lg)
         }
     }
 
     @ViewBuilder
     private var personality: some View {
-        kicker("recap.personality.kicker")
+        kicker("recap.personality.kicker").recapReveal(0)
         if let personality = recap.personality {
             Spacer(minLength: Spacing.lg)
             GradelyIcon(RecapText.personalityIcon(personality), size: 64)
                 .dynamicTypeSize(.large)
+                .recapReveal(0.15)
             Text(verbatim: RecapText.personalityTitle(personality))
                 .font(.gradely(size: 48, weight: .bold, relativeTo: .largeTitle))
                 .lineLimit(3)
                 .minimumScaleFactor(0.5)
+                .recapReveal(0.35, distance: 48)
             Text(verbatim: RecapText.personalityDetail(personality))
                 .font(.gradely(.title3).weight(.semibold))
                 .opacity(0.8)
                 .fixedSize(horizontal: false, vertical: true)
+                .recapReveal(0.6)
+            RecapMarquee(text: RecapText.personalityTitle(personality), tint: tint)
+                .recapReveal(0.9, distance: 0)
             Spacer(minLength: Spacing.lg)
         }
     }
 
     @ViewBuilder
     private var reportCard: some View {
-        kicker("reportCard.title")
+        kicker("reportCard.title").recapReveal(0)
         if let card = recap.reportCard {
             Spacer(minLength: Spacing.lg)
-            RecapNumber(value: card.average, animated: animated, from: 5) { GradeMath.formattedAverage($0) }
+            RecapNumber(value: card.average, from: 5) { GradeMath.formattedAverage($0) }
+                .recapReveal(0.1)
             Text(verbatim: RecapText.localized(card.isEstimate ? "recap.reportCard.estimate" : "recap.reportCard.final"))
                 .font(.gradely(.title2).weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
+                .recapReveal(0.4)
             let detail = reportCardDetail(card)
-            if !detail.isEmpty { note(detail) }
+            if !detail.isEmpty { note(detail).recapReveal(0.6) }
             Spacer(minLength: Spacing.lg)
         }
     }
 
     @ViewBuilder
     private var lastYear: some View {
-        kicker("recap.lastYear.kicker")
+        kicker("recap.lastYear.kicker").recapReveal(0)
         if let lastYear = recap.lastYear {
             Spacer(minLength: Spacing.lg)
             comparisonBlock(title: lastYear.springTerm, average: lastYear.springAverage,
                             hours: lastYear.springAbsentHours.map { Int($0.rounded()) })
+                .recapReveal(0.2)
             Rectangle().fill(ink.opacity(0.18)).frame(height: 1)
+                .recapReveal(0.4)
             comparisonBlock(title: AppL10n.string("recap.lastYear.now"), average: lastYear.autumnAverage, hours: lastYear.autumnAbsentHours)
+                .recapReveal(0.6)
             Spacer(minLength: Spacing.lg)
         }
     }
@@ -502,14 +680,16 @@ struct RecapSlideView: View {
         Group {
             RecapLogo(size: 22, showsGradey: true)
                 .accessibilityAddTraits(.isHeader)
+                .recapReveal(0)
             Text(verbatim: RecapText.title(recap.period))
                 .font(.gradely(size: 36, weight: .bold, relativeTo: .largeTitle))
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
+                .recapReveal(0.15)
             Spacer(minLength: Spacing.md)
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
                       alignment: .leading, spacing: Spacing.xl) {
-                ForEach(summaryTiles) { tile in
+                ForEach(Array(summaryTiles.enumerated()), id: \.element.id) { offset, tile in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(verbatim: tile.title)
                             .font(.gradely(.subheadline).weight(.semibold))
@@ -519,8 +699,11 @@ struct RecapSlideView: View {
                             .lineLimit(2)
                             .minimumScaleFactor(0.7)
                     }
+                    .recapReveal(0.35 + Double(offset) * 0.12)
                 }
             }
+            RecapMarquee(text: "Gradey Recap   ·   " + RecapText.shortTitle(recap.period), tint: tint, angle: -4)
+                .recapReveal(1.2, distance: 0)
             Spacer(minLength: Spacing.md)
         }
     }
@@ -543,7 +726,9 @@ struct RecapSlideView: View {
         if let absence = recap.absence {
             tiles.append(SummaryTile(title: AppL10n.string("recap.absence.kicker"), value: RecapText.hours(absence.counts.total)))
         }
-        if let timetable = recap.timetable {
+        if let school = recap.school, school.hours > 0 {
+            tiles.append(SummaryTile(title: AppL10n.string("recap.school.kicker"), value: RecapText.hours(school.hours)))
+        } else if let timetable = recap.timetable {
             tiles.append(SummaryTile(title: AppL10n.string("recap.summary.canceled"), value: timetable.canceled.formatted()))
         }
         if let personality = recap.personality, recap.period.kind != .month {
@@ -572,69 +757,40 @@ struct RecapSlideView: View {
             .opacity(0.8)
             .fixedSize(horizontal: false, vertical: true)
     }
+
+    private func factRow(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(verbatim: title)
+                .font(.gradely(.subheadline).weight(.semibold))
+                .opacity(0.7)
+            Text(verbatim: value)
+                .font(.gradely(.title2).weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }
 
-/// A big number that counts up (or down, for averages) when the slide appears.
+/// A big number that counts up (or down, for averages) as the slide comes in.
 struct RecapNumber: View {
     let value: Double
-    var animated = true
     var from: Double = 0
+    var size: CGFloat = 120
     let format: (Double) -> String
-    @State private var shown: Double?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.recapSlideTime) private var time
 
-    init(value: Double, animated: Bool = true, from: Double = 0, format: @escaping (Double) -> String) {
+    init(value: Double, from: Double = 0, size: CGFloat = 120, format: @escaping (Double) -> String) {
         self.value = value
-        self.animated = animated
         self.from = from
+        self.size = size
         self.format = format
     }
 
     var body: some View {
-        Text(verbatim: format(animated && !reduceMotion ? (shown ?? from) : value))
-            .font(.gradely(size: 120, weight: .bold, relativeTo: .largeTitle).monospacedDigit())
+        let progress = RecapMotion.easeOut(RecapMotion.progress(time, delay: 0.15, duration: 1.1))
+        Text(verbatim: format(from + (value - from) * progress))
+            .font(.gradely(size: size, weight: .bold, relativeTo: .largeTitle).monospacedDigit())
             .lineLimit(1)
             .minimumScaleFactor(0.4)
-            .contentTransition(.numericText(value: shown ?? from))
             .accessibilityLabel(Text(verbatim: format(value)))
-            .onAppear {
-                guard animated, !reduceMotion else { return }
-                shown = from
-                withAnimation(.snappy(duration: 0.9).delay(0.15)) { shown = value }
-            }
-    }
-}
-
-/// Bars for 1 to 5, plus the marks that aren't graded 1–5.
-private struct RecapDistribution: View {
-    let counts: [Int]
-    let other: Int
-
-    var body: some View {
-        let largest = max(counts.max() ?? 0, 1)
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            ForEach(Array(counts.enumerated()), id: \.offset) { offset, count in
-                HStack(spacing: Spacing.md) {
-                    Text(verbatim: String(offset + 1))
-                        .font(.gradely(.title3).weight(.bold).monospacedDigit())
-                        .frame(width: 22, alignment: .leading)
-                    GeometryReader { proxy in
-                        Capsule()
-                            .fill(RecapPalette.ink.opacity(0.85))
-                            .frame(width: count == 0 ? 0 : max(6, proxy.size.width * CGFloat(count) / CGFloat(largest)))
-                    }
-                    .frame(height: 18)
-                    Text(verbatim: count.formatted())
-                        .font(.gradely(.title3).weight(.semibold).monospacedDigit())
-                        .frame(minWidth: 32, alignment: .trailing)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if other > 0 {
-                Text(verbatim: String(format: AppL10n.string("recap.marks.other"), other.formatted()))
-                    .font(.gradely(.subheadline).weight(.semibold))
-                    .opacity(0.7)
-            }
-        }
     }
 }

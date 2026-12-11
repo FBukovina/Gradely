@@ -227,10 +227,49 @@ struct RecapAbsence: Equatable {
 }
 
 struct RecapTimetable: Equatable {
+    enum Lesson: UInt8 {
+        case held
+        case substitution
+        case canceled
+    }
+
     let lessons: Int
     let canceled: Int
     let substitutions: Int
     let topCanceledSubject: String?
+    /// Every lesson of the period in order, for the lesson grid.
+    let sequence: [Lesson]
+}
+
+/// One graded mark on the mark wall, oldest first.
+struct RecapMarkChip: Equatable {
+    let text: String
+    /// 1–5.
+    let bucket: Int
+}
+
+/// The period's average as it stood at the end of each week.
+struct RecapTrendPoint: Equatable {
+    let date: Date
+    let average: Double
+}
+
+/// The weekday whose marks averaged best.
+struct RecapWeekday: Equatable {
+    /// Calendar weekday, 2 (Monday) to 6 (Friday).
+    let weekday: Int
+    let average: Double
+}
+
+/// Time spent in lessons, from the timetable minus absence.
+struct RecapSchool: Equatable {
+    let hours: Int
+    let topTeacher: String?
+    let topTeacherLessons: Int
+    let longestDay: Date?
+    let longestDayLessons: Int
+    let topSubject: String?
+    let topSubjectLessons: Int
 }
 
 struct RecapReportCard: Equatable {
@@ -278,6 +317,7 @@ enum RecapSlide: String, Hashable, CaseIterable {
     case toughestSubject
     case moments
     case absence
+    case school
     case timetable
     case personality
     case reportCard
@@ -296,9 +336,20 @@ struct Recap: Equatable {
     let average: Double?
     let comparison: RecapComparison?
     let topSubject: RecapSubjectStat?
+    /// Best first, at most five; the top subject leads it.
+    let topSubjects: [RecapSubjectStat]
     let toughestSubject: RecapSubjectStat?
+    /// Every 1–5 mark of the period, oldest first.
+    let markWall: [RecapMarkChip]
+    /// Empty when there are fewer than three weeks to draw.
+    let trend: [RecapTrendPoint]
+    let bestWeekday: RecapWeekday?
     let moments: [RecapMoment]
     let absence: RecapAbsence?
+    /// Weekdays of the period up to today, and the ones with absence.
+    let schoolDays: [Date]
+    let absentDays: Set<Date>
+    let school: RecapSchool?
     let timetable: RecapTimetable?
     let personality: RecapPersonality?
     let reportCard: RecapReportCard?
@@ -319,6 +370,7 @@ struct Recap: Equatable {
             case .toughestSubject: !isMonth && toughestSubject != nil
             case .moments: !isMonth && !moments.isEmpty
             case .absence: absence != nil
+            case .school: (school?.hours ?? 0) > 0
             case .timetable: (timetable?.lessons ?? 0) > 0
             case .personality: !isMonth && personality != nil
             case .reportCard: reportCard != nil

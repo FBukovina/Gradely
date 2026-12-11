@@ -1,19 +1,59 @@
 import Observation
 import SwiftUI
 
-/// Progress of the current slide. Only the progress bar reads it, so the
-/// 20 ticks a second don't redraw the slide.
+/// How far into the current slide the story is. Time stops while the slide
+/// is held, paused or a video is being made, and the slide's animations
+/// stop with it.
 @MainActor @Observable
 final class RecapPlayback {
-    var progress: Double = 0
-    var isHeld = false
-    var isPausedByUser = false
+    private(set) var isHeld = false
+    private(set) var isPausedByUser = false
+    private(set) var isExporting = false
+    @ObservationIgnored private var accumulated: TimeInterval = 0
+    @ObservationIgnored private var runningSince: Date? = Date()
 
-    var isPaused: Bool { isHeld || isPausedByUser }
+    var isPaused: Bool { isHeld || isPausedByUser || isExporting }
+
+    func elapsed(at date: Date = Date()) -> TimeInterval {
+        accumulated + (runningSince.map { max(0, date.timeIntervalSince($0)) } ?? 0)
+    }
+
+    /// A new slide starts from zero. Moving to it ends a pause, as in stories;
+    /// otherwise the new slide would sit there empty, waiting to come in.
+    func restart() {
+        isPausedByUser = false
+        accumulated = 0
+        runningSince = isPaused ? nil : Date()
+    }
+
+    func hold(_ held: Bool) {
+        isHeld = held
+        sync()
+    }
+
+    func togglePause() {
+        isPausedByUser.toggle()
+        sync()
+    }
+
+    func setExporting(_ exporting: Bool) {
+        isExporting = exporting
+        sync()
+    }
+
+    private func sync() {
+        if isPaused, let since = runningSince {
+            accumulated += Date().timeIntervalSince(since)
+            runningSince = nil
+        } else if !isPaused, runningSince == nil {
+            runningSince = Date()
+        }
+    }
 }
 
 /// Gradey Recap as full-screen stories: tap right for the next slide, left
-/// for the previous one, hold to pause, swipe down to close.
+/// for the previous one, hold to pause, swipe down to close. Music plays
+/// under it, and the whole recap can be saved as a video.
 struct RecapStoryView: View {
     static let slideDuration: Double = 6.5
 
@@ -22,44 +62,65 @@ struct RecapStoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AppStorage("gradey.recap.musicMuted") private var musicMuted = false
     @State private var recap: Recap?
+    /// False while only the quick summary is shown; the video waits for the rest.
+    @State private var isComplete = false
     @State private var index = 0
     @State private var playback = RecapPlayback()
+    @State private var music = RecapMusic()
+    @State private var clockStart = Date()
     @State private var shareURL: URL?
     /// The slide `shareURL` shows; the button is dimmed while it's another.
     @State private var shareIndex: Int?
     @State private var pressStartedAt: Date?
+    @State private var video: VideoState = .idle
+    @State private var videoTask: Task<Void, Never>?
     @FocusState private var isFocused: Bool
+
+    enum VideoState: Equatable {
+        case idle
+        case exporting(Double)
+        case ready(URL)
+        case failed
+    }
 
     private var slides: [RecapSlide] { recap?.slides ?? [] }
     private var slide: RecapSlide? { slides.indices.contains(index) ? slides[index] : nil }
+    private var hasMusic: Bool { RecapMusic.trackURL(for: period) != nil }
+    /// Reduce Motion and VoiceOver get every slide settled.
+    private var isSettled: Bool { reduceMotion || voiceOverEnabled }
+    /// While a video is being made the story stands still: show the slide finished
+    /// behind the panel (not frozen half-revealed) and leave the frames to the export.
+    private var drawsSettled: Bool { isSettled || playback.isExporting }
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                slideColor
-                    .ignoresSafeArea()
-                    .animation(.easeInOut(duration: 0.35), value: index)
-                    .animation(.easeInOut(duration: 0.35), value: recap == nil)
-
-                if let recap, let slide {
-                    RecapSlideView(recap: recap, slide: slide)
-                        .id(slide)
-                        .transition(slideTransition)
-                        .padding(.horizontal, Spacing.xl)
-                        .padding(.top, 72)
-                        .padding(.bottom, 96)
-                        .frame(maxWidth: 520)
-                } else {
-                    loading
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: drawsSettled)) { context in
+            let elapsed = playback.elapsed(at: context.date)
+            GeometryReader { proxy in
+                ZStack {
+                    background
+                    if let recap, let slide {
+                        RecapSlideView(recap: recap, slide: slide)
+                            .id(slide)
+                            .transition(slideTransition)
+                            .padding(.horizontal, Spacing.xl)
+                            .padding(.top, 72)
+                            .padding(.bottom, 96)
+                            .frame(maxWidth: 520)
+                    } else {
+                        loading
+                    }
+                    touchLayer(width: proxy.size.width)
                 }
-
-                touchLayer(width: proxy.size.width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) { header(elapsed: elapsed) }
+            .environment(\.recapSlideTime, drawsSettled ? nil : elapsed)
+            .environment(\.recapClock, drawsSettled ? 0 : context.date.timeIntervalSince(clockStart))
         }
-        .overlay(alignment: .top) { header }
         .overlay(alignment: .bottom) { footer }
+        .overlay { videoPanel }
         .environment(\.colorScheme, .light)
         #if os(iOS)
         .statusBarHidden()
@@ -69,18 +130,23 @@ struct RecapStoryView: View {
         .focusEffectDisabled()
         .onKeyPress(.rightArrow) { next(); return .handled }
         .onKeyPress(.leftArrow) { previous(); return .handled }
-        .onKeyPress(.space) { playback.isPausedByUser.toggle(); return .handled }
+        .onKeyPress(.space) { togglePause(); return .handled }
         .sensoryFeedback(.selection, trigger: index)
         .task {
             isFocused = true
             // Seen once it's opened, even if it's closed before it finishes loading.
             store.hide(period)
             recap = store.summary(for: period)
+            playback.restart()
+            if !musicMuted { music.start(period) }
             let full = await store.recap(for: period)
-            // The timetable slide may arrive late; stay on the slide being read.
+            // The timetable slides may arrive late; stay on the slide being read.
             let current = slide
             recap = full
-            if let current, let position = full.slides.firstIndex(of: current) { index = position }
+            isComplete = true
+            if let current, let position = full.slides.firstIndex(of: current), position != index {
+                index = position
+            }
         }
         .task(id: TimerKey(index: index, isLoaded: recap != nil, isVoiceOver: voiceOverEnabled)) {
             await runTimer()
@@ -93,13 +159,26 @@ struct RecapStoryView: View {
             shareURL = RecapShareImage.render(recap, slide: slide, number: index + 1)
             shareIndex = index
         }
+        .onDisappear {
+            videoTask?.cancel()
+            music.stop()
+        }
     }
 
     // MARK: Layers
 
-    private var slideColor: Color {
-        guard let recap, let slide else { return RecapPalette.emerald }
-        return RecapPalette.background(for: slide, in: recap)
+    /// Each slide's gradient fades into the next one.
+    @ViewBuilder
+    private var background: some View {
+        if let recap, let slide {
+            RecapBackground(gradient: RecapPalette.gradient(for: slide, in: recap))
+                .id(slide)
+                .transition(.opacity)
+                .ignoresSafeArea()
+        } else {
+            RecapBackground(gradient: RecapGradient(RecapPalette.mint, RecapPalette.tile(for: period), RecapPalette.spring))
+                .ignoresSafeArea()
+        }
     }
 
     private var loading: some View {
@@ -114,7 +193,7 @@ struct RecapStoryView: View {
     }
 
     private var slideTransition: AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 24)), removal: .opacity)
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity, removal: .opacity.combined(with: .scale(scale: 1.04)))
     }
 
     /// Taps, holds and the swipe down. Buttons sit above it in the overlays.
@@ -125,12 +204,12 @@ struct RecapStoryView: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
                         if pressStartedAt == nil { pressStartedAt = Date() }
-                        playback.isHeld = true
+                        if !playback.isHeld { playback.hold(true) }
                     }
                     .onEnded { value in
                         let duration = Date().timeIntervalSince(pressStartedAt ?? Date())
                         pressStartedAt = nil
-                        playback.isHeld = false
+                        playback.hold(false)
                         if value.translation.height > 120 && abs(value.translation.width) < value.translation.height {
                             dismiss()
                         } else if duration < 0.3, abs(value.translation.width) < 20, abs(value.translation.height) < 20 {
@@ -141,10 +220,14 @@ struct RecapStoryView: View {
             .accessibilityHidden(true)
     }
 
-    private var header: some View {
+    private func header(elapsed: TimeInterval) -> some View {
         VStack(spacing: Spacing.md) {
-            RecapProgressBar(count: max(slides.count, 1), index: index, playback: playback)
-            HStack {
+            RecapSegments(
+                count: max(slides.count, 1),
+                index: index,
+                fill: index >= slides.count - 1 ? 1 : elapsed / Self.slideDuration
+            )
+            HStack(spacing: Spacing.xs) {
                 // The intro and summary already say which period it is.
                 if slide != .intro && slide != .summary {
                     Text(verbatim: RecapText.title(period))
@@ -152,27 +235,22 @@ struct RecapStoryView: View {
                         .foregroundStyle(RecapPalette.ink.opacity(0.75))
                 }
                 Spacer()
-                if !voiceOverEnabled {
-                    Button {
-                        playback.isPausedByUser.toggle()
-                    } label: {
-                        GradelyIcon(playback.isPausedByUser ? "play" : "pause", size: 18)
-                            .dynamicTypeSize(.large)
-                            .frame(width: 36, height: 36)
+                if hasMusic {
+                    headerButton(musicMuted ? "volume-off" : "volume-high",
+                                 label: RecapText.localized(musicMuted ? "recap.music.on" : "recap.music.off")) {
+                        toggleMusic()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(RecapText.localized(playback.isPausedByUser ? "recap.play" : "recap.pause"))
                 }
-                Button {
+                if !voiceOverEnabled {
+                    headerButton(playback.isPausedByUser ? "play" : "pause",
+                                 label: RecapText.localized(playback.isPausedByUser ? "recap.play" : "recap.pause")) {
+                        togglePause()
+                    }
+                }
+                headerButton("cancel-01", size: 20, label: AppL10n.string("recap.close")) {
                     dismiss()
-                } label: {
-                    GradelyIcon("cancel-01", size: 20)
-                        .dynamicTypeSize(.large)
-                        .frame(width: 36, height: 36)
                 }
-                .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(AppL10n.string("recap.close"))
                 .accessibilityIdentifier("recapCloseButton")
             }
             .foregroundStyle(RecapPalette.ink)
@@ -180,6 +258,17 @@ struct RecapStoryView: View {
         .padding(.horizontal, Spacing.lg)
         .padding(.top, Spacing.md)
         .frame(maxWidth: 560)
+    }
+
+    private func headerButton(_ icon: String, size: CGFloat = 18, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            GradelyIcon(icon, size: size)
+                .dynamicTypeSize(.large)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var footer: some View {
@@ -191,18 +280,16 @@ struct RecapStoryView: View {
                     .disabled(index >= slides.count - 1)
             }
             Spacer()
+            if isComplete {
+                Button(action: exportVideo) {
+                    pill(icon: "video-01", title: AppL10n.string("recap.video.button"), filled: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("recapVideoButton")
+            }
             if let shareURL {
                 ShareLink(item: shareURL) {
-                    HStack(spacing: Spacing.sm) {
-                        GradelyIcon("share-03", size: 18)
-                            .dynamicTypeSize(.large)
-                        Text(verbatim: AppL10n.string("recap.share"))
-                            .font(.gradely(.headline))
-                    }
-                    .padding(.horizontal, Spacing.lg)
-                    .padding(.vertical, Spacing.md)
-                    .background(RecapPalette.ink, in: Capsule())
-                    .foregroundStyle(Color.white)
+                    pill(icon: "share-03", title: AppL10n.string("recap.share"), filled: true)
                 }
                 .buttonStyle(.plain)
                 .disabled(shareIndex != index)
@@ -216,6 +303,118 @@ struct RecapStoryView: View {
         .padding(.horizontal, Spacing.lg)
         .padding(.bottom, Spacing.lg)
         .frame(maxWidth: 560)
+    }
+
+    private func pill(icon: String, title: String, filled: Bool) -> some View {
+        HStack(spacing: Spacing.sm) {
+            GradelyIcon(icon, size: 18)
+                .dynamicTypeSize(.large)
+            Text(verbatim: title)
+                .font(.gradely(.headline))
+        }
+        .padding(.horizontal, Spacing.lg)
+        .padding(.vertical, Spacing.md)
+        .background {
+            if filled {
+                Capsule().fill(RecapPalette.ink)
+            } else {
+                Capsule().strokeBorder(RecapPalette.ink, lineWidth: 2)
+            }
+        }
+        .foregroundStyle(filled ? Color.white : RecapPalette.ink)
+        .contentShape(Capsule())
+    }
+
+    // MARK: Video
+
+    @ViewBuilder
+    private var videoPanel: some View {
+        if video != .idle {
+            ZStack {
+                RecapPalette.ink.opacity(0.55)
+                    .ignoresSafeArea()
+                VStack(alignment: .leading, spacing: Spacing.lg) {
+                    switch video {
+                    case .idle:
+                        EmptyView()
+                    case .exporting(let progress):
+                        Text(verbatim: AppL10n.string("recap.video.exporting"))
+                            .font(.gradely(.title3).weight(.bold))
+                        ProgressView(value: progress)
+                            .tint(RecapPalette.mint)
+                        HStack {
+                            Text(verbatim: (progress).formatted(.percent.precision(.fractionLength(0))))
+                                .font(.gradely(.subheadline).weight(.semibold).monospacedDigit())
+                                .opacity(0.75)
+                            Spacer()
+                            Button(AppL10n.string("recap.video.cancel")) { videoTask?.cancel() }
+                                .font(.gradely(.headline))
+                                .buttonStyle(.plain)
+                        }
+                    case .ready(let url):
+                        Text(verbatim: AppL10n.string("recap.video.ready"))
+                            .font(.gradely(.title3).weight(.bold))
+                        ShareLink(item: url) {
+                            HStack(spacing: Spacing.sm) {
+                                GradelyIcon("share-03", size: 18)
+                                    .dynamicTypeSize(.large)
+                                Text(verbatim: AppL10n.string("recap.video.share"))
+                                    .font(.gradely(.headline))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, Spacing.md)
+                            .background(Capsule().fill(RecapPalette.mint))
+                            .foregroundStyle(RecapPalette.ink)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("recapVideoShareButton")
+                        closeVideoButton
+                    case .failed:
+                        Text(verbatim: AppL10n.string("recap.video.failed"))
+                            .font(.gradely(.title3).weight(.bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        closeVideoButton
+                    }
+                }
+                .foregroundStyle(Color.white)
+                .padding(Spacing.xl)
+                .frame(maxWidth: 340)
+                .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(RecapPalette.ink))
+                .padding(Spacing.xl)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private var closeVideoButton: some View {
+        Button(AppL10n.string("recap.video.close")) { finishVideo() }
+            .font(.gradely(.headline))
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func exportVideo() {
+        guard let recap, isComplete, videoTask == nil else { return }
+        playback.setExporting(true)
+        music.setPaused(true)
+        withAnimation(.easeInOut(duration: 0.2)) { video = .exporting(0) }
+        videoTask = Task {
+            do {
+                let url = try await RecapVideo.export(recap) { value in video = .exporting(value) }
+                video = .ready(url)
+            } catch is CancellationError {
+                finishVideo()
+            } catch {
+                video = .failed
+            }
+            videoTask = nil
+        }
+    }
+
+    private func finishVideo() {
+        withAnimation(.easeInOut(duration: 0.2)) { video = .idle }
+        playback.setExporting(false)
+        if !playback.isPausedByUser { music.setPaused(false) }
     }
 
     // MARK: Playback
@@ -233,62 +432,45 @@ struct RecapStoryView: View {
 
     /// The last slide stays put; VoiceOver users move on with the buttons.
     private func runTimer() async {
-        playback.progress = index == slides.count - 1 ? 1 : 0
         guard recap != nil, !voiceOverEnabled, index < slides.count - 1 else { return }
-        let tick = 0.05
-        while playback.progress < 1 {
+        while playback.elapsed() < Self.slideDuration {
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
-            if !playback.isPaused { playback.progress = min(1, playback.progress + tick / Self.slideDuration) }
         }
         next()
     }
 
+    private func togglePause() {
+        playback.togglePause()
+        music.setPaused(playback.isPausedByUser)
+    }
+
+    private func toggleMusic() {
+        musicMuted.toggle()
+        if musicMuted {
+            music.stop()
+        } else {
+            music.start(period)
+            if playback.isPaused { music.setPaused(true) }
+        }
+    }
+
     private func next() {
         guard index < slides.count - 1 else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { index += 1 }
+        restartSlide()
+        withAnimation(.easeInOut(duration: 0.35)) { index += 1 }
     }
 
     private func previous() {
-        guard index > 0 else {
-            playback.progress = 0
-            return
-        }
-        withAnimation(.easeInOut(duration: 0.3)) { index -= 1 }
-    }
-}
-
-/// One segment per slide, like stories: done ones full, the current one filling.
-private struct RecapProgressBar: View {
-    let count: Int
-    let index: Int
-    let playback: RecapPlayback
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(0..<count, id: \.self) { segment in
-                GeometryReader { proxy in
-                    Capsule()
-                        .fill(RecapPalette.ink.opacity(0.2))
-                        .overlay(alignment: .leading) {
-                            Capsule()
-                                .fill(RecapPalette.ink.opacity(0.85))
-                                .frame(width: proxy.size.width * fill(for: segment))
-                        }
-                }
-                .frame(height: 4)
-            }
-        }
-        // Segments jump to the new slide; only the current one fills smoothly.
-        .transaction { $0.animation = nil }
-        .accessibilityElement()
-        .accessibilityLabel(Text(verbatim: String(format: AppL10n.string("recap.progress"), index + 1, count)))
+        restartSlide()
+        guard index > 0 else { return }
+        withAnimation(.easeInOut(duration: 0.35)) { index -= 1 }
     }
 
-    private func fill(for segment: Int) -> CGFloat {
-        if segment < index { return 1 }
-        if segment > index { return 0 }
-        return CGFloat(playback.progress)
+    private func restartSlide() {
+        let wasPaused = playback.isPausedByUser
+        playback.restart()
+        if wasPaused { music.setPaused(false) }
     }
 }
 

@@ -56,6 +56,8 @@ enum RecapBuilder {
         let card = period.kind == .semester ? reportCard(for: period, semesters: semesters, terms: input.reportCards) : nil
         let lookBack = period.kind == .calendarYear ? lastYear(for: period, input: input, end: end) : nil
         let springSemester = ReportCardPeriod(startYear: period.year - 1, semester: 2)
+        let absence = absence(for: period, semesters: semesters, lessons: input.absenceLessons, end: end)
+        let days = absenceDays(in: semesters, from: period.start, to: end)
 
         return Recap(
             period: period,
@@ -66,9 +68,16 @@ enum RecapBuilder {
             average: average,
             comparison: comparison(for: period, input: input),
             topSubject: top,
+            topSubjects: Array(ranked.prefix(5)),
             toughestSubject: toughest,
+            markWall: entries.compactMap { entry in entry.bucket.map { RecapMarkChip(text: entry.markText, bucket: $0) } },
+            trend: trend(numeric, semesters: semesters, from: period.start, to: end),
+            bestWeekday: bestWeekday(numeric),
             moments: moments(entries: entries, numeric: numeric, midpoint: midpoint),
-            absence: absence(for: period, semesters: semesters, lessons: input.absenceLessons, end: end),
+            absence: absence,
+            schoolDays: absence == nil ? [] : weekdays(from: period.start, to: end),
+            absentDays: days,
+            school: input.timetableWeeks.flatMap { school($0, from: period.start, to: end, absentLessons: absence?.counts.total ?? 0) },
             timetable: input.timetableWeeks.flatMap { timetable($0, from: period.start, to: end) },
             personality: personality(numeric: numeric, subjects: ranked, average: average, period: period,
                                      midpoint: midpoint, end: end, isOngoing: isOngoing),
@@ -184,6 +193,59 @@ enum RecapBuilder {
         }
     }
 
+    // MARK: - Trend and weekdays
+
+    /// The average at the end of every week, worked out the same way as the
+    /// headline one, so the line ends on it.
+    private static func trend(_ numeric: [MarkEntry], semesters: [RecapSemester], from start: Date, to end: Date) -> [RecapTrendPoint] {
+        let calendar = RecapCalendar.calendar
+        var points: [RecapTrendPoint] = []
+        var weekEnd = TimetableDates.addingWeeks(1, to: TimetableDates.monday(of: start))
+        while true {
+            let cut = min(weekEnd, end)
+            let marks = numeric.filter { $0.date < cut }
+            if !marks.isEmpty, let average = mean(subjectStats(marks, semesters: semesters, from: start, to: cut).map(\.average)) {
+                points.append(RecapTrendPoint(date: calendar.date(byAdding: .day, value: -1, to: cut) ?? cut, average: average))
+            }
+            if cut >= end { break }
+            weekEnd = TimetableDates.addingWeeks(1, to: weekEnd)
+        }
+        guard points.count >= 3,
+              let low = points.map(\.average).min(), let high = points.map(\.average).max(), high - low >= 0.01 else { return [] }
+        return points
+    }
+
+    /// Needs at least three marks on two different weekdays to compare.
+    private static func bestWeekday(_ numeric: [MarkEntry]) -> RecapWeekday? {
+        let byDay = Dictionary(grouping: numeric) { RecapCalendar.calendar.component(.weekday, from: $0.date) }
+            .filter { (2...6).contains($0.key) && $0.value.count >= 3 }
+        guard byDay.count >= 2 else { return nil }
+        return byDay.compactMap { day, marks in weightedMean(marks).map { RecapWeekday(weekday: day, average: $0) } }
+            .min { $0.average != $1.average ? $0.average < $1.average : $0.weekday < $1.weekday }
+    }
+
+    /// Monday to Friday from `start` up to `end`.
+    private static func weekdays(from start: Date, to end: Date) -> [Date] {
+        let calendar = RecapCalendar.calendar
+        var days: [Date] = []
+        var day = calendar.startOfDay(for: start)
+        while day < end {
+            if (2...6).contains(calendar.component(.weekday, from: day)) { days.append(day) }
+            day = calendar.date(byAdding: .day, value: 1, to: day) ?? end
+        }
+        return days
+    }
+
+    private static func absenceDays(in semesters: [RecapSemester], from start: Date, to end: Date) -> Set<Date> {
+        let calendar = RecapCalendar.calendar
+        let days = semesters.compactMap(\.absence).flatMap(\.absences).filter { day in
+            AbsenceSummary.totalCounts(for: [day]).total > 0
+        }
+        return Set(days.compactMap { MarkDateFormatter.date(from: $0.date) }
+            .filter { $0 >= start && $0 < end }
+            .map { calendar.startOfDay(for: $0) })
+    }
+
     // MARK: - Moments
 
     private static func moments(entries: [MarkEntry], numeric: [MarkEntry], midpoint: Date) -> [RecapMoment] {
@@ -287,26 +349,83 @@ enum RecapBuilder {
         var seenDays: Set<String> = []
         var lessons = 0, canceled = 0, substitutions = 0
         var canceledBySubject: [String: Int] = [:]
+        var sequence: [(date: Date, hour: Int, kind: RecapTimetable.Lesson)] = []
         for week in weeks {
             for day in week.days where day.dayType == .workDay {
                 guard let date = day.date, date >= start, date < end, seenDays.insert(day.id).inserted else { continue }
                 for lesson in day.lessons where lesson.subjectName != nil || lesson.changeKind != .none {
                     lessons += 1
+                    var kind = RecapTimetable.Lesson.held
                     switch lesson.changeKind {
                     case .canceled:
                         canceled += 1
+                        kind = .canceled
                         if let name = lesson.subjectName { canceledBySubject[name, default: 0] += 1 }
                     case .substitution:
                         substitutions += 1
+                        kind = .substitution
                     case .none, .roomChanged, .added:
                         break
                     }
+                    sequence.append((date, lesson.hour.id, kind))
                 }
             }
         }
         guard lessons > 0 else { return nil }
         let top = canceledBySubject.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key
-        return RecapTimetable(lessons: lessons, canceled: canceled, substitutions: substitutions, topCanceledSubject: top)
+        let ordered = sequence.sorted { $0.date != $1.date ? $0.date < $1.date : $0.hour < $1.hour }.map(\.kind)
+        return RecapTimetable(lessons: lessons, canceled: canceled, substitutions: substitutions,
+                              topCanceledSubject: top, sequence: ordered)
+    }
+
+    /// Lessons that took place, minus the ones missed, as hours of school.
+    private static func school(_ weeks: [TimetableWeek], from start: Date, to end: Date, absentLessons: Int) -> RecapSchool? {
+        let calendar = RecapCalendar.calendar
+        var seenDays: Set<String> = []
+        var minutes = 0, lessons = 0
+        var byTeacher: [String: Int] = [:], bySubject: [String: Int] = [:]
+        var longest: (date: Date, count: Int)?
+        for week in weeks {
+            for day in week.days where day.dayType == .workDay {
+                guard let date = day.date, date >= start, date < end, seenDays.insert(day.id).inserted else { continue }
+                let held = day.lessons.filter { $0.subjectName != nil && !$0.isCanceled }
+                for lesson in held {
+                    lessons += 1
+                    minutes += lessonMinutes(lesson.hour)
+                    if let teacher = lesson.teacherName?.trimmingCharacters(in: .whitespaces), !teacher.isEmpty {
+                        byTeacher[teacher, default: 0] += 1
+                    }
+                    if let subject = lesson.subjectName?.trimmingCharacters(in: .whitespaces), !subject.isEmpty {
+                        bySubject[subject, default: 0] += 1
+                    }
+                }
+                if held.count > (longest?.count ?? 0) {
+                    longest = (calendar.startOfDay(for: date), held.count)
+                }
+            }
+        }
+        guard lessons > 0 else { return nil }
+        let missed = min(absentLessons, lessons) * minutes / lessons
+        let mostOf: ([String: Int]) -> (String, Int)? = { counts in
+            counts.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }.map { ($0.key, $0.value) }
+        }
+        let teacher = mostOf(byTeacher), subject = mostOf(bySubject)
+        return RecapSchool(
+            hours: Int((Double(minutes - missed) / 60).rounded()),
+            topTeacher: teacher?.0, topTeacherLessons: teacher?.1 ?? 0,
+            longestDay: longest?.date, longestDayLessons: longest?.count ?? 0,
+            topSubject: subject?.0, topSubjectLessons: subject?.1 ?? 0
+        )
+    }
+
+    /// 45 minutes unless the school's bell times say otherwise.
+    private static func lessonMinutes(_ hour: TimetableHour) -> Int {
+        func minutes(_ time: String) -> Int? {
+            let parts = time.split(separator: ":").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            return parts.count >= 2 ? parts[0] * 60 + parts[1] : nil
+        }
+        guard let begin = minutes(hour.beginTime), let end = minutes(hour.endTime), end > begin, end - begin <= 120 else { return 45 }
+        return end - begin
     }
 
     // MARK: - Report cards

@@ -55,7 +55,7 @@ nonisolated struct GradeyCalendarLessonEntity: IndexedEntity {
     }
     init(_ record: GradeySiriLesson) {
         id = record.id
-        calendar = .init(id: GradeySiriID(record.id)!.scope, title: "Gradey")
+        calendar = .init(id: GradeySiriID(record.id)?.scope ?? "gradey", title: "Gradey")
         title = record.title; startDate = record.start; endDate = record.end; isAllDay = false
         recurrence = nil; note = AttributedString([record.room, record.change].filter { !$0.isEmpty }.joined(separator: ", "))
         status = record.isCanceled ? .cancelled : .confirmed
@@ -140,7 +140,7 @@ nonisolated struct GradeyReminderEntity: IndexedEntity {
         }
         recurrence = nil; isCompleted = false; isFlagged = nil
         creationDate = record.createdAt; completionDate = nil
-        list = .init(id: GradeySiriID(record.id)!.scope, name: "Planner", type: .standard)
+        list = .init(id: GradeySiriID(record.id)?.scope ?? "gradey", name: "Planner", type: .standard)
         locationTrigger = nil
     }
 }

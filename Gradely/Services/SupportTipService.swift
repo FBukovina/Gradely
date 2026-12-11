@@ -93,7 +93,7 @@ enum SupportStoreKitLoader {
     ) {
         let identifiers = SupportTipCatalog.subscriptionProducts.map(\.productIdentifier)
         let storeProducts = (try? await StoreKit.Product.products(for: identifiers)) ?? []
-        let productsByID = Dictionary(uniqueKeysWithValues: storeProducts.map { ($0.id, $0) })
+        let productsByID = Dictionary(storeProducts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var productsByPackage: [String: StoreKit.Product] = [:]
         let plans = SupportTipCatalog.subscriptionProducts.compactMap { catalogProduct -> SupportPlanOption? in
             guard let product = productsByID[catalogProduct.productIdentifier] else {
@@ -179,7 +179,7 @@ final class RevenueCatSupportTipService: SupportTipProviding {
             packages.append(contentsOf: orderedSubscriptionPackages(from: supportOffering))
         }
 
-        packagesByIdentifier = Dictionary(uniqueKeysWithValues: packages.map { ($0.identifier, $0) })
+        packagesByIdentifier = Dictionary(packages.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
 
         let tips = orderedTipPackages(from: tipOffering).map { package in
             SupportTipOption(
@@ -373,7 +373,7 @@ final class StoreKitSupportTipService: SupportTipProviding {
         }
         let productIdentifiers = catalogProducts.map(\.productIdentifier)
         let storeProducts = try await StoreKit.Product.products(for: productIdentifiers)
-        let productsByIdentifier = Dictionary(uniqueKeysWithValues: storeProducts.map { ($0.id, $0) })
+        let productsByIdentifier = Dictionary(storeProducts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let orderedProducts = catalogProducts.compactMap { catalogProduct -> (packageIdentifier: String, product: StoreKit.Product)? in
             guard let product = productsByIdentifier[catalogProduct.productIdentifier] else {
                 return nil
@@ -386,7 +386,8 @@ final class StoreKitSupportTipService: SupportTipProviding {
         }
 
         productsByPackageIdentifier = Dictionary(
-            uniqueKeysWithValues: orderedProducts.map { ($0.packageIdentifier, $0.product) }
+            orderedProducts.map { ($0.packageIdentifier, $0.product) },
+            uniquingKeysWith: { first, _ in first }
         )
 
         let tips = SupportTipCatalog.tipProducts.compactMap { catalogProduct -> SupportTipOption? in

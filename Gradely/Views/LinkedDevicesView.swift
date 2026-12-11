@@ -563,6 +563,7 @@ private struct QRDeviceScannerSheet: View {
                 }
             }
         }
+        .gradelyMacSheetSize(minWidth: 420, idealWidth: 460, minHeight: 280, idealHeight: 340)
     }
 
     @ViewBuilder

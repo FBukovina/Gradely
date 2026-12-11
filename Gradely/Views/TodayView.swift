@@ -14,6 +14,10 @@ struct TodayView: View {
     private let vavruska: VavruskaViewModel?
     @AppStorage("settings.showMealsTab") private var showMealsTab = true
 
+    /// Stable epoch so `TimelineView` never resets its 60-second schedule when
+    /// `TodayView.body` re-evaluates.
+    private static let minuteScheduleOrigin = Date(timeIntervalSinceReferenceDate: 0)
+
     init(
         repository: SchoolRepository,
         stravaCZRepository: StravaCZRepository,
@@ -49,7 +53,7 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: Self.minuteScheduleOrigin, by: 60)) { context in
                 content(at: context.date)
                     .task(id: context.date) { viewModel.refreshTime(at: context.date) }
             }
@@ -733,7 +737,7 @@ private struct TodayHero: View {
     }
 
     private var newMarksTile: some View {
-        StatTile(title: AppL10n.string("today.hero.newMarks"), value: String(snapshot.newMarks.count))
+        StatTile(title: AppL10n.string("today.hero.newMarks"), value: String(snapshot.newMarksCount))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("todayStatNewMarks")
     }

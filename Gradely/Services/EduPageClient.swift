@@ -96,7 +96,7 @@ actor URLSessionEduPageClient: EduPageClient {
                 throw SchoolAuthenticationError.malformedResponse("Missing two-factor fields")
             }
             pendingLogin = pending
-            return .twoFactor(EduPageTwoFactorPrompt())
+            return .twoFactor(await MainActor.run { EduPageTwoFactorPrompt() })
         }
 
         pendingLogin = pending
@@ -239,79 +239,82 @@ actor URLSessionEduPageClient: EduPageClient {
             path: "znamky/",
             query: ["barNoSkin": "1"]
         )
-        guard let root = Self.firstJSONObject(in: response.text, containingKey: "vsetkyZnamky"),
-              let rawGrades = root["vsetkyZnamky"] as? [[String: Any]]
-        else {
-            throw SchoolAuthenticationError.malformedResponse("Missing grade data")
-        }
+        let responseText = response.text
+        return try await MainActor.run {
+            guard let root = Self.firstJSONObject(in: responseText, containingKey: "vsetkyZnamky"),
+                  let rawGrades = root["vsetkyZnamky"] as? [[String: Any]]
+            else {
+                throw SchoolAuthenticationError.malformedResponse("Missing grade data")
+            }
 
-        let eventsRoot = root["vsetkyUdalosti"] as? [String: Any]
-        let events = eventsRoot?["edupage"] as? [String: Any] ?? [:]
-        let subjectIndex = Dictionary(uniqueKeysWithValues: session.subjects.map { ($0.id, $0) })
-        var grouped: [String: [Mark]] = [:]
+            let eventsRoot = root["vsetkyUdalosti"] as? [String: Any]
+            let events = eventsRoot?["edupage"] as? [String: Any] ?? [:]
+            let subjectIndex = Dictionary(session.subjects.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+            var grouped: [String: [Mark]] = [:]
 
-        for rawGrade in rawGrades {
-            guard let eventID = Self.string(rawGrade["udalostid"]),
-                  let details = events[eventID] as? [String: Any],
-                  let subjectID = Self.string(details["PredmetID"]),
-                  subjectID != "vsetky"
-            else { continue }
+            for rawGrade in rawGrades {
+                guard let eventID = Self.string(rawGrade["udalostid"]),
+                      let details = events[eventID] as? [String: Any],
+                      let subjectID = Self.string(details["PredmetID"]),
+                      subjectID != "vsetky"
+                else { continue }
 
-            let rawValue = Self.string(rawGrade["data"]) ?? ""
-            let valueParts = rawValue.components(separatedBy: " (")
-            let markText = valueParts.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? rawValue
-            let comment = valueParts.count > 1
-                ? valueParts.dropFirst().joined(separator: " (").trimmingCharacters(in: CharacterSet(charactersIn: ")"))
-                : nil
-            let gradeType = Self.string(details["p_typ_udalosti"]) ?? "1"
-            let isPoints = gradeType == "2" || gradeType == "3"
-            let isSupportedCzechGrade = gradeType == "1"
-                && GradeMath.parseMarkValue(markText).map { (1.0...5.0).contains($0) } == true
-            let rawWeight = Self.double(details["p_vaha"])
-            let weight = isPoints ? nil : rawWeight.map { $0 / 20.0 }
-            let maximum = gradeType == "2"
-                ? Self.double(details["p_vaha"])
-                : (gradeType == "3" ? Self.double(details["p_vaha_body"]) : nil)
+                let rawValue = Self.string(rawGrade["data"]) ?? ""
+                let valueParts = rawValue.components(separatedBy: " (")
+                let markText = valueParts.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? rawValue
+                let comment = valueParts.count > 1
+                    ? valueParts.dropFirst().joined(separator: " (").trimmingCharacters(in: CharacterSet(charactersIn: ")"))
+                    : nil
+                let gradeType = Self.string(details["p_typ_udalosti"]) ?? "1"
+                let isPoints = gradeType == "2" || gradeType == "3"
+                let isSupportedCzechGrade = gradeType == "1"
+                    && GradeMath.parseMarkValue(markText).map { (1.0...5.0).contains($0) } == true
+                let rawWeight = Self.double(details["p_vaha"])
+                let weight = isPoints ? nil : rawWeight.map { $0 / 20.0 }
+                let maximum = gradeType == "2"
+                    ? Self.double(details["p_vaha"])
+                    : (gradeType == "3" ? Self.double(details["p_vaha_body"]) : nil)
 
-            grouped[subjectID, default: []].append(
-                Mark(
-                    markDate: Self.string(rawGrade["datum"]) ?? "",
-                    caption: Self.string(details["p_meno"]),
-                    theme: comment,
-                    markText: markText,
-                    teacherID: Self.string(details["UcitelID"]),
-                    type: isPoints ? "points" : (isSupportedCzechGrade ? "grade" : "unsupported"),
-                    typeNote: gradeType == "3" ? "%" : nil,
-                    weight: weight,
-                    subjectID: subjectID,
-                    isPoints: isPoints,
-                    id: eventID,
-                    pointsText: isPoints ? markText : nil,
-                    maxPoints: maximum.map { Int($0.rounded()) }
+                grouped[subjectID, default: []].append(
+                    Mark(
+                        markDate: Self.string(rawGrade["datum"]) ?? "",
+                        caption: Self.string(details["p_meno"]),
+                        theme: comment,
+                        markText: markText,
+                        teacherID: Self.string(details["UcitelID"]),
+                        type: isPoints ? "points" : (isSupportedCzechGrade ? "grade" : "unsupported"),
+                        typeNote: gradeType == "3" ? "%" : nil,
+                        weight: weight,
+                        subjectID: subjectID,
+                        isPoints: isPoints,
+                        id: eventID,
+                        pointsText: isPoints ? markText : nil,
+                        maxPoints: maximum.flatMap(Self.safeInt)
+                    )
                 )
-            )
-        }
+            }
 
-        let subjects: [Subject] = grouped.map { subjectID, marks in
-            let profile = subjectIndex[subjectID]
-            let fallbackName = profile?.name.isEmpty == false ? profile!.name : (profile?.shortName ?? subjectID)
-            return Subject(
-                marks: marks,
-                subjectInfo: SubjectInfo(
-                    id: subjectID,
-                    abbrev: profile?.shortName ?? fallbackName,
-                    name: fallbackName
-                ),
-                averageText: nil,
-                pointsOnly: !marks.isEmpty && marks.allSatisfy(\.isPoints),
-                markPredictionEnabled: false
-            )
-        }
-        .sorted { (lhs: Subject, rhs: Subject) in
-            lhs.trimmedName.localizedCaseInsensitiveCompare(rhs.trimmedName) == .orderedAscending
-        }
+            let subjects: [Subject] = grouped.map { subjectID, marks in
+                let profile = subjectIndex[subjectID]
+                let fallbackName = profile.flatMap { $0.name.isEmpty ? nil : $0.name } ?? profile?.shortName ?? subjectID
+                return Subject(
+                    marks: marks,
+                    subjectInfo: SubjectInfo(
+                        id: subjectID,
+                        abbrev: profile?.shortName ?? fallbackName,
+                        name: fallbackName
+                    ),
+                    averageText: nil,
+                    pointsOnly: !marks.isEmpty && marks.allSatisfy(\.isPoints),
+                    markPredictionEnabled: false
+                )
+            }
+            .sorted { (lhs: Subject, rhs: Subject) in
+                lhs.trimmedName.localizedCaseInsensitiveCompare(rhs.trimmedName) == .orderedAscending
+            }
 
-        return MarksResponse(subjects: subjects)
+            return MarksResponse(subjects: subjects)
+        }
     }
 
     func fetchAbsences(baseURL: URL, session: EduPageSessionData) async throws -> AbsenceResponse {
@@ -322,57 +325,62 @@ actor URLSessionEduPageClient: EduPageClient {
             path: "dashboard/eb.php",
             query: ["ebuid": targetID, "mode": "attendance"]
         )
-        guard let root = Self.firstJSONObject(in: response.text, containingKey: "dateStats"),
-              let allStats = root["dateStats"] as? [String: Any]
-        else {
-            throw SchoolAuthenticationError.malformedResponse("Missing attendance statistics")
-        }
+        let responseText = response.text
+        return try await MainActor.run {
+            guard let root = Self.firstJSONObject(in: responseText, containingKey: "dateStats"),
+                  let allStats = root["dateStats"] as? [String: Any]
+            else {
+                throw SchoolAuthenticationError.malformedResponse("Missing attendance statistics")
+            }
 
-        let numericID = Self.numericID(targetID)
-        guard let statsByDate = (allStats[numericID] ?? allStats[targetID]) as? [String: Any] else {
-            throw SchoolAuthenticationError.malformedResponse("Attendance is unavailable for this student")
-        }
+            let numericID = Self.numericID(targetID)
+            guard let statsByDate = (allStats[numericID] ?? allStats[targetID]) as? [String: Any] else {
+                throw SchoolAuthenticationError.malformedResponse("Attendance is unavailable for this student")
+            }
 
-        let days = statsByDate.compactMap { date, rawValue -> AbsenceDay? in
-            guard let stats = rawValue as? [String: Any] else { return nil }
-            let absent = Self.int(stats["absent"])
-            let excused = Self.int(stats["excused"])
-            let unexcused = Self.int(stats["unexcused"])
-            let unresolved = max(0, absent - excused - unexcused)
-            let late = Self.int(stats["late"])
-            let early = Self.int(stats["early"])
-            let distant = Self.int(stats["distant"])
-            guard absent + late + early + distant > 0 else { return nil }
-            return AbsenceDay(
-                date: date,
-                unsolved: unresolved,
-                ok: excused,
-                missed: unexcused,
-                late: late,
-                soon: early,
-                school: 0,
-                distanceTeaching: distant
-            )
-        }
-        .sorted { $0.date < $1.date }
+            let days = statsByDate.compactMap { date, rawValue -> AbsenceDay? in
+                guard let stats = rawValue as? [String: Any] else { return nil }
+                let absent = Self.int(stats["absent"])
+                let excused = Self.int(stats["excused"])
+                let unexcused = Self.int(stats["unexcused"])
+                let unresolved = max(0, absent - excused - unexcused)
+                let late = Self.int(stats["late"])
+                let early = Self.int(stats["early"])
+                let distant = Self.int(stats["distant"])
+                guard absent + late + early + distant > 0 else { return nil }
+                return AbsenceDay(
+                    date: date,
+                    unsolved: unresolved,
+                    ok: excused,
+                    missed: unexcused,
+                    late: late,
+                    soon: early,
+                    school: 0,
+                    distanceTeaching: distant
+                )
+            }
+            .sorted { $0.date < $1.date }
 
-        return AbsenceResponse(percentageThreshold: nil, absences: days, absencesPerSubject: [])
+            return AbsenceResponse(percentageThreshold: nil, absences: days, absencesPerSubject: [])
+        }
     }
 
     func fetchUser(baseURL: URL, session: EduPageSessionData) async throws -> UserResponse {
-        let active = session.activeStudent
-        let classInfo = active?.classID.map {
-            ClassInfo(id: $0, abbrev: active?.className ?? $0, name: active?.className)
+        await MainActor.run {
+            let active = session.activeStudent
+            let classInfo = active?.classID.map {
+                ClassInfo(id: $0, abbrev: active?.className ?? $0, name: active?.className)
+            }
+            return UserResponse(
+                userUID: active?.id ?? session.userID,
+                fullName: active?.fullName ?? session.username,
+                userClass: classInfo,
+                schoolName: session.schoolName,
+                userType: "student",
+                userTypeText: "Student",
+                studyYear: Calendar.current.component(.year, from: Date())
+            )
         }
-        return UserResponse(
-            userUID: active?.id ?? session.userID,
-            fullName: active?.fullName ?? session.username,
-            userClass: classInfo,
-            schoolName: session.schoolName,
-            userType: "student",
-            userTypeText: "Student",
-            studyYear: Calendar.current.component(.year, from: Date())
-        )
     }
 
     func fetchTimetable(baseURL: URL, session: EduPageSessionData, weekStart: Date) async throws -> TimetableResponse {
@@ -407,12 +415,15 @@ actor URLSessionEduPageClient: EduPageClient {
             ]
         )
 
-        guard let root = Self.firstJSONObject(in: response.text, containingKey: "dates"),
-              let rawDates = root["dates"] as? [String: Any]
-        else {
-            throw SchoolAuthenticationError.malformedResponse("Missing timetable dates")
+        let responseText = response.text
+        return try await MainActor.run {
+            guard let root = Self.firstJSONObject(in: responseText, containingKey: "dates"),
+                  let rawDates = root["dates"] as? [String: Any]
+            else {
+                throw SchoolAuthenticationError.malformedResponse("Missing timetable dates")
+            }
+            return Self.makeTimetableResponse(rawDates: rawDates, subjects: session.subjects)
         }
-        return Self.makeTimetableResponse(rawDates: rawDates, subjects: session.subjects)
     }
 
     private func finishTwoFactor(code: String) async throws -> EduPageLoginResult {
@@ -615,9 +626,12 @@ actor URLSessionEduPageClient: EduPageClient {
         guard (200..<400).contains(http.statusCode) else {
             throw SchoolAuthenticationError.httpStatus(http.statusCode)
         }
+        guard let resolvedURL = http.url ?? request.url else {
+            throw SchoolAuthenticationError.malformedResponse("Missing response URL")
+        }
         return HTTPTextResponse(
             text: String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self),
-            url: http.url ?? request.url!
+            url: resolvedURL
         )
     }
 
@@ -644,13 +658,13 @@ actor URLSessionEduPageClient: EduPageClient {
     }
 }
 
-private struct HTTPTextResponse {
+nonisolated private struct HTTPTextResponse {
     let text: String
     let url: URL
 }
 
 private extension URLSessionEduPageClient {
-    static func url(baseURL: URL, path: String, query: [String: String] = [:]) -> URL {
+    nonisolated static func url(baseURL: URL, path: String, query: [String: String] = [:]) -> URL {
         let url = baseURL.appending(path: path)
         guard !query.isEmpty, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return url
@@ -659,13 +673,13 @@ private extension URLSessionEduPageClient {
         return components.url ?? url
     }
 
-    static func percentEncoded(_ fields: [String: String]) -> String {
+    nonisolated static func percentEncoded(_ fields: [String: String]) -> String {
         var components = URLComponents()
         components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
         return components.percentEncodedQuery ?? ""
     }
 
-    static func firstCapture(in text: String, prefixes: [String]) -> String? {
+    nonisolated static func firstCapture(in text: String, prefixes: [String]) -> String? {
         for prefix in prefixes {
             guard let range = text.range(of: prefix) else { continue }
             let suffix = text[range.upperBound...]
@@ -678,7 +692,7 @@ private extension URLSessionEduPageClient {
         return nil
     }
 
-    static func lastDigits(after marker: String, in text: String) -> String? {
+    nonisolated static func lastDigits(after marker: String, in text: String) -> String? {
         var searchStart = text.startIndex
         var result: String?
         while let range = text.range(of: marker, range: searchStart..<text.endIndex) {
@@ -690,7 +704,7 @@ private extension URLSessionEduPageClient {
         return result
     }
 
-    static func firstJSONObject(in text: String, containingKey key: String) -> [String: Any]? {
+    nonisolated static func firstJSONObject(in text: String, containingKey key: String) -> [String: Any]? {
         var index = text.startIndex
         while index < text.endIndex {
             guard let start = text[index...].firstIndex(of: "{") else { return nil }
@@ -706,7 +720,7 @@ private extension URLSessionEduPageClient {
         return nil
     }
 
-    static func balancedJSONObject(in text: String, from start: String.Index) -> String? {
+    nonisolated static func balancedJSONObject(in text: String, from start: String.Index) -> String? {
         var depth = 0
         var inString = false
         var escaped = false
@@ -738,7 +752,7 @@ private extension URLSessionEduPageClient {
         return nil
     }
 
-    static func recursiveString(in value: Any, keys: Set<String>) -> String? {
+    nonisolated static func recursiveString(in value: Any, keys: Set<String>) -> String? {
         if let dictionary = value as? [String: Any] {
             for (key, child) in dictionary {
                 if keys.contains(key), let result = string(child), !result.isEmpty { return result }
@@ -754,7 +768,7 @@ private extension URLSessionEduPageClient {
         return nil
     }
 
-    static func string(_ value: Any?) -> String? {
+    nonisolated static func string(_ value: Any?) -> String? {
         switch value {
         case let value as String: value
         case let value as NSNumber: value.stringValue
@@ -762,26 +776,33 @@ private extension URLSessionEduPageClient {
         }
     }
 
-    static func double(_ value: Any?) -> Double? {
+    nonisolated static func double(_ value: Any?) -> Double? {
         if let value = value as? NSNumber { return value.doubleValue }
         return string(value).flatMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
     }
 
-    static func int(_ value: Any?) -> Int {
-        Int((double(value) ?? 0).rounded())
+    nonisolated static func safeInt(_ value: Double) -> Int? {
+        guard value.isFinite else { return nil }
+        let rounded = value.rounded()
+        guard rounded >= Double(Int.min), rounded < Double(Int.max) else { return nil }
+        return Int(rounded)
     }
 
-    static func numericID(_ value: String) -> String {
+    nonisolated static func int(_ value: Any?) -> Int {
+        double(value).flatMap(safeInt) ?? 0
+    }
+
+    nonisolated static func numericID(_ value: String) -> String {
         let digits = value.filter(\.isNumber)
         return digits.isEmpty ? value : digits
     }
 
-    static func isParentID(_ value: String) -> Bool {
+    nonisolated static func isParentID(_ value: String) -> Bool {
         let lower = value.lowercased()
         return lower.contains("rodic") || lower.contains("parent")
     }
 
-    static func looksLikeLoginPage(_ html: String) -> Bool {
+    nonisolated static func looksLikeLoginPage(_ html: String) -> Bool {
         html.contains("cmd=MainLogin") || (html.contains("name=\"username\"") && html.contains("name=\"password\""))
     }
 
@@ -789,7 +810,7 @@ private extension URLSessionEduPageClient {
         rawDates: [String: Any],
         subjects profiles: [EduPageSubjectProfile]
     ) -> TimetableResponse {
-        let subjectProfiles = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
+        let subjectProfiles = Dictionary(profiles.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var hoursByID: [Int: TimetableHour] = [:]
         var subjectEntities: [String: TimetableEntity] = [:]
         var teacherEntities: [String: TimetableEntity] = [:]

@@ -32,7 +32,7 @@ extension Color {
     /// Solid text colour for the Mac. AppKit's `labelColor` is 85 % white (or
     /// black), which over the green background reads as greyed out; iOS text
     /// is fully opaque, so the Mac roots use this as their foreground style.
-    static var gradelyLabel: Color {
+    static let gradelyLabel: Color = {
         #if os(macOS)
         Color(nsColor: NSColor(name: "gradelyLabel") { appearance in
             appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .white : .black
@@ -40,68 +40,72 @@ extension Color {
         #else
         Color(.label)
         #endif
-    }
+    }()
 
     /// A colour with separate light- and dark-mode values.
     static func gradelyAdaptive(light: Color, dark: Color) -> Color {
         #if os(macOS)
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(dark) : NSColor(light)
+        let lightColor = NSColor(light)
+        let darkColor = NSColor(dark)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? darkColor : lightColor
         })
         #else
-        Color(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
+        let lightColor = UIColor(light)
+        let darkColor = UIColor(dark)
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? darkColor : lightColor
         })
         #endif
     }
 
-    static var gradelyGroupedBackground: Color {
+    static let gradelyGroupedBackground: Color = {
         #if os(macOS)
         Color(nsColor: .windowBackgroundColor)
         #else
         Color(.systemGroupedBackground)
         #endif
-    }
+    }()
 
-    static var gradelySecondaryGroupedBackground: Color {
+    static let gradelySecondaryGroupedBackground: Color = {
         #if os(macOS)
         Color(nsColor: .controlBackgroundColor)
         #else
         Color(.secondarySystemGroupedBackground)
         #endif
-    }
+    }()
 
-    static var gradelyTertiaryGroupedBackground: Color {
+    static let gradelyTertiaryGroupedBackground: Color = {
         #if os(macOS)
         Color(nsColor: .underPageBackgroundColor)
         #else
         Color(.tertiarySystemGroupedBackground)
         #endif
-    }
+    }()
 
-    static var gradelyTertiaryFill: Color {
+    static let gradelyTertiaryFill: Color = {
         #if os(macOS)
         Color(nsColor: .separatorColor).opacity(0.22)
         #else
         Color(.tertiarySystemFill)
         #endif
-    }
+    }()
 
-    static var gradelySystemOrange: Color {
+    static let gradelySystemOrange: Color = {
         #if os(macOS)
         Color(nsColor: .systemOrange)
         #else
         Color(.systemOrange)
         #endif
-    }
+    }()
 
-    static var gradelySystemPurple: Color {
+    static let gradelySystemPurple: Color = {
         #if os(macOS)
         Color(nsColor: .systemPurple)
         #else
         Color(.systemPurple)
         #endif
-    }
+    }()
 }
 
 extension ToolbarItemPlacement {
@@ -424,6 +428,8 @@ struct GradelyIcon: View {
 /// font that grew on its own was cut off by a box that didn't.
 private struct GradelyIconGlyph: View {
     private static let fontName = HugeiconsStrokeRounded.load()
+    private static let attributedCacheLock = NSLock()
+    private static var attributedCache: [String: AttributedString] = [:]
 
     private let iconName: String
     @ScaledMetric private var side: CGFloat
@@ -434,19 +440,31 @@ private struct GradelyIconGlyph: View {
     }
 
     var body: some View {
-        Text(attributedIconName)
+        Text(Self.attributedIcon(for: iconName))
             .font(Self.fontName.map { .custom($0, fixedSize: side) } ?? .system(size: side))
             .frame(width: side, height: side)
     }
 
-    private var attributedIconName: AttributedString {
-        let value = NSMutableAttributedString(string: iconName)
+    private static func attributedIcon(for name: String) -> AttributedString {
+        attributedCacheLock.lock()
+        if let cached = attributedCache[name] {
+            attributedCacheLock.unlock()
+            return cached
+        }
+        attributedCacheLock.unlock()
+
+        let value = NSMutableAttributedString(string: name)
         value.addAttribute(
             .ligature,
             value: 2,
             range: NSRange(location: 0, length: value.length)
         )
-        return AttributedString(value)
+        let attributed = AttributedString(value)
+
+        attributedCacheLock.lock()
+        attributedCache[name] = attributed
+        attributedCacheLock.unlock()
+        return attributed
     }
 }
 
@@ -583,18 +601,28 @@ enum GradelyIconCatalog {
 // MARK: - Grade band styling
 
 extension GradeBand {
+    private static let excellentColor = Color(.sRGB, red: 0.118, green: 0.624, blue: 0.412)
+    private static let goodColor = Color.gradelyAdaptive(
+        light: Color(.sRGB, red: 0.063, green: 0.541, blue: 0.580),
+        dark: Color(.sRGB, red: 0.200, green: 0.776, blue: 0.835)
+    )
+    private static let averageColor = Color(.sRGB, red: 0.851, green: 0.561, blue: 0.063)
+    private static let poorColor = Color(.sRGB, red: 0.847, green: 0.243, blue: 0.310)
+    private static let neutralSoftColor = Color.gray.opacity(0.16)
+    private static let excellentSoftColor = excellentColor.opacity(0.14)
+    private static let goodSoftColor = goodColor.opacity(0.14)
+    private static let averageSoftColor = averageColor.opacity(0.14)
+    private static let poorSoftColor = poorColor.opacity(0.14)
+
     /// Solid accent color used for numbers and emphasis.
     var foregroundColor: Color {
         switch self {
-        case .excellent: Color(.sRGB, red: 0.118, green: 0.624, blue: 0.412) // emerald
+        case .excellent: Self.excellentColor
         // Teal. The deep light-mode value read as grey on the dark
         // background, so dark mode gets a brighter one.
-        case .good: Color.gradelyAdaptive(
-            light: Color(.sRGB, red: 0.063, green: 0.541, blue: 0.580),
-            dark: Color(.sRGB, red: 0.200, green: 0.776, blue: 0.835)
-        )
-        case .average: Color(.sRGB, red: 0.851, green: 0.561, blue: 0.063)    // amber
-        case .poor: Color(.sRGB, red: 0.847, green: 0.243, blue: 0.310)       // rose
+        case .good: Self.goodColor
+        case .average: Self.averageColor
+        case .poor: Self.poorColor
         case .neutral: .secondary
         }
     }
@@ -602,8 +630,11 @@ extension GradeBand {
     /// Soft tonal fill for badges and chips.
     var soft: Color {
         switch self {
-        case .neutral: Color.gray.opacity(0.16)
-        default: foregroundColor.opacity(0.14)
+        case .excellent: Self.excellentSoftColor
+        case .good: Self.goodSoftColor
+        case .average: Self.averageSoftColor
+        case .poor: Self.poorSoftColor
+        case .neutral: Self.neutralSoftColor
         }
     }
 

@@ -310,7 +310,9 @@ struct ReportCardEstimate: Identifiable, Equatable {
 
     /// x.50 still rounds to the better mark, matching `GradeMath.band`.
     static func mark(for average: Double) -> Int {
-        min(5, max(1, Int((average - 0.5).rounded(.up))))
+        guard average.isFinite else { return 5 }
+        let clamped = min(5.5, max(1.0, average))
+        return min(5, max(1, Int((clamped - 0.5).rounded(.up))))
     }
 
     static func borderline(for average: Double, mark: Int) -> Borderline? {

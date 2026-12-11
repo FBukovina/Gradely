@@ -40,7 +40,7 @@ enum RecapPalette {
         switch period.kind {
         case .month: return ([own] + others)[period.number % ClubTheme.allCases.count].recapTile
         case .quarter, .calendarYear: return own.recapTile
-        case .semester: return others[0].recapTile
+        case .semester: return (others.first ?? own).recapTile
         }
     }
 
@@ -321,7 +321,7 @@ struct RecapSlideView: View {
         Group {
             kicker("recap.marks.kicker").recapReveal(0)
             HStack(alignment: .lastTextBaseline, spacing: Spacing.md) {
-                RecapNumber(value: Double(recap.markCount), size: 96) { Int($0).formatted() }
+                RecapNumber(value: Double(recap.markCount), size: 96) { ($0.isFinite ? Int($0) : 0).formatted() }
                 Text(verbatim: RecapText.noun("recap.marks.noun", count: recap.markCount))
                     .font(.gradely(.title2).weight(.semibold))
                     .lineLimit(2)
@@ -504,7 +504,7 @@ struct RecapSlideView: View {
         if let absence = recap.absence {
             let counts = absence.counts
             HStack(alignment: .lastTextBaseline, spacing: Spacing.md) {
-                RecapNumber(value: Double(counts.total), size: 96) { Int($0).formatted() }
+                RecapNumber(value: Double(counts.total), size: 96) { ($0.isFinite ? Int($0) : 0).formatted() }
                 if counts.total > 0 {
                     Text(verbatim: RecapText.noun("recap.absence.noun", count: counts.total))
                         .font(.gradely(.title2).weight(.semibold))
@@ -577,7 +577,7 @@ struct RecapSlideView: View {
         kicker("recap.timetable.kicker").recapReveal(0)
         if let timetable = recap.timetable {
             HStack(alignment: .lastTextBaseline, spacing: Spacing.md) {
-                RecapNumber(value: Double(timetable.canceled), size: 96) { Int($0).formatted() }
+                RecapNumber(value: Double(timetable.canceled), size: 96) { ($0.isFinite ? Int($0) : 0).formatted() }
                 Text(verbatim: timetable.canceled == 0
                      ? AppL10n.string("recap.timetable.zero")
                      : RecapText.noun("recap.timetable.canceledNoun", count: timetable.canceled))
@@ -644,7 +644,7 @@ struct RecapSlideView: View {
         if let lastYear = recap.lastYear {
             Spacer(minLength: Spacing.lg)
             comparisonBlock(title: lastYear.springTerm, average: lastYear.springAverage,
-                            hours: lastYear.springAbsentHours.map { Int($0.rounded()) })
+                            hours: lastYear.springAbsentHours.flatMap { $0.isFinite ? Int($0.rounded()) : nil })
                 .recapReveal(0.2)
             Rectangle().fill(ink.opacity(0.18)).frame(height: 1)
                 .recapReveal(0.4)

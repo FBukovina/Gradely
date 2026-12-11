@@ -22,8 +22,25 @@ enum GradelyFont {
         }
     }
 
+    private static let cachedPointSizes: [Font.TextStyle: CGFloat] = {
+        let styles: [Font.TextStyle] = [
+            .largeTitle, .title, .title2, .title3, .headline,
+            .subheadline, .body, .callout, .footnote, .caption, .caption2,
+        ]
+        var table: [Font.TextStyle: CGFloat] = [:]
+        table.reserveCapacity(styles.count)
+        for style in styles {
+            table[style] = computePointSize(for: style)
+        }
+        return table
+    }()
+
     /// The platform's default point size for a text style, before Dynamic Type.
     static func pointSize(for style: Font.TextStyle) -> CGFloat {
+        cachedPointSizes[style] ?? computePointSize(for: style)
+    }
+
+    private static func computePointSize(for style: Font.TextStyle) -> CGFloat {
         #if canImport(UIKit)
         let traits = UITraitCollection(preferredContentSizeCategory: .large)
         return UIFont.preferredFont(forTextStyle: uiTextStyle(style), compatibleWith: traits).pointSize
@@ -97,9 +114,26 @@ enum GradelyFont {
 }
 
 extension Font {
+    private static let cachedStyleFonts: [Font.TextStyle: Font] = {
+        let styles: [Font.TextStyle] = [
+            .largeTitle, .title, .title2, .title3, .headline,
+            .subheadline, .body, .callout, .footnote, .caption, .caption2,
+        ]
+        var table: [Font.TextStyle: Font] = [:]
+        table.reserveCapacity(styles.count)
+        for style in styles {
+            let font = Font.custom(GradelyFont.family, size: GradelyFont.pointSize(for: style), relativeTo: style)
+            table[style] = style == .headline ? font.weight(.semibold) : font
+        }
+        return table
+    }()
+
     /// Space Grotesk with the size and Dynamic Type scaling of a system text style.
     /// `.weight(_:)` and `.monospacedDigit()` chain on it like on a system font.
     static func gradely(_ style: Font.TextStyle) -> Font {
+        if let cached = cachedStyleFonts[style] {
+            return cached
+        }
         let font = Font.custom(GradelyFont.family, size: GradelyFont.pointSize(for: style), relativeTo: style)
         return style == .headline ? font.weight(.semibold) : font
     }

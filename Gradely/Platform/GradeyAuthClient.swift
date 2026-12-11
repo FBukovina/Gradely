@@ -58,23 +58,53 @@ protocol GradeyAuthSessionStoring {
 final class GradeyAuthSessionStore: GradeyAuthSessionStoring {
     private let keychain: KeychainClient
     private let sessionAccount = "gradey.id.session"
+    private let cacheLock = NSLock()
+    private var hasLoadedCache = false
+    private var cachedSession: GradeyAuthSession?
 
     init(keychain: KeychainClient = .live()) {
         self.keychain = keychain
     }
 
     func loadSession() throws -> GradeyAuthSession? {
-        guard let data = try keychain.read(account: sessionAccount) else { return nil }
-        return try JSONDecoder.sessionDecoder.decode(GradeyAuthSession.self, from: data)
+        cacheLock.lock()
+        if hasLoadedCache {
+            let session = cachedSession
+            cacheLock.unlock()
+            return session
+        }
+        cacheLock.unlock()
+
+        guard let data = try keychain.read(account: sessionAccount) else {
+            cacheLock.lock()
+            hasLoadedCache = true
+            cachedSession = nil
+            cacheLock.unlock()
+            return nil
+        }
+        let session = try JSONDecoder.sessionDecoder.decode(GradeyAuthSession.self, from: data)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = session
+        cacheLock.unlock()
+        return session
     }
 
     func save(session: GradeyAuthSession) throws {
         let data = try JSONEncoder.sessionEncoder.encode(session)
         try keychain.save(data, account: sessionAccount)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = session
+        cacheLock.unlock()
     }
 
     func clearSession() throws {
         try keychain.delete(account: sessionAccount)
+        cacheLock.lock()
+        hasLoadedCache = true
+        cachedSession = nil
+        cacheLock.unlock()
     }
 }
 

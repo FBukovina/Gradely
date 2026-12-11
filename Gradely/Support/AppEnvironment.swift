@@ -29,9 +29,9 @@ import Foundation
         vavruskaRepository: VavruskaRepository? = nil,
         friendRepository: FriendRepository? = nil,
         schoolDirectoryProvider: any SchoolDirectoryProviding,
-        supportTipProvider: any SupportTipProviding = MockSupportTipService(),
+        supportTipProvider: (any SupportTipProviding)? = nil,
         watchSyncService: (any WatchSyncing)? = nil,
-        gradeyAuthClient: any GradeyAuthClient = MockGradeyAuthClient(),
+        gradeyAuthClient: (any GradeyAuthClient)? = nil,
         gradeyClubClient: (any GradeyClubClient)? = nil,
         linkedAccountRepository: LinkedAccountRepository? = nil,
         linkedWebDeviceRepository: LinkedWebDeviceRepository? = nil,
@@ -39,14 +39,15 @@ import Foundation
         historyRepository: GradeyHistoryRepository? = nil,
         gradeyAIClient: (any GradeyAIClient)? = nil,
         gradeyAIContextBuilder: (any GradeyAIContextBuilding)? = nil,
-        devicePushTokenClient: any DevicePushTokenClient = MockDevicePushTokenClient(),
-        notificationSettingsStore: MarkNotificationSettingsStore = MarkNotificationSettingsStore(userDefaults: .standard),
-        guestModeStore: any GradeyGuestModeStoring = GradeyGuestModeStore(),
+        devicePushTokenClient: (any DevicePushTokenClient)? = nil,
+        notificationSettingsStore: MarkNotificationSettingsStore? = nil,
+        guestModeStore: (any GradeyGuestModeStoring)? = nil,
         requiresGradeyID: Bool = false,
         makePlannerStore: @escaping @MainActor () -> PlannerStore = {
             PlannerStore(persistence: InMemoryPlannerPersistence(), calendarService: UnavailablePlannerCalendarService())
         }
     ) {
+        let resolvedGradeyAuthClient = gradeyAuthClient ?? MockGradeyAuthClient()
         self.repository = repository
         self.stravaCZRepository = stravaCZRepository ?? AppEnvironment.makeMockStravaCZRepository()
         self.vavruskaViewModel = VavruskaViewModel(repository: vavruskaRepository ?? AppEnvironment.makeMockVavruskaRepository())
@@ -58,41 +59,43 @@ import Foundation
             }
         )
         self.schoolDirectoryProvider = schoolDirectoryProvider
-        self.supportTipProvider = supportTipProvider
+        self.supportTipProvider = supportTipProvider ?? MockSupportTipService()
         self.watchSyncService = watchSyncService
-        self.gradeyAuthClient = gradeyAuthClient
+        self.gradeyAuthClient = resolvedGradeyAuthClient
         self.gradeyClubClient = gradeyClubClient ?? MockGradeyClubClient()
-        self.devicePushTokenClient = devicePushTokenClient
-        self.notificationSettingsStore = notificationSettingsStore
-        self.guestModeStore = guestModeStore
+        self.devicePushTokenClient = devicePushTokenClient ?? MockDevicePushTokenClient()
+        self.notificationSettingsStore = notificationSettingsStore ?? MarkNotificationSettingsStore(userDefaults: .standard)
+        self.guestModeStore = guestModeStore ?? GradeyGuestModeStore()
         self.requiresGradeyID = requiresGradeyID
         let planner = makePlannerStore()
         self.makePlannerStore = { planner }
         let resolvedLinkedAccountRepository = linkedAccountRepository ?? LinkedAccountRepository(
             store: LinkedAccountStore(userDefaults: .standard),
             client: MockLinkedAccountClient(),
-            authClient: gradeyAuthClient
+            authClient: resolvedGradeyAuthClient
         )
         let resolvedLinkedWebDeviceRepository = linkedWebDeviceRepository ?? LinkedWebDeviceRepository(
             client: MockLinkedWebDeviceClient(),
-            authClient: gradeyAuthClient
+            authClient: resolvedGradeyAuthClient
         )
         let resolvedHistoryRepository = historyRepository ?? GradeyHistoryRepository(
             client: MockGradeyHistoryClient(),
-            authClient: gradeyAuthClient
+            authClient: resolvedGradeyAuthClient
         )
         self.linkedAccountRepository = resolvedLinkedAccountRepository
         self.linkedWebDeviceRepository = resolvedLinkedWebDeviceRepository
         self.schoolPasskeyRepository = schoolPasskeyRepository ?? SchoolPasskeyRepository(
             client: MockSchoolPasskeyClient(restoreBaseURL: PreviewData.expiredSession.baseURL),
             authenticator: MockPasskeyAuthenticator(),
-            authClient: gradeyAuthClient,
+            authClient: resolvedGradeyAuthClient,
             bakalariClient: MockBakalariClient()
         )
         self.historyRepository = resolvedHistoryRepository
+        let appSupportDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
         let snapshot = SchoolSnapshotStore(repository: repository, historyRepository: resolvedHistoryRepository,
                                            plannerStore: planner,
-                                           historyDirectory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Gradely"))
+                                           historyDirectory: appSupportDirectory.appending(path: "Gradely"))
         self.schoolSnapshotStore = snapshot
         repository.onSchoolCacheInvalidation = { [weak snapshot] scope in
             snapshot?.clearDerivedState(scope: scope)
@@ -202,7 +205,7 @@ import Foundation
                           try gradeyAuthClient.bootstrapSession()?.account.id == expectedAccount else { throw CancellationError() }
                     return session.accessToken
                 },
-                schoolScopeProvider: { try await scopeValidator.currentSchoolScope() }
+                schoolScopeProvider: { try scopeValidator.currentSchoolScope() }
             ),
             devicePushTokenClient: devicePushTokenClient,
             notificationSettingsStore: notificationSettingsStore,

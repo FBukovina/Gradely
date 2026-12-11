@@ -11,6 +11,8 @@ enum TimetableLessonTiming {
 }
 
 enum MarkDateFormatter {
+    private static let lock = NSLock()
+
     private static let isoFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -23,14 +25,38 @@ enum MarkDateFormatter {
         return formatter
     }()
 
+    private static let fallbackDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static var parsedDateCache: [String: Date?] = [:]
+    private static var relativeFormatters: [String: RelativeDateTimeFormatter] = [:]
+
     static func date(from string: String) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+
+        if let cached = parsedDateCache[string] {
+            return cached
+        }
+        let parsed: Date?
         if let date = isoFormatter.date(from: string) {
-            return date
+            parsed = date
+        } else if let date = fallbackISOFormatter.date(from: string) {
+            parsed = date
+        } else {
+            let value = String(string.split(separator: "T").first ?? "")
+            parsed = fallbackDayFormatter.date(from: value)
         }
-        if let date = fallbackISOFormatter.date(from: string) {
-            return date
+        if parsedDateCache.count >= 2048 {
+            parsedDateCache.removeAll(keepingCapacity: true)
         }
-        return fallbackDate(from: string)
+        parsedDateCache[string] = parsed
+        return parsed
     }
 
     static func shortDate(_ string: String) -> String {
@@ -42,19 +68,20 @@ enum MarkDateFormatter {
 
     static func relativeDate(_ string: String, relativeTo now: Date = Date()) -> String {
         guard let date = date(from: string) else { return "" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = AppLanguageOverride.locale
-        formatter.unitsStyle = .full
+        let locale = AppLanguageOverride.locale
+        lock.lock()
+        defer { lock.unlock() }
+        let formatter: RelativeDateTimeFormatter
+        if let existing = relativeFormatters[locale.identifier] {
+            formatter = existing
+        } else {
+            let created = RelativeDateTimeFormatter()
+            created.locale = locale
+            created.unitsStyle = .full
+            relativeFormatters[locale.identifier] = created
+            formatter = created
+        }
         return formatter.localizedString(for: date, relativeTo: now)
-    }
-
-    private static func fallbackDate(from string: String) -> Date? {
-        let value = String(string.split(separator: "T").first ?? "")
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.date(from: value)
     }
 }
 
@@ -62,13 +89,14 @@ enum MarkDateFormatter {
 enum TimetableDates {
     /// Gregorian calendar pinned to Monday-first so week boundaries match the Czech school week
     /// regardless of the device locale.
-    static let weekCalendar: Calendar = {
+    nonisolated static let weekCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.firstWeekday = 2 // Monday
         return calendar
     }()
 
-    private static let apiFormatter: DateFormatter = {
+    nonisolated private static let apiFormatterLock = NSLock()
+    nonisolated private static let apiFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -88,8 +116,10 @@ enum TimetableDates {
     }
 
     /// `yyyy-MM-dd` string for the timetable `date` query parameter.
-    static func apiDateString(_ date: Date) -> String {
-        apiFormatter.string(from: date)
+    nonisolated static func apiDateString(_ date: Date) -> String {
+        apiFormatterLock.lock()
+        defer { apiFormatterLock.unlock() }
+        return apiFormatter.string(from: date)
     }
 
     /// Monday–Friday range in the app's short date style, e.g. "12. 10. – 16. 10.".

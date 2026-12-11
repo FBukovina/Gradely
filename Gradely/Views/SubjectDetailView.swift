@@ -27,7 +27,7 @@ struct SubjectDetailView: View {
             ContentUnavailableView("detail.intelligence.subjectUnavailable", systemImage: "book.closed")
         } else {
         ScrollView {
-            VStack(spacing: Spacing.xl) {
+            LazyVStack(spacing: Spacing.xl) {
                 if isEmbedded {
                     Text(viewModel.subject.trimmedName)
                         .font(.gradely(.title).weight(.bold))

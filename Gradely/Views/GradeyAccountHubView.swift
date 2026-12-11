@@ -491,8 +491,12 @@ struct GradeyAccountHubView: View {
             }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
-        .onAppear(perform: openRequestedDestination)
+        .onAppear {
+            openRequestedDestination()
+            handleRequestedPairingPayload()
+        }
         .onChange(of: MacSettingsBridge.shared.requestedDestination) { openRequestedDestination() }
+        .onChange(of: MacSettingsBridge.shared.requestedPairingPayload) { handleRequestedPairingPayload() }
     }
 
     private func openRequestedDestination() {
@@ -500,6 +504,17 @@ struct GradeyAccountHubView: View {
         MacSettingsBridge.shared.requestedDestination = nil
         selectedDestination = destination
         detailPath = []
+    }
+
+    private func handleRequestedPairingPayload() {
+        guard !isGuestMode, let payload = MacSettingsBridge.shared.requestedPairingPayload else { return }
+        MacSettingsBridge.shared.requestedPairingPayload = nil
+        selectedDestination = .linkedDevices
+        detailPath = []
+        Task {
+            await linkedDevicesViewModel.refresh()
+            await linkedDevicesViewModel.inspect(payload, openedFromLink: true)
+        }
     }
 
     private var macSelection: Binding<SettingsDestination?> {

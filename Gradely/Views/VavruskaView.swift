@@ -13,7 +13,7 @@ struct VavruskaView: View {
             if viewModel.course == nil {
                 VavruskaConnectView(viewModel: viewModel, usesScreenBackground: true)
             } else {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
+                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 60)) { context in
                     content(at: context.date)
                 }
             }

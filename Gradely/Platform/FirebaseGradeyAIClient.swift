@@ -587,7 +587,7 @@ nonisolated private enum FirebaseFlexibleTime {
     }
 }
 
-private extension KeyedDecodingContainer where Key == AnyFirebaseCodingKey {
+nonisolated private extension KeyedDecodingContainer where Key == AnyFirebaseCodingKey {
     func flexibleString(_ names: String...) -> String? {
         for name in names {
             let key = AnyFirebaseCodingKey(name)
@@ -641,8 +641,11 @@ private extension KeyedDecodingContainer where Key == AnyFirebaseCodingKey {
             if let value = try? decode(Int.self, forKey: key) {
                 return value
             }
-            if let value = try? decode(Double.self, forKey: key) {
-                return Int(value.rounded())
+            if let value = try? decode(Double.self, forKey: key), value.isFinite {
+                let rounded = value.rounded()
+                if rounded >= Double(Int.min), rounded < Double(Int.max) {
+                    return Int(rounded)
+                }
             }
             if let value = try? decode(String.self, forKey: key), let parsed = Int(value) {
                 return parsed

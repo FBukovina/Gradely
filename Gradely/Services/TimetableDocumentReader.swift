@@ -143,10 +143,18 @@ nonisolated enum TimetableDocumentReader {
 
     private static func rendered(_ page: PDFPage) throws -> CGImage {
         let bounds = page.bounds(for: .mediaBox).applying(page.transform(for: .mediaBox))
+        guard bounds.width.isFinite, bounds.height.isFinite, bounds.width > 0, bounds.height > 0 else {
+            throw TimetableDocumentError.unreadable
+        }
         let scale = 2400 / max(bounds.width, bounds.height, 1)
-        let size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        let pixelWidth = Int((bounds.width * scale).rounded())
+        let pixelHeight = Int((bounds.height * scale).rounded())
+        guard pixelWidth > 0, pixelHeight > 0 else {
+            throw TimetableDocumentError.unreadable
+        }
+        let size = CGSize(width: pixelWidth, height: pixelHeight)
         guard let context = CGContext(
-            data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+            data: nil, width: pixelWidth, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { throw TimetableDocumentError.unreadable }
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))

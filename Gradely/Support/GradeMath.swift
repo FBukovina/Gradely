@@ -46,7 +46,7 @@ enum GradeMath {
         digest([
             subject.id, subject.pointsOnly ? "points" : "grades",
             subject.averageText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            subject.marks.map(canonicalRecord).sorted().joined(separator: "\u{1E}")
+            subject.marks.map { canonicalRecord($0) }.sorted().joined(separator: "\u{1E}")
         ])
     }
 
@@ -65,7 +65,7 @@ enum GradeMath {
             guard let group = groups[identity], let first = group.first else { continue }
             if group.count > 1 {
                 issues.insert(.duplicateMarks)
-                guard Set(group.map(canonicalRecord)).count == 1 else {
+                guard Set(group.map { canonicalRecord($0) }).count == 1 else {
                     issues.insert(.conflictingDuplicateIDs)
                     excludedCount += group.count
                     continue

@@ -15,17 +15,18 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .padding(padding)
             .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                shape
                     .fill(Color.gradelySecondaryGroupedBackground.opacity(backgroundOpacity))
+                    .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 6)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                shape
                     .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 6)
     }
 }
 
@@ -352,15 +353,23 @@ struct RiskCapsuleBar: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.gradelyTertiaryFill)
-                if fraction > 0 {
-                    Capsule()
-                        .fill(fillColor)
-                        .frame(width: max(geo.size.width * fraction, 6))
-                }
+        let fillFraction = fraction
+        let activeColor = fillColor
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let cornerRadius = size.height / 2
+            let trackRect = CGRect(origin: .zero, size: size)
+            context.fill(
+                Path(roundedRect: trackRect, cornerRadius: cornerRadius),
+                with: .color(.gradelyTertiaryFill)
+            )
+            if fillFraction > 0 {
+                let fillWidth = min(max(size.width * fillFraction, 6), size.width)
+                let fillRect = CGRect(x: 0, y: 0, width: fillWidth, height: size.height)
+                context.fill(
+                    Path(roundedRect: fillRect, cornerRadius: cornerRadius),
+                    with: .color(activeColor)
+                )
             }
         }
         .frame(height: 6)
@@ -713,62 +722,75 @@ struct AuroraBackground: View {
         case accountSettings
     }
 
+    private struct Glow {
+        let color: Color
+        let diameterFactor: CGFloat
+        let blurExpansion: CGFloat
+        let x: CGFloat
+        let y: CGFloat
+    }
+
     @Environment(\.colorScheme) private var colorScheme
 
     var style: Style = .standard
 
     var body: some View {
-        ZStack {
-            Color.gradelyGroupedBackground
-            GeometryReader { geo in
-                switch style {
-                case .standard:
-                    ZStack {
-                        glow(Brand.auroraGlows[0], size: geo.size.width * 1.6)
-                            .position(x: geo.size.width * 0.52, y: geo.size.height * 0.02)
-                        glow(Brand.auroraGlows[1], size: geo.size.width * 1.15)
-                            .position(x: geo.size.width * 1.05, y: geo.size.height * 0.26)
-                        glow(Brand.auroraGlows[2], size: geo.size.width * 1.05)
-                            .position(x: -geo.size.width * 0.08, y: geo.size.height * 0.62)
-                    }
-                case .accountSettings:
-                    ZStack {
-                        glow(
-                            Brand.primary.opacity(colorScheme == .dark ? 0.15 : 0.10),
-                            size: geo.size.width * 0.92,
-                            blurRadius: 42
-                        )
-                        .position(x: geo.size.width * 0.68, y: geo.size.height * 0.08)
-
-                        glow(
-                            Brand.secondary.opacity(colorScheme == .dark ? 0.09 : 0.07),
-                            size: geo.size.width * 0.72,
-                            blurRadius: 38
-                        )
-                        .position(x: geo.size.width * 0.12, y: geo.size.height * 0.28)
-
-                        glow(
-                            Brand.primary.opacity(colorScheme == .dark ? 0.06 : 0.05),
-                            size: geo.size.width * 0.78,
-                            blurRadius: 44
-                        )
-                        .position(x: geo.size.width * 0.98, y: geo.size.height * 0.52)
-                    }
-                }
+        let glows = resolvedGlows
+        let isDark = colorScheme == .dark
+        // Drawn directly into the viewport with smooth multi-stop radial
+        // gradients instead of giant offscreen-blurred circles: matches the
+        // soft glow while avoiding multi-megapixel Gaussian blur passes on
+        // every frame of macOS sidebar transitions and window resizes.
+        Canvas(opaque: true) { context, size in
+            _ = isDark
+            let rect = CGRect(origin: .zero, size: size)
+            let boundsPath = Path(rect)
+            context.fill(boundsPath, with: .color(.gradelyGroupedBackground))
+            guard size.width > 0, size.height > 0 else { return }
+            for glow in glows {
+                let center = CGPoint(x: size.width * glow.x, y: size.height * glow.y)
+                let endRadius = size.width * glow.diameterFactor * 0.5 + glow.blurExpansion
+                let gradient = Gradient(stops: [
+                    .init(color: glow.color.opacity(0.92), location: 0.0),
+                    .init(color: glow.color.opacity(0.74), location: 0.22),
+                    .init(color: glow.color.opacity(0.48), location: 0.46),
+                    .init(color: glow.color.opacity(0.22), location: 0.70),
+                    .init(color: glow.color.opacity(0.06), location: 0.88),
+                    .init(color: glow.color.opacity(0.0), location: 1.0),
+                ])
+                context.fill(
+                    boundsPath,
+                    with: .radialGradient(
+                        gradient,
+                        center: center,
+                        startRadius: 0,
+                        endRadius: endRadius
+                    )
+                )
             }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
-    private func glow(
-        _ color: Color,
-        size: CGFloat,
-        blurRadius: CGFloat = 55
-    ) -> some View {
-        Circle()
-            .fill(RadialGradient(colors: [color, .clear], center: .center, startRadius: 0, endRadius: size / 2))
-            .frame(width: size, height: size)
-            .blur(radius: blurRadius)
+    private var resolvedGlows: [Glow] {
+        switch style {
+        case .standard:
+            let colors = Brand.auroraGlows
+            return [
+                Glow(color: colors[0], diameterFactor: 1.60, blurExpansion: 68, x: 0.52, y: 0.02),
+                Glow(color: colors[1], diameterFactor: 1.15, blurExpansion: 68, x: 1.05, y: 0.26),
+                Glow(color: colors[2], diameterFactor: 1.05, blurExpansion: 68, x: -0.08, y: 0.62),
+            ]
+        case .accountSettings:
+            let isDark = colorScheme == .dark
+            return [
+                Glow(color: Brand.primary.opacity(isDark ? 0.15 : 0.10), diameterFactor: 0.92, blurExpansion: 52, x: 0.68, y: 0.08),
+                Glow(color: Brand.secondary.opacity(isDark ? 0.09 : 0.07), diameterFactor: 0.72, blurExpansion: 48, x: 0.12, y: 0.28),
+                Glow(color: Brand.primary.opacity(isDark ? 0.06 : 0.05), diameterFactor: 0.78, blurExpansion: 55, x: 0.98, y: 0.52),
+            ]
+        }
     }
 }
 

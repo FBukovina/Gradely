@@ -123,11 +123,15 @@ final class GradeyIntentService {
     func access() throws -> Access {
         guard setupAllowed(), let session = try repository.currentStoredSession() else { throw GradeySiriError.setup }
         guard session.provider != .eduPage || session.eduPage?.activeStudent != nil else { throw GradeySiriError.setup }
+        let gradeySession: GradeyAuthSession?
         if environment.requiresGradeyID && !environment.guestModeStore.isEnabled {
-            guard try environment.gradeyAuthClient.bootstrapSession() != nil else { throw GradeySiriError.setup }
+            guard let loaded = try environment.gradeyAuthClient.bootstrapSession() else { throw GradeySiriError.setup }
+            gradeySession = loaded
+        } else {
+            gradeySession = try? environment.gradeyAuthClient.bootstrapSession()
         }
         let scope = SchoolDataScope(session: session)
-        let account = (try? environment.gradeyAuthClient.bootstrapSession())?.account.id ?? "local"
+        let account = gradeySession?.account.id ?? "local"
         return Access(scope: scope, token: GradeySiriID.hash(account + "\u{1f}" + scope.rawValue), generation: repository.sessionGeneration)
     }
     func validate(_ expected: Access) throws {

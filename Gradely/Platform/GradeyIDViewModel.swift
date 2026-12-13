@@ -13,7 +13,7 @@ final class GradeyIDViewModel {
         self.authClient = authClient
     }
 
-    func signInWithApple(identityToken: String, nonce: String?, fullName: String?) async -> Bool {
+    func signInWithApple(identityToken: String, nonce: String, fullName: String?) async -> Bool {
         errorMessage = nil
         isLoading = true
         defer { isLoading = false }

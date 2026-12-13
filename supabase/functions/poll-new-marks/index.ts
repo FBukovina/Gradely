@@ -8,16 +8,22 @@ import { adminClient, providerSecretKey } from "../_shared/client.ts";
 import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
 import { firstJSONObject, readLimitedText } from "../_shared/provider-response.ts";
 import { markCandidates } from "../_shared/marks.ts";
+import {
+  nextPollAfterSuccess,
+  runWithConcurrency,
+  subjectMarks,
+  validatedSubjects,
+} from "../_shared/mark-polling.ts";
 import { requireProviderHost, requireSafeProviderURL } from "../_shared/provider-url.ts";
 
 const POLL_LEASE_MS = 10 * 60 * 1000;
-const PROVIDER_REQUEST_BUDGET_MS = 30_000;
+// Shared by every request of one account's poll (token refresh and marks).
+const PROVIDER_REQUEST_BUDGET_MS = 12_000;
 const POLL_BATCH_BUDGET_MS = 60_000;
+const POLL_CONCURRENCY = 5;
 // A school's whole mark list is tens of kilobytes. Anything far beyond that is
 // not a school, and one account must not be able to exhaust the shared worker.
 const MAX_PROVIDER_BODY_BYTES = 2 * 1024 * 1024;
-const MAX_SUBJECTS = 80;
-const MAX_MARKS = 4_000;
 
 Deno.serve(async (req) => {
   const options = handleOptions(req);
@@ -40,15 +46,16 @@ Deno.serve(async (req) => {
       .limit(50);
     if (error) throw error;
 
-    const outcomes = [];
-    for (const account of accounts ?? []) {
-      // Leave time for the final account to finish before the cron HTTP timeout.
-      // Remaining accounts stay due for the next scheduled invocation.
-      if (Date.now() >= batchDeadline) break;
-      const leasedAccount = await leaseAccount(supabase, account);
-      if (!leasedAccount) continue;
-      outcomes.push(await pollAccount(supabase, leasedAccount));
-    }
+    // Accounts not started before the deadline stay due for the next invocation.
+    const outcomes = await runWithConcurrency(
+      accounts ?? [],
+      { concurrency: POLL_CONCURRENCY, deadline: batchDeadline },
+      async (account) => {
+        const leasedAccount = await leaseAccount(supabase, account);
+        if (!leasedAccount) return null;
+        return await pollAccount(supabase, leasedAccount);
+      },
+    );
 
     return json({ polled: outcomes.length, outcomes });
   } catch (error) {
@@ -66,11 +73,12 @@ async function pollAccount(supabase: ReturnType<typeof adminClient>, account: Re
     });
     if (secretError) throw secretError;
 
+    const providerStartedAt = Date.now();
     const marksResponse = await fetchMarks(
       supabase, account, secret, AbortSignal.timeout(PROVIDER_REQUEST_BUDGET_MS),
     );
-    const subjects = Array.isArray(marksResponse?.Subjects) ? marksResponse.Subjects : [];
-    assertReasonableMarkList(subjects);
+    const providerElapsedMs = Date.now() - providerStartedAt;
+    const subjects = validatedSubjects(marksResponse);
 
     for (const subject of subjects) {
       await recordGradeHistory(supabase, account, subject);
@@ -82,7 +90,7 @@ async function pollAccount(supabase: ReturnType<typeof adminClient>, account: Re
       p_account_id: account.id,
       p_secret_id: account.secret_id,
       p_candidates: await markCandidates(account.provider, account.id, subjects),
-      p_next_poll_at: nextPollDate(new Date()).toISOString(),
+      p_next_poll_at: nextPollAfterSuccess(nextPollDate(new Date()), providerElapsedMs).toISOString(),
     });
     if (recordError) throw recordError;
     const eventIDs: string[] = recorded.eventIDs;
@@ -188,16 +196,6 @@ async function fetchBakalariMarks(
   if (response.status === 401) throw new ProviderAuthenticationError("bakalari_auth_failed");
   if (!response.ok) throw new Error(`bakalari_status_${response.status}`);
   return JSON.parse(await readLimitedText(response, MAX_PROVIDER_BODY_BYTES));
-}
-
-function assertReasonableMarkList(subjects: Record<string, any>[]) {
-  let marks = 0;
-  for (const subject of subjects) {
-    marks += Array.isArray(subject?.Marks) ? subject.Marks.length : 0;
-  }
-  if (subjects.length > MAX_SUBJECTS || marks > MAX_MARKS) {
-    throw new Error("provider_mark_list_too_large");
-  }
 }
 
 // Deno's fetch sends `Accept-Language: *` by default. Bakaláři's IIS servers
@@ -333,7 +331,7 @@ function subjectAverageValue(subject: Record<string, any>) {
 
   let weightedSum = 0;
   let totalWeight = 0;
-  for (const mark of subject.Marks ?? []) {
+  for (const mark of subjectMarks(subject)) {
     if (mark.IsPoints === true) continue;
     const value = numberValue(mark.CalculatedMarkText ?? mark.MarkText);
     if (value == null || value < 1 || value > 5) continue;

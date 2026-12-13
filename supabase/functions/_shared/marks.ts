@@ -53,7 +53,9 @@ export async function markCandidates(
   const candidates: MarkCandidate[] = [];
   for (const subject of subjects) {
     const subjectID = String(subject.Subject?.Id || "unknown-subject");
-    for (const mark of subject.Marks ?? []) {
+    if (!Array.isArray(subject?.Marks)) continue;
+    for (const mark of subject.Marks) {
+      if (mark == null || typeof mark !== "object" || Array.isArray(mark)) continue;
       const fingerprint = await markFingerprint(provider, linkedAccountID, subjectID, mark);
       if (seen.has(fingerprint.fingerprint)) continue;
       seen.add(fingerprint.fingerprint);

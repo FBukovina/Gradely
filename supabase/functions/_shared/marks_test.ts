@@ -50,3 +50,23 @@ Deno.test("mark candidates tolerate missing subject metadata", async () => {
     throw new Error(`Unexpected fallback candidate: ${JSON.stringify(candidate)}`);
   }
 });
+
+Deno.test("mark candidates do not walk or hash marks that are not a list", async () => {
+  const digest = crypto.subtle.digest;
+  let digests = 0;
+  crypto.subtle.digest = ((...args: Parameters<typeof digest>) => {
+    digests += 1;
+    return digest.apply(crypto.subtle, args);
+  }) as typeof digest;
+  try {
+    const candidates = await markCandidates("bakalari", accountID, [
+      { Subject: { Id: "MAT" }, Marks: "x".repeat(100_000) },
+      { Subject: { Id: "CJ" }, Marks: ["1", null, { MarkText: "2" }] },
+    ]);
+    if (candidates.length !== 1 || digests !== 1) {
+      throw new Error(`Expected one hashed mark, got ${candidates.length} candidates and ${digests} hashes`);
+    }
+  } finally {
+    crypto.subtle.digest = digest;
+  }
+});

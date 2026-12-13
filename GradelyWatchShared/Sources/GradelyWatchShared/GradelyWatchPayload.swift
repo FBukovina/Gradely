@@ -27,10 +27,13 @@ public enum GradelyWatchSupportTier: String, Codable, Equatable, Sendable {
 }
 
 public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
     public let schemaVersion: Int
     public let generatedAt: Date
+    /// Grows each time the iPhone signs in to a different school account or
+    /// signs out. The Watch ignores payloads from an older generation.
+    public let sessionGeneration: Int64
     public let isSignedIn: Bool
     public let auth: GradelyWatchAuth?
     public let user: GradelyWatchUser?
@@ -40,6 +43,7 @@ public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion
         case generatedAt
+        case sessionGeneration
         case isSignedIn
         case auth
         case user
@@ -50,6 +54,7 @@ public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
     public init(
         schemaVersion: Int = Self.currentSchemaVersion,
         generatedAt: Date,
+        sessionGeneration: Int64 = 0,
         isSignedIn: Bool,
         auth: GradelyWatchAuth?,
         user: GradelyWatchUser?,
@@ -58,6 +63,7 @@ public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
     ) {
         self.schemaVersion = schemaVersion
         self.generatedAt = generatedAt
+        self.sessionGeneration = sessionGeneration
         self.isSignedIn = isSignedIn
         self.auth = auth
         self.user = user
@@ -65,9 +71,10 @@ public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
         self.supportTier = supportTier
     }
 
-    public static func signedOut(generatedAt: Date = Date()) -> GradelyWatchSyncPayload {
+    public static func signedOut(generatedAt: Date = Date(), sessionGeneration: Int64 = 0) -> GradelyWatchSyncPayload {
         GradelyWatchSyncPayload(
             generatedAt: generatedAt,
+            sessionGeneration: sessionGeneration,
             isSignedIn: false,
             auth: nil,
             user: nil,
@@ -76,10 +83,27 @@ public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
         )
     }
 
+    /// WatchConnectivity writes application context and queued user info to
+    /// disk outside the Keychain, so those channels only carry this copy.
+    /// Credentials travel solely in live messages and sync replies.
+    public func withoutCredentials() -> GradelyWatchSyncPayload {
+        GradelyWatchSyncPayload(
+            schemaVersion: schemaVersion,
+            generatedAt: generatedAt,
+            sessionGeneration: sessionGeneration,
+            isSignedIn: isSignedIn,
+            auth: nil,
+            user: user,
+            timetable: timetable,
+            supportTier: supportTier
+        )
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         generatedAt = try container.decode(Date.self, forKey: .generatedAt)
+        sessionGeneration = try container.decodeIfPresent(Int64.self, forKey: .sessionGeneration) ?? 0
         isSignedIn = try container.decode(Bool.self, forKey: .isSignedIn)
         auth = try container.decodeIfPresent(GradelyWatchAuth.self, forKey: .auth)
         user = try container.decodeIfPresent(GradelyWatchUser.self, forKey: .user)
@@ -91,6 +115,7 @@ public struct GradelyWatchSyncPayload: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(schemaVersion, forKey: .schemaVersion)
         try container.encode(generatedAt, forKey: .generatedAt)
+        try container.encode(sessionGeneration, forKey: .sessionGeneration)
         try container.encode(isSignedIn, forKey: .isSignedIn)
         try container.encodeIfPresent(auth, forKey: .auth)
         try container.encodeIfPresent(user, forKey: .user)
@@ -339,6 +364,10 @@ public enum GradelyWatchSyncCodec {
         }
 
         return try decoder.decode(GradelyWatchSyncPayload.self, from: data)
+    }
+
+    public static func isSyncPayload(_ envelope: [String: Any]) -> Bool {
+        envelope[GradelyWatchMessageKey.messageType] as? String == GradelyWatchMessageType.syncPayload
     }
 
     public static func isRequestSync(_ envelope: [String: Any]) -> Bool {

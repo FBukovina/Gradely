@@ -87,6 +87,7 @@ const catalogs = {
     "connect.expired.title": "This link expired",
     "connect.expired.body": "Start connecting Gradey again in your AI assistant.",
     "connect.revokeNote": "You can disconnect it anytime in Gradey under Linked Devices.",
+    "connect.unverified": "Gradey doesn't know this assistant. Your data would go to {host}. Continue only if you started this yourself and trust that address.",
 
     // Today / Dashboard
     "today.greeting.morning": "Good morning",
@@ -473,6 +474,7 @@ const catalogs = {
     "connect.expired.title": "Odkaz vypršel",
     "connect.expired.body": "Začni připojení Gradey znovu ve svém AI asistentovi.",
     "connect.revokeNote": "Odpojit ho můžeš kdykoli v Gradey v Propojených zařízeních.",
+    "connect.unverified": "Gradey tohoto asistenta nezná. Tvoje data by šla na {host}. Pokračuj, jen pokud jsi připojení spustil sám a té adrese věříš.",
 
     // Today / Dashboard
     "today.greeting.morning": "Dobré ráno",

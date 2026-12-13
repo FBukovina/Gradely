@@ -9,6 +9,7 @@ import { getRequestListener } from "@hono/node-server";
 import { createGradeyWebApp } from "../src/server/app.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
+import { ConnectorKeys, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
 
 const MASTER_KEY = "test-master-encryption-key-with-more-than-32-chars!!";
 const CSRF_KEY = "test-csrf-hmac-secret-key-with-more-than-32-chars!!";
@@ -220,7 +221,13 @@ function schoolHidingSubjectAbsence(timetableRequests: string[]): typeof fetch {
 }
 
 /** Runs the consent page: QR challenge, approval in the app, then the claim. */
-async function connect(h: Harness, clientId: string, challenge: string, assistant = CHATGPT) {
+async function connect(
+  h: Harness,
+  clientId: string,
+  challenge: string,
+  assistant: { redirect: string; name: string; host: string; verified?: boolean } = CHATGPT,
+) {
+  const verified = assistant.verified ?? true;
   const authorize = await h.app.request(authorizeUrl(clientId, challenge, { redirect_uri: assistant.redirect }));
   expect(authorize.status).toBe(302);
   const location = new URL(authorize.headers.get("Location")!, ORIGIN);
@@ -236,7 +243,7 @@ async function connect(h: Harness, clientId: string, challenge: string, assistan
   expect(start.status).toBe(200);
   const cookie = /__Host-gradey_qr=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
   const started = (await start.json()) as Record<string, any>;
-  expect(started.client).toEqual({ name: assistant.name, host: assistant.host });
+  expect(started.client).toEqual({ name: assistant.name, host: assistant.host, verified });
   const qrSecret = new URL(started.qrPayload).searchParams.get("t")!;
 
   const mobile = { Authorization: "Bearer mobile-jwt", "Content-Type": "application/json" };
@@ -245,7 +252,14 @@ async function connect(h: Harness, clientId: string, challenge: string, assistan
     headers: mobile,
     body: JSON.stringify({ challengeId: started.challengeId, qrSecret }),
   });
-  expect((await inspect.json()).deviceLabel).toBe(`${assistant.name} (${assistant.host})`);
+  const preview = (await inspect.json()) as Record<string, any>;
+  expect(preview).toMatchObject({
+    browserName: assistant.name,
+    osName: verified ? "AI connector" : "Unverified AI connector",
+    deviceLabel: `${assistant.name} (${assistant.host})`,
+    connectorHost: assistant.host,
+    connectorVerified: verified,
+  });
   const approve = await h.app.request(`${ORIGIN}/api/mobile/qr/approve`, {
     method: "POST",
     headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1", "x-gradey-pairing-confirm": "code-v1" },
@@ -399,9 +413,6 @@ describe("Gradey as an MCP server for AI assistants", () => {
       expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "school:read" });
       expect(tokens.access_token).not.toContain("bak-");
 
-      const replay = await tokenRequest(h, exchange);
-      expect((await replay.json()).error).toBe("invalid_grant");
-
       const init = await mcp(h, tokens.access_token, "initialize", {
         protocolVersion: "2025-11-25",
         capabilities: {},
@@ -489,6 +500,106 @@ describe("Gradey as an MCP server for AI assistants", () => {
     }
   });
 
+  it("ends the connection when an old refresh token is used again", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { verifier, challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const first = (await (
+        await tokenRequest(h, {
+          grant_type: "authorization_code",
+          code: redirect.searchParams.get("code")!,
+          redirect_uri: REDIRECT,
+          client_id: client.client_id,
+          code_verifier: verifier,
+        })
+      ).json()) as Record<string, any>;
+
+      const refresh = (token: string) =>
+        tokenRequest(h, { grant_type: "refresh_token", refresh_token: token, client_id: client.client_id });
+
+      const secondRes = await refresh(first.refresh_token);
+      expect(secondRes.status).toBe(200);
+      const second = (await secondRes.json()) as Record<string, any>;
+      expect(second.refresh_token).not.toBe(first.refresh_token);
+      expect((await mcp(h, second.access_token, "tools/list")).status).toBe(200);
+
+      // Token A again, after it was swapped for B: someone else has a copy.
+      const replay = await refresh(first.refresh_token);
+      expect(replay.status).toBe(400);
+      expect((await replay.json()).error).toBe("invalid_grant");
+
+      expect((await mcp(h, second.access_token, "tools/list")).status).toBe(401);
+      expect((await (await refresh(second.refresh_token)).json()).error).toBe("invalid_grant");
+      const { devices } = (await (
+        await h.app.request(`${ORIGIN}/api/mobile/devices`, { headers: { Authorization: "Bearer mobile-jwt" } })
+      ).json()) as { devices: Array<Record<string, any>> };
+      expect(devices.find((entry) => entry.deviceLabel === "ChatGPT (chatgpt.com)")).toBeUndefined();
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("takes an authorization code once, on every server instance, and ends the connection on replay", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { verifier, challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const exchange = {
+        grant_type: "authorization_code",
+        code: redirect.searchParams.get("code")!,
+        redirect_uri: REDIRECT,
+        client_id: client.client_id,
+        code_verifier: verifier,
+      };
+      const tokens = (await (await tokenRequest(h, exchange)).json()) as Record<string, any>;
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(200);
+
+      const replay = await tokenRequest(h, exchange);
+      expect((await replay.json()).error).toBe("invalid_grant");
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+      const refreshed = await tokenRequest(h, {
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        client_id: client.client_id,
+      });
+      expect((await refreshed.json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("lets a refresh token from before rotation be traded once", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const keys = new ConnectorKeys(CSRF_KEY);
+      const code = keys.openCode(redirect.searchParams.get("code"), Date.parse("2026-11-25T07:00:30.000Z"))!;
+      const legacy = keys.seal("refresh", {
+        sessionToken: code.sessionToken,
+        clientId: code.clientId,
+        resource: code.resource,
+        scope: code.scope,
+        n: "legacy",
+      });
+      const refresh = (token: string) =>
+        tokenRequest(h, { grant_type: "refresh_token", refresh_token: token, client_id: client.client_id });
+
+      const upgraded = await refresh(legacy);
+      expect(upgraded.status).toBe(200);
+      const tokens = (await upgraded.json()) as Record<string, any>;
+
+      expect((await (await refresh(legacy)).json()).error).toBe("invalid_grant");
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("names Claude by its return address and finishes Claude's sign-in", async () => {
     const h = harness();
     try {
@@ -532,6 +643,37 @@ describe("Gradey as an MCP server for AI assistants", () => {
       const list = await mcp(h, ((await refreshed.json()) as Record<string, any>).access_token, "tools/list");
       expect(list.status).toBe(200);
       expect(((await list.json()) as Record<string, any>).result.tools.length).toBeGreaterThan(0);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("never lets an unknown return address borrow a known assistant's name", async () => {
+    const h = harness();
+    try {
+      const impostorRedirect = "https://example.org/cb";
+      for (const clientName of ["Claude", "ChatGPT", "C l a u d e", "Cl4ude Desktop", "Ｃｈａｔ GPT", "Gradey AI"]) {
+        const client = await register(h, { client_name: clientName, redirect_uris: [impostorRedirect] });
+        const { challenge } = pkce();
+        const completed = await connect(h, client.client_id, challenge, {
+          redirect: impostorRedirect,
+          name: "AI assistant",
+          host: "example.org",
+          verified: false,
+        });
+        expect(completed.status).toBe(200);
+      }
+
+      const lookalike = "https://claude.ai.example.org/cb";
+      const client = await register(h, { client_name: "Notes Helper", redirect_uris: [lookalike] });
+      const { challenge } = pkce();
+      const completed = await connect(h, client.client_id, challenge, {
+        redirect: lookalike,
+        name: "Notes Helper",
+        host: "claude.ai.example.org",
+        verified: false,
+      });
+      expect(completed.status).toBe(200);
     } finally {
       h.cleanup();
     }
@@ -595,6 +737,31 @@ describe("Gradey as an MCP server for AI assistants", () => {
     }
   });
 
+  it("never redirects to a self-registered client's address before the user approves", async () => {
+    const h = harness();
+    try {
+      const client = await register(h, { redirect_uris: ["https://phish.example/login"] });
+      const { challenge } = pkce();
+      for (const extra of <Record<string, string>[]>[
+        { response_type: "token" },
+        { code_challenge_method: "plain" },
+        { code_challenge: "short" },
+        { state: "x".repeat(1025) },
+        { resource: "https://other.example/mcp" },
+      ]) {
+        const response = await h.app.request(
+          authorizeUrl(client.client_id, challenge, { redirect_uri: "https://phish.example/login", ...extra }),
+        );
+        expect(response.status).toBe(400);
+        expect(response.headers.get("Location")).toBeNull();
+        expect(response.headers.get("Content-Type")).toContain("text/html");
+        expect(await response.text()).toContain("Gradey can't connect this app");
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("checks the client, its redirect address, PKCE and its secret", async () => {
     const h = harness();
     try {
@@ -609,13 +776,15 @@ describe("Gradey as an MCP server for AI assistants", () => {
       expect(elsewhere.headers.get("Location")).toBeNull();
 
       const noPkce = await h.app.request(authorizeUrl(client.client_id, challenge, { code_challenge_method: "plain" }));
-      expect(noPkce.status).toBe(302);
-      expect(new URL(noPkce.headers.get("Location")!).searchParams.get("error")).toBe("invalid_request");
+      expect(noPkce.status).toBe(400);
+      expect(noPkce.headers.get("Location")).toBeNull();
+      expect(await noPkce.text()).toContain("PKCE with S256 is required");
 
       const otherResource = await h.app.request(
         authorizeUrl(client.client_id, challenge, { resource: "https://other.example/mcp" }),
       );
-      expect(new URL(otherResource.headers.get("Location")!).searchParams.get("error")).toBe("invalid_target");
+      expect(otherResource.status).toBe(400);
+      expect(otherResource.headers.get("Location")).toBeNull();
 
       const badRedirect = await h.app.request(`${ORIGIN}/api/oauth/register`, {
         method: "POST",
@@ -650,5 +819,23 @@ describe("Gradey as an MCP server for AI assistants", () => {
     } finally {
       h.cleanup();
     }
+  });
+});
+
+describe("connector refresh tokens", () => {
+  const keys = new ConnectorKeys(CSRF_KEY);
+  const grant = { sessionToken: "session", clientId: "client", resource: `${ORIGIN}/mcp`, scope: "school:read" };
+  const jti = "AAAAAAAAAAAAAAAAAAAAAA";
+
+  it("carry a jti and expire", () => {
+    const issuedAt = Date.parse("2026-11-25T07:00:00.000Z");
+    const token = keys.issueRefreshToken(grant, jti, issuedAt);
+    expect(keys.openRefreshToken(token, issuedAt + REFRESH_TOKEN_TTL_MS - 1)).toMatchObject({ ...grant, jti });
+    expect(keys.openRefreshToken(token, issuedAt + REFRESH_TOKEN_TTL_MS)).toBeNull();
+  });
+
+  it("reject a jti without an expiry", () => {
+    const token = keys.seal("refresh", { ...grant, jti });
+    expect(keys.openRefreshToken(token, Date.now())).toBeNull();
   });
 });

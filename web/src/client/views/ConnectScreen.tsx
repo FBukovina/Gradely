@@ -26,6 +26,7 @@ type Phase =
 interface ClientInfo {
   name: string;
   host: string;
+  verified: boolean;
 }
 
 export function ConnectScreen() {
@@ -251,6 +252,12 @@ export function ConnectScreen() {
                   <span>{t("connect.step3", { host: client?.host || clientName })}</span>
                 </li>
               </ol>
+              {client && !client.verified && (
+                <div className="connect-notice connect-unverified" role="alert" data-testid="connect-unverified">
+                  <Icon name="alert-circle" size={16} />
+                  <span>{t("connect.unverified", { host: client.host })}</span>
+                </div>
+              )}
               <div className="auth-links">
                 {qrPayload && (phase === "pending" || phase === "scanned") && (
                   <a className="plain-brand-link" href={qrPayload} data-testid="connect-open-app">

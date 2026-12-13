@@ -49,6 +49,7 @@ function fakeGateway() {
       "read-secret": { secret: { provider: "bakalari", accessToken: "a" } },
       "update-secret": { updated: true },
       "touch-session": { ok: true },
+      "rotate-connector-refresh": { rotated: true },
       "revoke-session": { revoked: true },
       "list-user-devices": { devices: [] },
       "revoke-user-session": { revoked: true },
@@ -82,6 +83,7 @@ describe("gateway store proofs", () => {
     await store.readSessionProviderSecret(record);
     await store.updateSessionProviderSecret(record, { provider: "bakalari", accessToken: "b" });
     await store.touchSessionActivity(record);
+    await store.rotateConnectorRefreshToken(record, { presentedJtiHash: null, nextJtiHash: "a".repeat(64) });
     await store.exportUserData(record);
     await store.revokeSessionByBrowser(record, "browser_logout");
 
@@ -90,6 +92,7 @@ describe("gateway store proofs", () => {
       "read-secret",
       "update-secret",
       "touch-session",
+      "rotate-connector-refresh",
       "export-user-data",
       "revoke-session",
     ]);

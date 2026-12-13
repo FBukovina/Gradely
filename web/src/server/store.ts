@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { CONNECTOR_USER_AGENT_FAMILY } from "./connector/tokens.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   GradeyAccountHubResponse,
@@ -41,6 +42,8 @@ import {
   sanitizeProviderSecret,
   sha256Hex,
 } from "./security.ts";
+
+import { connectorChallengeDetails } from "./connector/tokens.ts";
 
 export const QR_CHALLENGE_TTL_MS = 60_000;
 export const MAX_QR_FAILED_ATTEMPTS = 5;
@@ -305,6 +308,17 @@ export interface WebDeviceStore {
     payload: Record<string, unknown>,
   ): Promise<void>;
   touchSessionActivity(session: StoredWebSession, now?: Date): Promise<void>;
+  /**
+   * Moves an AI connector session's refresh token jti hash from
+   * `presentedJtiHash` (null for the authorization code, or for a refresh
+   * token issued before rotation) to `nextJtiHash`, atomically. Any other
+   * value means an old refresh token or code was replayed: the session is
+   * revoked and false returned.
+   */
+  rotateConnectorRefreshToken(
+    session: StoredWebSession,
+    params: { presentedJtiHash: string | null; nextJtiHash: string; now?: Date },
+  ): Promise<boolean>;
   listDevicesForUser(owner: SessionOwner, now?: Date): Promise<LinkedWebDevice[]>;
   revokeSessionByBrowser(session: StoredWebSession, reason?: string, now?: Date): Promise<void>;
   revokeSessionForUser(
@@ -580,6 +594,11 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     }
     try {
       this.db.exec("ALTER TABLE web_sessions ADD COLUMN browser_key_hash TEXT");
+    } catch {
+      // Already there.
+    }
+    try {
+      this.db.exec("ALTER TABLE web_sessions ADD COLUMN connector_refresh_jti_hash TEXT");
     } catch {
       // Already there.
     }
@@ -874,6 +893,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       deviceLabel: challenge.deviceLabel,
       createdAt: challenge.createdAt,
       expiresAt: challenge.expiresAt,
+      ...connectorChallengeDetails(challenge),
     };
   }
 
@@ -1364,6 +1384,25 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
     this.db
       .prepare("UPDATE web_sessions SET last_active_at = ? WHERE id = ?")
       .run(now.toISOString(), sessionId);
+  }
+
+  async rotateConnectorRefreshToken(
+    session: StoredWebSession,
+    params: { presentedJtiHash: string | null; nextJtiHash: string; now?: Date },
+  ): Promise<boolean> {
+    const now = params.now ?? new Date();
+    const result = this.db
+      .prepare(
+        `UPDATE web_sessions SET connector_refresh_jti_hash = ?
+         WHERE id = ? AND user_agent_family = ? AND revoked_at IS NULL
+           AND connector_refresh_jti_hash IS ?`,
+      )
+      .run(params.nextJtiHash, session.id, CONNECTOR_USER_AGENT_FAMILY, params.presentedJtiHash);
+    if (Number(result.changes) === 1) return true;
+    if (this.revokeSessionInternal(session.id, "connector_refresh_reuse", now.toISOString())) {
+      this.events.emitSession({ sessionId: session.id, type: "revoked", reason: "connector_refresh_reuse" });
+    }
+    return false;
   }
 
   async listDevicesForUser(owner: SessionOwner, now: Date = new Date()): Promise<LinkedWebDevice[]> {
@@ -2237,6 +2276,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       deviceLabel: updated.deviceLabel,
       createdAt: updated.createdAt,
       expiresAt: updated.expiresAt,
+      ...connectorChallengeDetails(updated),
     };
   }
 
@@ -2655,6 +2695,27 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .is("revoked_at", null);
   }
 
+  async rotateConnectorRefreshToken(
+    session: StoredWebSession,
+    params: { presentedJtiHash: string | null; nextJtiHash: string; now?: Date },
+  ): Promise<boolean> {
+    let query = this.supabase
+      .from("web_sessions")
+      .update({ connector_refresh_jti_hash: params.nextJtiHash })
+      .eq("id", session.id)
+      .eq("user_id", session.userId)
+      .eq("user_agent_family", CONNECTOR_USER_AGENT_FAMILY)
+      .is("revoked_at", null);
+    query = params.presentedJtiHash === null
+      ? query.is("connector_refresh_jti_hash", null)
+      : query.eq("connector_refresh_jti_hash", params.presentedJtiHash);
+    const { data, error } = await query.select("id").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (data) return true;
+    await this.revokeSessionForUser(sessionOwner(session), session.id, "connector_refresh_reuse");
+    return false;
+  }
+
   async listDevicesForUser(owner: SessionOwner, now: Date = new Date()): Promise<LinkedWebDevice[]> {
     const userId = owner.userId;
     const { data, error } = await this.supabase
@@ -2886,6 +2947,24 @@ export class SupabaseEdgeWebDeviceStore implements WebDeviceStore {
 
   async touchSessionActivity(session: StoredWebSession): Promise<void> {
     await this.invoke("touch-session", this.sessionProof(session));
+  }
+
+  async rotateConnectorRefreshToken(
+    session: StoredWebSession,
+    params: { presentedJtiHash: string | null; nextJtiHash: string },
+  ): Promise<boolean> {
+    const res = await this.invoke<{ rotated?: boolean }>("rotate-connector-refresh", {
+      ...this.sessionProof(session),
+      presentedJtiHash: params.presentedJtiHash,
+      nextJtiHash: params.nextJtiHash,
+    });
+    if (typeof res?.rotated !== "boolean") {
+      throw new Error("Gateway does not support rotate-connector-refresh");
+    }
+    if (!res.rotated) {
+      this.events.emitSession({ sessionId: session.id, type: "revoked", reason: "connector_refresh_reuse" });
+    }
+    return res.rotated;
   }
 
   async listDevicesForUser(owner: SessionOwner): Promise<LinkedWebDevice[]> {

@@ -133,16 +133,17 @@ struct OnboardingAccountStep: View {
 
     private func signInForUITesting() {
         Task {
-            if await viewModel.signInWithApple(identityToken: "ui-test", nonce: nil, fullName: nil) {
+            if await viewModel.signInWithApple(identityToken: "ui-test", nonce: "ui-test", fullName: nil) {
                 onSignedIn()
             }
         }
     }
 
-    private func handleAppleResult(_ result: Result<ASAuthorization, Error>) {
+    private func handleAppleResult(_ result: Result<ASAuthorization, Error>, nonce: AppleSignInNonce?) {
         switch result {
         case .success(let authorization):
-            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+            guard let nonce,
+                  let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let tokenData = credential.identityToken,
                   let token = String(data: tokenData, encoding: .utf8)
             else {
@@ -158,7 +159,7 @@ struct OnboardingAccountStep: View {
             Task {
                 if await viewModel.signInWithApple(
                     identityToken: token,
-                    nonce: nil,
+                    nonce: nonce.rawValue,
                     fullName: fullName.isEmpty ? nil : fullName
                 ) {
                     onSignedIn()

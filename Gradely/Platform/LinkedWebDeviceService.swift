@@ -61,8 +61,15 @@ struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
     let deviceLabel: String
     let createdAt: Date
     let expiresAt: Date
+    /// AI connectors only: the host the authorization code goes to once approved.
+    var connectorHost: String? = nil
+    /// AI connectors only: true when Gradey knows that host's assistant.
+    var connectorVerified: Bool? = nil
 
     var id: String { challengeID }
+
+    var isConnector: Bool { connectorHost != nil }
+    var isUnverifiedConnector: Bool { isConnector && connectorVerified != true }
 
     enum CodingKeys: String, CodingKey {
         case challengeID = "challengeId"
@@ -71,6 +78,8 @@ struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
         case deviceLabel
         case createdAt
         case expiresAt
+        case connectorHost
+        case connectorVerified
     }
 }
 

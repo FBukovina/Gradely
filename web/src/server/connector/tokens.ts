@@ -11,13 +11,16 @@ import {
 // Everything an AI connector (ChatGPT, Claude, ...) holds is sealed by this
 // server: the client id it registered, the authorization request while the
 // user scans the QR code, the authorization code, and the access and refresh
-// tokens. Nothing is stored for them; the web session the phone approved is
-// the only state, and revoking it in Linked devices ends the connector.
+// tokens. The web session the phone approved is the only state: it is the
+// refresh token family, it holds the jti of the one refresh token that may be
+// used next, and revoking it in Linked devices ends the connector.
 
 export const CONNECTOR_SCOPE = "school:read";
 export const AUTHORIZATION_REQUEST_TTL_MS = 15 * 60 * 1000;
 export const AUTHORIZATION_CODE_TTL_MS = 2 * 60 * 1000;
 export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
+/** Same as the web session's idle lifetime; every refresh starts it again. */
+export const REFRESH_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /** Connector sessions present this instead of a browser's user agent. */
 export const CONNECTOR_USER_AGENT_FAMILY = "connector:desktop";
 
@@ -72,6 +75,12 @@ export interface CodeClaims extends GrantClaims {
 
 export interface AccessClaims extends GrantClaims {
   exp: number;
+}
+
+export interface RefreshClaims extends GrantClaims {
+  /** Null only for refresh tokens issued before rotation existed. */
+  jti: string | null;
+  exp: number | null;
 }
 
 export class ConnectorKeys {
@@ -133,7 +142,7 @@ export class ConnectorKeys {
       ...grant,
       redirectUri,
       codeChallenge,
-      jti: randomBytes(16).toString("base64url"),
+      jti: newConnectorJti(),
       exp: nowMs + AUTHORIZATION_CODE_TTL_MS,
     };
     return this.seal("code", claims);
@@ -160,14 +169,46 @@ export class ConnectorKeys {
     return claims;
   }
 
-  /** Refresh tokens last as long as the web session behind them. */
-  issueRefreshToken(grant: GrantClaims): string {
-    return this.seal("refresh", { ...grant, n: randomBytes(8).toString("base64url") });
+  /**
+   * A refresh token is good for one use: the session stores the hash of its
+   * jti (see connectorRefreshJtiHash) and the token endpoint swaps it for the
+   * next one, so a replayed token no longer matches and ends the session.
+   */
+  issueRefreshToken(grant: GrantClaims, jti: string, nowMs: number): string {
+    const claims: RefreshClaims = {
+      sessionToken: grant.sessionToken,
+      clientId: grant.clientId,
+      resource: grant.resource,
+      scope: grant.scope,
+      jti,
+      exp: nowMs + REFRESH_TOKEN_TTL_MS,
+    };
+    return this.seal("refresh", claims);
   }
 
-  openRefreshToken(value: unknown): GrantClaims | null {
-    const claims = this.unseal<GrantClaims>("refresh", value);
-    return claims && isGrant(claims) ? claims : null;
+  openRefreshToken(value: unknown, nowMs: number): RefreshClaims | null {
+    const claims = this.unseal<Partial<RefreshClaims>>("refresh", value);
+    if (!claims || !isGrant(claims)) return null;
+    const grant = {
+      sessionToken: claims.sessionToken!,
+      clientId: claims.clientId!,
+      resource: claims.resource!,
+      scope: claims.scope!,
+    };
+    if (claims.jti === undefined && claims.exp === undefined) {
+      // Issued before rotation: it may be traded once, while the session has
+      // no current jti yet, and never after.
+      return { ...grant, jti: null, exp: null };
+    }
+    if (
+      typeof claims.jti !== "string" ||
+      !isValidJti(claims.jti) ||
+      typeof claims.exp !== "number" ||
+      claims.exp <= nowMs
+    ) {
+      return null;
+    }
+    return { ...grant, jti: claims.jti, exp: claims.exp };
   }
 
   // MARK: - Stateless client registration (RFC 7591)
@@ -242,6 +283,19 @@ export class ConnectorKeys {
   private mac(value: string): string {
     return createHmac("sha256", this.clientKey).update(value, "utf8").digest("base64url");
   }
+}
+
+export function newConnectorJti(): string {
+  return randomBytes(16).toString("base64url");
+}
+
+function isValidJti(value: string): boolean {
+  return /^[A-Za-z0-9_-]{22}$/.test(value);
+}
+
+/** What the session stores for a refresh token: never the jti itself. */
+export function connectorRefreshJtiHash(jti: string): string {
+  return createHash("sha256").update(`gradey-connector-refresh:${jti}`, "utf8").digest("hex");
 }
 
 function isGrant(value: Partial<GrantClaims>): boolean {
@@ -352,9 +406,79 @@ const KNOWN_ASSISTANT_HOSTS: Record<string, string> = {
   "chat.openai.com": "ChatGPT",
 };
 
-/** The name the consent page, the phone and Linked devices show for a client. */
-export function connectorDisplayName(clientName: string, redirectUri: string): string {
-  return KNOWN_ASSISTANT_HOSTS[redirectHost(redirectUri)] ?? clientName;
+/** What the phone shows under a connector whose redirect host we know. */
+export const CONNECTOR_OS_NAME = "AI connector";
+/** What the phone shows under any other connector, so the name alone never vouches for it. */
+export const UNVERIFIED_CONNECTOR_OS_NAME = "Unverified AI connector";
+export const UNVERIFIED_CONNECTOR_NAME = "AI assistant";
+
+/**
+ * Names only a known assistant host may carry. Matched against the client
+ * name folded to ASCII letters, so "C l a u d e", "ChatGPT™" or "Cl4ude"
+ * count too.
+ */
+const RESERVED_NAME_FRAGMENTS = ["claude", "anthropic", "chatgpt", "openai", "gpt", "gradey", "gradely"];
+
+const LOOKALIKE_DIGITS: Record<string, string> = {
+  "0": "o",
+  "1": "l",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "@": "a",
+  "$": "s",
+  "|": "l",
+};
+
+export function impersonatesKnownAssistant(name: string): boolean {
+  const folded = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[013457@$|]/g, (char) => LOOKALIKE_DIGITS[char] ?? char)
+    .replace(/[^a-z]/g, "");
+  const variants = [folded, folded.replace(/i/g, "l"), folded.replace(/l/g, "i")];
+  return variants.some((variant) => RESERVED_NAME_FRAGMENTS.some((fragment) => variant.includes(fragment)));
+}
+
+export interface ConnectorIdentity {
+  /** The name the consent page, the phone and Linked devices show. */
+  name: string;
+  /** Where the authorization code goes once the user approves. */
+  host: string;
+  /** True only when the redirect host belongs to an assistant we know. */
+  verified: boolean;
+}
+
+/**
+ * Who the user is about to hand their school data to. A known host gets its
+ * assistant's name; any other client keeps its own name unless it borrows a
+ * known assistant's, and is marked unverified either way.
+ */
+export function connectorIdentity(clientName: string, redirectUri: string): ConnectorIdentity {
+  const host = redirectHost(redirectUri);
+  const known = KNOWN_ASSISTANT_HOSTS[host];
+  if (known) return { name: known, host, verified: true };
+  const name = impersonatesKnownAssistant(clientName) ? UNVERIFIED_CONNECTOR_NAME : clientName;
+  return { name, host, verified: false };
+}
+
+/**
+ * The redirect host and verification of a connector challenge, for the
+ * phone's approval sheet. Null for ordinary browser challenges.
+ */
+export function connectorChallengeDetails(challenge: {
+  userAgentFamily: string;
+  osName: string;
+  deviceLabel: string;
+}): { connectorHost: string; connectorVerified: boolean } | null {
+  if (challenge.userAgentFamily !== CONNECTOR_USER_AGENT_FAMILY) return null;
+  const host = /\(([^()\s]+)\)$/.exec(challenge.deviceLabel)?.[1] ?? "";
+  return {
+    connectorHost: host,
+    connectorVerified: challenge.osName === CONNECTOR_OS_NAME && host in KNOWN_ASSISTANT_HOSTS,
+  };
 }
 
 function isLoopbackHost(hostname: string): boolean {

@@ -45,11 +45,53 @@ enum GradeyFunctionError: LocalizedError, Equatable {
 
 protocol DevicePushTokenClient: GradeyAccountSettingsClient {
     func registerDeviceToken(_ token: String, platform: String, environment: String, gradeySession: GradeyAuthSession) async throws
-    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession) async throws
+    /// Without a session the server drops the registration on the token alone:
+    /// only this device knows it.
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession?) async throws
 }
 
 extension DevicePushTokenClient {
-    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession) async throws {}
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession?) async throws {}
+}
+
+/// Push tokens whose server registration could not be removed at sign-out
+/// (offline, expired Gradey ID session). Kept in the Keychain and retried.
+struct PendingPushUnregistrationStore {
+    private let keychain: KeychainClient
+    private let account = "gradey.push.pendingUnregistrations"
+
+    init(keychain: KeychainClient = .live()) {
+        self.keychain = keychain
+    }
+
+    func tokens() -> [String] {
+        guard
+            let data = try? keychain.read(account: account),
+            let tokens = try? JSONDecoder().decode([String].self, from: data)
+        else {
+            return []
+        }
+        return tokens
+    }
+
+    func insert(_ token: String) {
+        var tokens = tokens()
+        guard !tokens.contains(token) else { return }
+        tokens.append(token)
+        save(tokens)
+    }
+
+    func remove(_ token: String) {
+        save(tokens().filter { $0 != token })
+    }
+
+    private func save(_ tokens: [String]) {
+        if tokens.isEmpty {
+            try? keychain.delete(account: account)
+        } else if let data = try? JSONEncoder().encode(tokens) {
+            try? keychain.save(data, account: account)
+        }
+    }
 }
 
 enum NotificationAuthorizationStatus: Equatable, Sendable {
@@ -75,8 +117,11 @@ final class PushRegistrationService: NotificationAuthorizing {
     private var client: (any DevicePushTokenClient)?
     private var authClient: (any GradeyAuthClient)?
     private var pendingDeviceToken: Data?
+    private let pendingUnregistrations: PendingPushUnregistrationStore
 
-    private init() {}
+    private init(pendingUnregistrations: PendingPushUnregistrationStore = PendingPushUnregistrationStore()) {
+        self.pendingUnregistrations = pendingUnregistrations
+    }
 
     func configure(
         client: any DevicePushTokenClient,
@@ -117,6 +162,7 @@ final class PushRegistrationService: NotificationAuthorizing {
     }
 
     func refreshRegistrationIfAuthorized() async {
+        await retryPendingUnregistrations()
         guard await authorizationStatus() == .authorized else { return }
         registerForRemoteNotifications()
         if let pendingDeviceToken {
@@ -126,6 +172,9 @@ final class PushRegistrationService: NotificationAuthorizing {
 
     func handleDeviceToken(_ data: Data) async {
         pendingDeviceToken = data
+        // A token left registered by an earlier offline sign-out goes first, so
+        // it cannot remove the registration made below.
+        await retryPendingUnregistrations()
         guard
             let client,
             let authClient,
@@ -157,15 +206,29 @@ final class PushRegistrationService: NotificationAuthorizing {
     /// Call before the Gradey ID session is cleared. Without it the server keeps
     /// sending the signed-out account's new marks to this device's lock screen.
     func unregisterCurrentDevice() async {
-        guard
-            let pendingDeviceToken,
-            let client,
-            let authClient,
-            let session = try? await authClient.validSession()
-        else {
-            return
+        // Stop delivery on the device itself first; this needs no network. APNs
+        // then reports the token as unregistered and the server invalidates it.
+        unregisterForRemoteNotifications()
+        guard let deviceToken = pendingDeviceToken else { return }
+        pendingDeviceToken = nil
+
+        // Persist before trying, so a failure or a killed app retries on next launch.
+        pendingUnregistrations.insert(Self.hexToken(deviceToken))
+        await retryPendingUnregistrations()
+    }
+
+    private func retryPendingUnregistrations() async {
+        let tokens = pendingUnregistrations.tokens()
+        guard !tokens.isEmpty, let client else { return }
+        let session = try? await authClient?.validSession()
+        for token in tokens {
+            do {
+                try await client.unregisterDeviceToken(token, gradeySession: session)
+                pendingUnregistrations.remove(token)
+            } catch {
+                // Kept for the next launch or registration.
+            }
         }
-        try? await client.unregisterDeviceToken(Self.hexToken(pendingDeviceToken), gradeySession: session)
     }
 
     private static func hexToken(_ data: Data) -> String {
@@ -173,10 +236,21 @@ final class PushRegistrationService: NotificationAuthorizing {
     }
 
     private func registerForRemoteNotifications() {
+        // Signed out, this device must not get pushes back: a registration the
+        // server still holds would deliver the previous account's marks.
+        guard (try? authClient?.bootstrapSession()) != nil else { return }
         #if os(iOS)
         UIApplication.shared.registerForRemoteNotifications()
         #elseif os(macOS)
         NSApplication.shared.registerForRemoteNotifications()
+        #endif
+    }
+
+    private func unregisterForRemoteNotifications() {
+        #if os(iOS)
+        UIApplication.shared.unregisterForRemoteNotifications()
+        #elseif os(macOS)
+        NSApplication.shared.unregisterForRemoteNotifications()
         #endif
     }
 
@@ -252,7 +326,7 @@ final class SupabaseDevicePushTokenClient: DevicePushTokenClient {
         )
     }
 
-    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession) async throws {
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession?) async throws {
         _ = try await sendData(
             function: "register-device",
             method: "DELETE",
@@ -313,14 +387,17 @@ final class SupabaseDevicePushTokenClient: DevicePushTokenClient {
     private func sendData<Body: Encodable>(
         function: String,
         method: String,
-        gradeySession: GradeyAuthSession,
+        gradeySession: GradeyAuthSession?,
         body: Body?
     ) async throws -> Data {
         guard let configuration else { throw GradeyAuthError.notConfigured }
         var request = URLRequest(url: configuration.url.appending(path: "functions/v1/\(function)"))
         request.httpMethod = method
         request.setValue(configuration.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue(gradeySession.authorizationHeader, forHTTPHeaderField: "Authorization")
+        request.setValue(
+            gradeySession?.authorizationHeader ?? "Bearer \(configuration.anonKey)",
+            forHTTPHeaderField: "Authorization"
+        )
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -376,6 +453,8 @@ private struct NotificationPreferencesResponse: Decodable {
 
 final class MockDevicePushTokenClient: DevicePushTokenClient {
     private(set) var registeredTokens: [String] = []
+    private(set) var unregisteredTokens: [String] = []
+    var unregisterError: Error?
     private(set) var preferences: NotificationPreferences?
     private(set) var didRequestDataExport = false
     private(set) var didDeleteAccount = false
@@ -409,6 +488,11 @@ final class MockDevicePushTokenClient: DevicePushTokenClient {
 
     func registerDeviceToken(_ token: String, platform: String, environment: String, gradeySession: GradeyAuthSession) async throws {
         registeredTokens.append(token)
+    }
+
+    func unregisterDeviceToken(_ token: String, gradeySession: GradeyAuthSession?) async throws {
+        if let unregisterError { throw unregisterError }
+        unregisteredTokens.append(token)
     }
 
     func fetchAccountSettings(gradeySession: GradeyAuthSession) async throws -> GradeyAccountSettingsSnapshot {

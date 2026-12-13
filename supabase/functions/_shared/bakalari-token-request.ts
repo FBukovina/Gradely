@@ -6,6 +6,7 @@ import {
   ProviderAuthenticationError,
 } from "./bakalari-provider-session.ts";
 import { readLimitedText } from "./provider-response.ts";
+import { providerFetch } from "./provider-url.ts";
 
 const BAKALARI_ACCEPT_LANGUAGE = "cs-CZ";
 
@@ -13,7 +14,7 @@ export async function requestBakalariTokens(
   baseURL: string,
   fields: Record<string, string>,
   signal: AbortSignal,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = providerFetch,
 ): Promise<BakalariTokenResponse> {
   const body = new URLSearchParams({ client_id: "ANDR", ...fields });
   const response = await fetchImpl(new URL("api/login", baseURL).toString(), {

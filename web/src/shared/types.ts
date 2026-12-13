@@ -238,7 +238,8 @@ export interface QRChallengeCreateResponse {
 
 /** The /connect page's QR challenge for an AI assistant. */
 export interface ConnectStartResponse extends QRChallengeCreateResponse {
-  client: { name: string; host: string };
+  /** verified is false when Gradey doesn't know the host the code goes to. */
+  client: { name: string; host: string; verified: boolean };
 }
 
 export interface QRChallengeStatusResponse {
@@ -256,6 +257,10 @@ export interface MobileChallengePreview {
   deviceLabel: string;
   createdAt: string;
   expiresAt: string;
+  /** AI connectors only: the host the authorization code goes to. */
+  connectorHost?: string;
+  /** AI connectors only: true when that host belongs to an assistant Gradey knows. */
+  connectorVerified?: boolean;
 }
 
 export interface LinkedWebDevice {

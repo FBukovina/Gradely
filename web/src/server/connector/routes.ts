@@ -24,13 +24,16 @@ import {
   ACCESS_TOKEN_TTL_MS,
   AUTHORIZATION_REQUEST_TTL_MS,
   ConnectorKeys,
+  connectorRefreshJtiHash,
   isValidCodeChallenge,
+  newConnectorJti,
   normalizeRedirectUris,
   parseClientAuthMethod,
-  connectorDisplayName,
-  redirectHost,
+  CONNECTOR_OS_NAME,
+  connectorIdentity,
   redirectUriMatches,
   sanitizeClientName,
+  UNVERIFIED_CONNECTOR_OS_NAME,
   verifyPkce,
   type AuthorizationRequest,
   type ConnectorClient,
@@ -83,8 +86,6 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const completeLimiter = new SlidingWindowRateLimiter(30, 60_000);
   const tokenLimiter = new SlidingWindowRateLimiter(60, 60_000);
   const mcpLimiter = new SlidingWindowRateLimiter(120, 60_000);
-  // Best effort on one instance: codes are also short-lived and PKCE-bound.
-  const usedCodes = new Map<string, number>();
 
   const originFor = (c: Context): string => {
     if (options.publicOrigin) return options.publicOrigin.replace(/\/+$/, "");
@@ -243,29 +244,23 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       return authorizePage(c, 400, "The return address doesn't match what this app registered.");
     }
 
-    const fail = (error: string, description: string) =>
-      c.redirect(
-        withParams(redirectUri, {
-          error,
-          error_description: description,
-          state: query.state,
-          iss: originFor(c),
-        }),
-        302,
-      );
+    // Nothing here has been approved yet and anyone can register a client
+    // with any https redirect URI, so errors before consent stay on a Gradey
+    // page instead of redirecting (RFC 9700, section 4.11.2).
+    const fail = (description: string) => authorizePage(c, 400, description);
 
     if (query.response_type !== "code") {
-      return fail("unsupported_response_type", "Only the authorization code flow is supported");
+      return fail("Only the authorization code flow is supported");
     }
     if (query.code_challenge_method !== "S256" || !isValidCodeChallenge(query.code_challenge)) {
-      return fail("invalid_request", "PKCE with S256 is required");
+      return fail("PKCE with S256 is required");
     }
     if (query.state && query.state.length > 1024) {
-      return fail("invalid_request", "state is too long");
+      return fail("state is too long");
     }
     const resource = resourceFor(c);
     if (query.resource && trimSlash(query.resource) !== resource) {
-      return fail("invalid_target", `The resource is ${resource}`);
+      return fail(`The resource is ${resource}`);
     }
 
     const request: AuthorizationRequest = {
@@ -305,8 +300,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       const opened = openRequest(body.request);
       if (!opened) return requestExpired(c);
       const { request, client } = opened;
-      const host = redirectHost(request.redirectUri);
-      const name = connectorDisplayName(client.name, request.redirectUri);
+      const { name, host, verified } = connectorIdentity(client.name, request.redirectUri);
 
       const qrSecret = generateOpaqueToken(32);
       const browserSecret = generateOpaqueToken(32);
@@ -315,7 +309,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         browserBindingHash: sha256Hex(browserSecret),
         userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
         browserName: name,
-        osName: "AI connector",
+        osName: verified ? CONNECTOR_OS_NAME : UNVERIFIED_CONNECTOR_OS_NAME,
         deviceLabel: host ? `${name} (${host})` : name,
         ipHash,
         now,
@@ -333,7 +327,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       );
 
       return c.json({
-        client: { name, host },
+        client: { name, host, verified },
         challengeId: challenge.id,
         qrPayload: `gradey://pair?v=1&c=${encodeURIComponent(challenge.id)}&t=${encodeURIComponent(qrSecret)}`,
         expiresAt: challenge.expiresAt,
@@ -454,6 +448,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       }
 
       let grant: GrantClaims;
+      let presentedJti: string | null;
       if (params.grant_type === "authorization_code") {
         const code = keys.openCode(params.code, nowMs);
         if (!code || code.clientId !== client.clientId) {
@@ -469,21 +464,20 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         if (params.resource && trimSlash(params.resource) !== code.resource) {
           return withCors(tokenError(c, "invalid_target", "Unknown resource"));
         }
-        for (const [jti, exp] of usedCodes) if (exp <= nowMs) usedCodes.delete(jti);
-        if (usedCodes.has(code.jti)) {
-          return withCors(tokenError(c, "invalid_grant", "The code was already used"));
-        }
-        usedCodes.set(code.jti, code.exp);
         grant = { sessionToken: code.sessionToken, clientId: code.clientId, resource: code.resource, scope: code.scope };
+        // Each approval makes a new session with one code, so the code is
+        // used once the session holds a refresh token jti.
+        presentedJti = null;
       } else if (params.grant_type === "refresh_token") {
-        const refresh = keys.openRefreshToken(params.refresh_token);
+        const refresh = keys.openRefreshToken(params.refresh_token, nowMs);
         if (!refresh || refresh.clientId !== client.clientId) {
           return withCors(tokenError(c, "invalid_grant", "The refresh token is invalid"));
         }
         if (params.resource && trimSlash(params.resource) !== refresh.resource) {
           return withCors(tokenError(c, "invalid_target", "Unknown resource"));
         }
-        grant = refresh;
+        grant = { sessionToken: refresh.sessionToken, clientId: refresh.clientId, resource: refresh.resource, scope: refresh.scope };
+        presentedJti = refresh.jti;
       } else {
         return withCors(tokenError(c, "unsupported_grant_type", "Use authorization_code or refresh_token"));
       }
@@ -492,6 +486,19 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       if (!session || !isAllowedUser(session.userId)) {
         return withCors(tokenError(c, "invalid_grant", "This connection was removed in Gradey"));
       }
+      // A replayed code or refresh token means someone else holds it, so the
+      // store ends the whole connection (RFC 9700 4.14.2).
+      const nextJti = newConnectorJti();
+      const rotated = await store.rotateConnectorRefreshToken(session, {
+        presentedJtiHash: presentedJti === null ? null : connectorRefreshJtiHash(presentedJti),
+        nextJtiHash: connectorRefreshJtiHash(nextJti),
+        now,
+      });
+      if (!rotated) {
+        return withCors(
+          tokenError(c, "invalid_grant", "This grant was already used. Connect Gradey again."),
+        );
+      }
       await store.touchSessionActivity(session, now);
 
       return withCors(
@@ -499,7 +506,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
           access_token: keys.issueAccessToken(grant, nowMs),
           token_type: "Bearer",
           expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
-          refresh_token: keys.issueRefreshToken(grant),
+          refresh_token: keys.issueRefreshToken(grant, nextJti, nowMs),
           scope: grant.scope,
         }),
       );

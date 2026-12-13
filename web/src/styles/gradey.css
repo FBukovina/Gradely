@@ -345,6 +345,11 @@ select {
   color: var(--accent-orange);
 }
 
+.connect-unverified {
+  align-items: flex-start;
+  font-weight: 600;
+}
+
 .connect-footer {
   max-width: 1040px;
   width: 100%;

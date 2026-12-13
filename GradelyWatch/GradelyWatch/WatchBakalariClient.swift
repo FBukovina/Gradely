@@ -252,7 +252,7 @@ private extension WatchBakalariClient {
             ]
         )
         guard !response.url.path.contains("login"),
-              let root = firstJSONObject(in: response.text, containingKey: "dates"),
+              let root = try eduPageJSONObject(in: response.text, containingKey: "dates"),
               let dates = root["dates"] as? [String: Any]
         else {
             throw WatchBakalariError.phoneAuthenticationRequired
@@ -273,7 +273,13 @@ private extension WatchBakalariClient {
             request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
             request.httpBody = percentEncodedForm(form).data(using: .utf8)
         }
-        let (data, response) = try await urlSession.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await ProviderResponse.data(from: urlSession, for: request)
+        } catch ProviderResponseError.tooLarge {
+            throw WatchBakalariError.decoding("EduPage response is too large")
+        }
         guard let http = response as? HTTPURLResponse else { throw WatchBakalariError.invalidResponse }
         guard (200..<400).contains(http.statusCode) else { throw WatchBakalariError.httpStatus(http.statusCode, nil) }
         return (String(decoding: data, as: UTF8.self), http.url ?? url)
@@ -307,42 +313,12 @@ private extension WatchBakalariClient {
         return result
     }
 
-    func firstJSONObject(in text: String, containingKey key: String) -> [String: Any]? {
-        var cursor = text.startIndex
-        while let start = text[cursor...].firstIndex(of: "{") {
-            if let json = balancedJSONObject(in: text, from: start),
-               json.contains("\"\(key)\""),
-               let data = json.data(using: .utf8),
-               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               object[key] != nil {
-                return object
-            }
-            cursor = text.index(after: start)
-            if cursor >= text.endIndex { break }
+    func eduPageJSONObject(in text: String, containingKey key: String) throws -> [String: Any]? {
+        do {
+            return try ProviderResponse.firstJSONObject(in: text, containingKey: key)
+        } catch ProviderResponseError.pageTooComplex {
+            throw WatchBakalariError.decoding("EduPage page is too complex")
         }
-        return nil
-    }
-
-    func balancedJSONObject(in text: String, from start: String.Index) -> String? {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var index = start
-        while index < text.endIndex {
-            let c = text[index]
-            if inString {
-                if escaped { escaped = false }
-                else if c == "\\" { escaped = true }
-                else if c == "\"" { inString = false }
-            } else if c == "\"" { inString = true }
-            else if c == "{" { depth += 1 }
-            else if c == "}" {
-                depth -= 1
-                if depth == 0 { return String(text[start...index]) }
-            }
-            index = text.index(after: index)
-        }
-        return nil
     }
 
     func makeWatchTimetableResponse(dates: [String: Any]) -> WatchTimetableResponse {

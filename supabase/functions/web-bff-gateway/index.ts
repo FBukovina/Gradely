@@ -38,6 +38,9 @@ const ROTATED_TOKEN_GRACE_MS = 30 * 1000;
 const MAX_CONFIRM_CODE_ATTEMPTS = 5;
 // Same 30-day lifetime web-linked-devices gives a freshly approved session.
 const WEB_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Same as the web server's CONNECTOR_USER_AGENT_FAMILY.
+const CONNECTOR_USER_AGENT_FAMILY = "connector:desktop";
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function requireGatewaySecret(req: Request): Response | null {
@@ -771,6 +774,44 @@ Deno.serve(async (req) => {
         .eq("id", sessionId)
         .is("revoked_at", null);
       return json({ ok: true });
+    }
+
+    // One refresh token at a time for an AI connector: swap the stored jti
+    // hash only if the caller presents the current one (null before the
+    // authorization code is traded). Anything else is a replayed code or
+    // refresh token, so the connection ends.
+    if (action === "rotate-connector-refresh") {
+      const actor = await resolveActor(supabase, body, nowMs);
+      if (!actor?.sessionId) return json({ rotated: false });
+      const presented = body.presentedJtiHash;
+      const next = body.nextJtiHash;
+      if (
+        (presented !== null &&
+          (typeof presented !== "string" || !SHA256_HEX_PATTERN.test(presented))) ||
+        typeof next !== "string" ||
+        !SHA256_HEX_PATTERN.test(next)
+      ) {
+        return json({ error: "Invalid refresh token rotation", code: "invalid_request" }, 400);
+      }
+      let query = supabase
+        .from("web_sessions")
+        .update({ connector_refresh_jti_hash: next })
+        .eq("id", actor.sessionId)
+        .eq("user_id", actor.userId)
+        .eq("user_agent_family", CONNECTOR_USER_AGENT_FAMILY)
+        .is("revoked_at", null);
+      query = presented === null
+        ? query.is("connector_refresh_jti_hash", null)
+        : query.eq("connector_refresh_jti_hash", presented);
+      const { data, error } = await query.select("id").maybeSingle();
+      if (error) throw error;
+      if (data) return json({ rotated: true });
+      await supabase.rpc("revoke_web_session", {
+        p_user_id: actor.userId,
+        p_session_id: actor.sessionId,
+        p_reason: "connector_refresh_reuse",
+      });
+      return json({ rotated: false });
     }
 
     if (action === "revoke-session") {

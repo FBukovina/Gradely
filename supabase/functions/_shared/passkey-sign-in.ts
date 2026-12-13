@@ -8,9 +8,14 @@ import { stringValue, verifyPasskeyAssertion } from "./gradey-passkeys.ts";
 import { type SchoolPasskeyResult, takeSchoolSignIn } from "./school-passkeys.ts";
 import { PASSKEY_CHALLENGE_TTL_MS, type PasskeyRelyingParty, passkeyLoginOptions } from "./webauthn.ts";
 
-/** Login challenges one client (IP) may start per minute. */
+/** Login challenges one client (an IPv4 address or an IPv6 /64) may start per minute. */
 export const MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE = 10;
-/** Login challenges across everyone per minute: a ceiling, well above real use. */
+/**
+ * Login challenges across everyone per minute, well above real use. Past it a
+ * known client under its own limit still gets in (anyone could push the total
+ * up with enough addresses); the server logs it, and only callers the edge
+ * gave no address for wait.
+ */
 export const MAX_LOGIN_CHALLENGES_PER_MINUTE = 600;
 
 export interface PasskeySignInContext {
@@ -23,7 +28,7 @@ export interface PasskeySignInContext {
   requestRearm(userId: string): Promise<void>;
   /** Tells the person's iPhones and iPads that a new device signed in. */
   notify(userId: string, alert: PasskeyAlert): Promise<void>;
-  /** Hash of the caller's IP, for the per-client rate limit; null when unknown. */
+  /** Hash of the caller's IP (its /64 for IPv6), for the per-client rate limit; null when unknown. */
   clientHash: string | null;
   now: Date;
 }
@@ -47,16 +52,19 @@ export async function handlePasskeySignIn(
     case "options": {
       if (ctx.challenges.countLoginChallengesSince) {
         const since = new Date(ctx.now.getTime() - 60_000).toISOString();
-        const fromClient = ctx.clientHash
-          ? await ctx.challenges.countLoginChallengesSince(since, ctx.clientHash)
-          : 0;
-        const overall = fromClient >= MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE
-          ? 0
-          : await ctx.challenges.countLoginChallengesSince(since);
         if (
-          fromClient >= MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE || overall >= MAX_LOGIN_CHALLENGES_PER_MINUTE
+          ctx.clientHash &&
+          await ctx.challenges.countLoginChallengesSince(since, ctx.clientHash) >=
+            MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE
         ) {
           return fail(429, "rate_limited", "Too many attempts. Try again shortly.");
+        }
+        const overall = await ctx.challenges.countLoginChallengesSince(since);
+        if (overall >= MAX_LOGIN_CHALLENGES_PER_MINUTE) {
+          if (!ctx.clientHash) return fail(429, "rate_limited", "Too many attempts. Try again shortly.");
+          if ((overall - MAX_LOGIN_CHALLENGES_PER_MINUTE) % 100 === 0) {
+            console.warn(JSON.stringify({ event: "passkey_sign_in_challenges_high", perMinute: overall }));
+          }
         }
       }
       // No allowCredentials: the passkey manager offers the Gradey passkey it holds.

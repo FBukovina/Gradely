@@ -13,6 +13,7 @@ import {
   parseBrowserDeviceMetadata,
   parseCookies,
   providerURLsMatch,
+  requireProviderHost,
   requireSafeProviderURL,
   safeCompareHex,
   serializeHttpOnlyCookie,
@@ -949,6 +950,14 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
 
       if (!providerURLsMatch(safeBaseURL, tokenSafeURL)) {
         return c.json({ error: "School URL mismatch" }, 422);
+      }
+      try {
+        requireProviderHost(provider, safeBaseURL);
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : "Invalid school URL" },
+          422,
+        );
       }
 
       const tokenPayload =

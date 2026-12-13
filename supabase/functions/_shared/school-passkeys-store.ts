@@ -3,6 +3,7 @@
 // from the 20261210220000_gradey_passkeys migration.
 import type { PasskeyAlert } from "./passkey-alerts.ts";
 import type { adminClient } from "./client.ts";
+import { clientAddressOf, rateLimitKeyOf } from "./client-address.ts";
 import type {
   GradeyPasskeyRow,
   GradeyPasskeyStore,
@@ -217,7 +218,10 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
         p_lease_until: leaseUntilIso,
       });
       if (error) throw error;
-      return (data ?? []) as LeasedRestoreFamily[];
+      return ((data ?? []) as LeasedRestoreFamily[]).map((family) => ({
+        ...family,
+        failed_refreshes: Number(family.failed_refreshes) || 0,
+      }));
     },
 
     async readSecret(secretId) {
@@ -235,6 +239,16 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
         p_secret_id: secretId,
         p_payload: payload,
         p_key: secretKey,
+      });
+      if (error) throw error;
+      return data === true;
+    },
+
+    async postpone(slotId, secretId, retryAtIso) {
+      const { data, error } = await supabase.rpc("postpone_school_sign_in_refresh", {
+        p_slot_id: slotId,
+        p_secret_id: secretId,
+        p_retry_at: retryAtIso,
       });
       if (error) throw error;
       return data === true;
@@ -290,15 +304,15 @@ export async function requestPasskeyAlert(userId: string, alert: PasskeyAlert): 
 }
 
 /**
- * Keyed hash of the caller's IP, for per-client rate limits: the address
- * itself is never stored, and without the server's key the hash can't be
- * turned back into one. Null when the edge gave no address.
+ * Keyed hash of the caller's IP (its /64 for IPv6), for per-client rate
+ * limits: the address itself is never stored, and without the server's key
+ * the hash can't be turned back into one. Null when the edge gave no address.
  */
 export async function clientHashOf(req: Request): Promise<string | null> {
-  const ip = req.headers.get("cf-connecting-ip")?.trim() ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const address = clientAddressOf(req.headers);
+  const client = address ? rateLimitKeyOf(address) : null;
   const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!ip || !secret) return null;
+  if (!client || !secret) return null;
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(`gradey-client-limit:${secret}`),
@@ -306,7 +320,7 @@ export async function clientHashOf(req: Request): Promise<string | null> {
     false,
     ["sign"],
   );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(ip));
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(client));
   return Array.from(new Uint8Array(mac), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

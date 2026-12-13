@@ -1,7 +1,7 @@
 // Gradey app on a new device: one passkey signs in to Gradey ID and, when a
 // school sign-in is waiting, to the school as well. No Gradey ID session yet,
-// so the passkey alone identifies the person. Only people on the rollout list
-// (SCHOOL_PASSKEY_USER_IDS) get a session.
+// so the passkey alone identifies the person. Only passkeys made in the app,
+// of people on the rollout list (SCHOOL_PASSKEY_USER_IDS), get a session.
 import type { GradeyPasskeyStore, PasskeyChallengeStore } from "./gradey-passkeys.ts";
 import type { PasskeyAlert } from "./passkey-alerts.ts";
 import { stringValue, verifyPasskeyAssertion } from "./gradey-passkeys.ts";
@@ -109,6 +109,16 @@ export async function handlePasskeySignIn(
       const userId = assertion.passkey.user_id;
       if (!ctx.allowedFor(userId)) {
         return fail(403, "passkeys_unavailable", "Passkey sign-in isn't available for this account yet");
+      }
+      // A passkey added from a Gradey for Web session proves only that browser
+      // session, which a QR link can hand to someone else. It never makes a
+      // Gradey ID session; only passkeys made in the signed-in app do.
+      if (assertion.passkey.created_from !== "app") {
+        return fail(
+          403,
+          "passkey_web_only",
+          "This passkey was added in Gradey for Web. Sign in with Apple, then create a passkey in the Gradey app.",
+        );
       }
       const session = await ctx.mintSession(userId);
       if (!session) {

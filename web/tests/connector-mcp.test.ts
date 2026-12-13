@@ -262,7 +262,7 @@ async function connect(
   });
   const approve = await h.app.request(`${ORIGIN}/api/mobile/qr/approve`, {
     method: "POST",
-    headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1" },
+    headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1", "x-gradey-pairing-confirm": "code-v1" },
     body: JSON.stringify({
       challengeId: started.challengeId,
       qrSecret,
@@ -281,11 +281,12 @@ async function connect(
     }),
   });
   expect(approve.status).toBe(200);
+  const { confirmationCode } = await approve.json();
 
   return h.app.request(`${ORIGIN}/api/oauth/connect/complete`, {
     method: "POST",
     headers: { ...browser, Cookie: `__Host-gradey_qr=${cookie}` },
-    body: JSON.stringify({ request, challengeId: started.challengeId }),
+    body: JSON.stringify({ request, challengeId: started.challengeId, code: confirmationCode }),
   });
 }
 

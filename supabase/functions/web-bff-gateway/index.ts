@@ -488,60 +488,62 @@ Deno.serve(async (req) => {
         return json({ error: "Browser environment mismatch", code: "environment_mismatch" }, 403);
       }
 
-      if (challenge.requiresCode) {
-        const confirmCode = typeof body.confirmCode === "string"
-          ? body.confirmCode.replace(/\D/g, "")
-          : "";
-        if (confirmCode.length !== 6) {
-          return json(
-            { error: "Enter the code shown in Gradey", code: "confirmation_code_required" },
-            409,
-          );
-        }
-        // Reserve the attempt before comparing, so parallel guesses cannot
-        // share one slot.
-        const usedAttempts = Number(data.confirm_failed_attempts ?? 0);
-        const { data: reserved, error: reserveErr } = await supabase
-          .from("web_pairing_challenges")
-          .update({ confirm_failed_attempts: usedAttempts + 1 })
-          .eq("id", challenge.id)
-          .eq("status", "approved")
-          .eq("confirm_failed_attempts", usedAttempts)
-          .lt("confirm_failed_attempts", MAX_CONFIRM_CODE_ATTEMPTS)
-          .select("id")
-          .maybeSingle();
-        if (reserveErr) throw reserveErr;
-        if (!reserved) {
-          return json(
-            { error: "Too many attempts. Try again shortly.", code: "confirmation_code_busy" },
-            429,
-          );
-        }
-        const providedHash = await sha256Hex(`${challenge.id}:${confirmCode}`);
-        if (!safeHexEqual(providedHash, String(data.confirm_code_hash))) {
-          const attemptsLeft = MAX_CONFIRM_CODE_ATTEMPTS - (usedAttempts + 1);
-          if (attemptsLeft <= 0) {
-            await supabase
-              .from("web_pairing_challenges")
-              .update({ status: "expired" })
-              .eq("id", challenge.id);
-            if (challenge.scannerUserId) {
-              await supabase.rpc("revoke_web_session", {
-                p_user_id: challenge.scannerUserId,
-                p_session_id: challenge.webSessionId,
-                p_reason: "confirmation_code_failed",
-              });
-            }
-            return json(
-              { error: "Too many wrong codes. Scan a new QR code.", code: "confirmation_code_locked" },
-              410,
-            );
+      // Every approval carries a code now; one without it never hands a session over.
+      if (!challenge.requiresCode) {
+        return json({ error: "Scan a new QR code", code: "challenge_expired" }, 410);
+      }
+      const confirmCode = typeof body.confirmCode === "string"
+        ? body.confirmCode.replace(/\D/g, "")
+        : "";
+      if (confirmCode.length !== 6) {
+        return json(
+          { error: "Enter the code shown in Gradey", code: "confirmation_code_required" },
+          409,
+        );
+      }
+      // Reserve the attempt before comparing, so parallel guesses cannot
+      // share one slot.
+      const usedAttempts = Number(data.confirm_failed_attempts ?? 0);
+      const { data: reserved, error: reserveErr } = await supabase
+        .from("web_pairing_challenges")
+        .update({ confirm_failed_attempts: usedAttempts + 1 })
+        .eq("id", challenge.id)
+        .eq("status", "approved")
+        .eq("confirm_failed_attempts", usedAttempts)
+        .lt("confirm_failed_attempts", MAX_CONFIRM_CODE_ATTEMPTS)
+        .select("id")
+        .maybeSingle();
+      if (reserveErr) throw reserveErr;
+      if (!reserved) {
+        return json(
+          { error: "Too many attempts. Try again shortly.", code: "confirmation_code_busy" },
+          429,
+        );
+      }
+      const providedHash = await sha256Hex(`${challenge.id}:${confirmCode}`);
+      if (!safeHexEqual(providedHash, String(data.confirm_code_hash))) {
+        const attemptsLeft = MAX_CONFIRM_CODE_ATTEMPTS - (usedAttempts + 1);
+        if (attemptsLeft <= 0) {
+          await supabase
+            .from("web_pairing_challenges")
+            .update({ status: "expired" })
+            .eq("id", challenge.id);
+          if (challenge.scannerUserId) {
+            await supabase.rpc("revoke_web_session", {
+              p_user_id: challenge.scannerUserId,
+              p_session_id: challenge.webSessionId,
+              p_reason: "confirmation_code_failed",
+            });
           }
           return json(
-            { error: "That code does not match", code: "confirmation_code_invalid", attemptsLeft },
-            403,
+            { error: "Too many wrong codes. Scan a new QR code.", code: "confirmation_code_locked" },
+            410,
           );
         }
+        return json(
+          { error: "That code does not match", code: "confirmation_code_invalid", attemptsLeft },
+          403,
+        );
       }
 
       const { data: claimed, error: claimErr } = await supabase

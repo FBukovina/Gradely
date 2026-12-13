@@ -908,6 +908,11 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
           426,
         );
       }
+      // The browser only gets the session with the code shown in the app, so a
+      // QR or gradey://pair link from someone else can't take it.
+      if (c.req.header("x-gradey-pairing-confirm") !== "code-v1") {
+        return c.json({ error: "Update Gradey to link a web device." }, 426);
+      }
 
       const body = await c.req.json().catch(() => ({}));
       if (containsProviderPassword(body)) {
@@ -970,7 +975,6 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
       const { confirmationCode, confirmationExpiresAt, ...device } =
         await store.approveChallengeFromMobile(
         {
-          requireConfirmCode: c.req.header("x-gradey-pairing-confirm") === "code-v1",
           challengeId,
           qrSecret,
           userId: mobileUser.userId,

@@ -68,7 +68,7 @@ async function linkBrowser(dir: string) {
   });
   const approved = await app.request(`${ORIGIN}/api/mobile/qr/approve`, {
     method: "POST",
-    headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1" },
+    headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1", "x-gradey-pairing-confirm": "code-v1" },
     body: JSON.stringify({
       challengeId,
       qrSecret,
@@ -87,10 +87,11 @@ async function linkBrowser(dir: string) {
     }),
   });
   expect(approved.status).toBe(200);
+  const { confirmationCode } = await approved.json();
   const claimed = await app.request(`${ORIGIN}/api/auth/qr/challenges/${challengeId}/claim`, {
     method: "POST",
     headers: { Origin: ORIGIN, "User-Agent": UA, "Content-Type": "application/json", Cookie: `__Host-gradey_qr=${pairingCookie}` },
-    body: "{}",
+    body: JSON.stringify({ code: confirmationCode }),
   });
   const sessionToken = /__Host-gradey_session=([^;]+)/.exec(claimed.headers.get("Set-Cookie") ?? "")![1]!;
   const auth = await store.authenticateWebSession({ sessionToken, userAgentFamily: "safari:macos", now });

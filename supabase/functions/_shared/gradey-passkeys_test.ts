@@ -761,6 +761,24 @@ Deno.test("passkey sign-in refuses people off the rollout list, unknown and reus
   equal(refused.body.code, "passkeys_unavailable", "code");
 });
 
+Deno.test("a passkey made in a browser never makes a Gradey ID session", async () => {
+  const h = setup();
+  const { authenticator } = await webPasskey(h, ALICE, "web-1");
+  equal((await h.call(ALICE, "arm", { linkedAccountId: ALICE_SCHOOL, tokenPayload: deviceTokens() })).body, {
+    armed: true,
+  }, "a school sign-in is waiting");
+  const started = await h.signIn("options");
+  const refused = await h.signIn("verify", {
+    challengeId: started.body.challengeId,
+    // deno-lint-ignore no-explicit-any
+    response: await authenticator.login(started.body.options as any, ORIGIN),
+  });
+  equal(refused.status, 403, "refused");
+  equal(refused.body.code, "passkey_web_only", "code");
+  assert(!("session" in refused.body), "no Gradey ID session");
+  assert(!("school" in refused.body), "no school tokens");
+});
+
 Deno.test("school passwords are refused before anything is stored", async () => {
   const h = setup();
   const authenticator = await SoftAuthenticator.create(RP.rpID);

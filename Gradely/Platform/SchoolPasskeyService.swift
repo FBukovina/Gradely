@@ -127,7 +127,7 @@ enum SchoolPasskeyError: LocalizedError, Equatable {
         case "passkey_busy": self = .busy
         case "passkey_challenge_expired": self = .expired
         case "passkey_invalid": self = .invalid
-        case "passkey_unknown": self = .unknownPasskey
+        case "passkey_unknown", "passkey_web_only": self = .unknownPasskey
         case "passkey_exists": self = .alreadyExists
         case "school_account_unknown": self = .schoolNotLinked
         case "unsupported_school", "invalid_school_tokens": self = .unsupportedSchool

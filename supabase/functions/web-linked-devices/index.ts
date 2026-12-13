@@ -228,14 +228,10 @@ Deno.serve(async (req) => {
           return json({ error: "Scan the QR code again before approving." }, 409);
         }
 
-        // Apps that can show a confirmation code ask for one. Older apps link
-        // without it until WEB_PAIRING_REQUIRE_CODE is switched on.
-        const wantsConfirmCode =
-          req.headers.get(CONFIRM_CODE_HEADER) === CONFIRM_CODE_VERSION;
-        if (
-          !wantsConfirmCode &&
-          Deno.env.get("WEB_PAIRING_REQUIRE_CODE") === "true"
-        ) {
+        // The browser only gets the session with the code shown in the app, so
+        // a QR or gradey://pair link from someone else can't take it. Apps that
+        // can't show the code are refused.
+        if (req.headers.get(CONFIRM_CODE_HEADER) !== CONFIRM_CODE_VERSION) {
           return json({
             error: "Update Gradey to link a web device.",
           }, 426);
@@ -330,7 +326,7 @@ Deno.serve(async (req) => {
           .single();
         if (sessionError) throw sessionError;
 
-        const confirmationCode = wantsConfirmCode ? generateConfirmCode() : null;
+        const confirmationCode = generateConfirmCode();
         const confirmationExpiresAt = new Date(now + CONFIRM_CODE_TTL_MS)
           .toISOString();
         const { data: approvedChallenge, error: approveError } = await supabase
@@ -339,15 +335,11 @@ Deno.serve(async (req) => {
             status: "approved",
             web_session_id: sessionRow.id,
             approved_at: new Date().toISOString(),
-            ...(confirmationCode
-              ? {
-                confirm_code_hash: await sha256Hex(
-                  `${challenge.id}:${confirmationCode}`,
-                ),
-                confirm_failed_attempts: 0,
-                expires_at: confirmationExpiresAt,
-              }
-              : {}),
+            confirm_code_hash: await sha256Hex(
+              `${challenge.id}:${confirmationCode}`,
+            ),
+            confirm_failed_attempts: 0,
+            expires_at: confirmationExpiresAt,
           })
           .eq("id", challenge.id)
           .eq("status", "scanned")
@@ -389,9 +381,8 @@ Deno.serve(async (req) => {
             lastActiveAt: sessionRow.last_active_at,
             expiresAt: sessionRow.expires_at,
           },
-          ...(confirmationCode
-            ? { confirmationCode, confirmationExpiresAt }
-            : {}),
+          confirmationCode,
+          confirmationExpiresAt,
         });
       }
     }

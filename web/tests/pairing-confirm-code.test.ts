@@ -81,7 +81,7 @@ async function approve(h: Harness, withCode: boolean) {
       },
     }),
   });
-  expect(approveRes.status).toBe(200);
+  if (withCode) expect(approveRes.status).toBe(200);
   const approved = await approveRes.json();
   const claim = (code?: string) =>
     h.app.request(`${ORIGIN}/api/auth/qr/challenges/${challengeId}/claim`, {
@@ -100,7 +100,7 @@ async function approve(h: Harness, withCode: boolean) {
         headers: { Cookie: `__Host-gradey_qr=${cookie}` },
       })
     ).json();
-  return { approved, claim, status };
+  return { approvedRes: approveRes, approved, claim, status };
 }
 
 function wrongCode(right: string): string {
@@ -165,13 +165,13 @@ describe("QR pairing confirmation code", () => {
     }
   });
 
-  it("keeps linking without a code for apps that cannot show one", async () => {
+  it("refuses apps that cannot show a code, so no session is approved", async () => {
     const h = harness();
     try {
-      const { approved, claim, status } = await approve(h, false);
-      expect(approved.confirmationCode).toBeUndefined();
-      expect(await status()).toMatchObject({ status: "approved", requiresCode: false });
-      expect((await claim()).status).toBe(200);
+      const { approvedRes, claim, status } = await approve(h, false);
+      expect(approvedRes.status).toBe(426);
+      expect(await status()).toMatchObject({ status: "scanned" });
+      expect((await claim()).status).not.toBe(200);
     } finally {
       h.cleanup();
     }

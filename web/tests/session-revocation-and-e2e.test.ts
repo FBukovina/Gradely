@@ -272,6 +272,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
         headers: {
           Authorization: "Bearer user-a-jwt",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -294,6 +295,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
         }),
       });
       expect(approveRes.status).toBe(200);
+      const { confirmationCode } = await approveRes.json();
 
       // Verify SSE stream received pending -> scanned -> approved and closed cleanly
       const sseText = await sseRes.text();
@@ -311,6 +313,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
             "User-Agent": safariMacUA,
             Cookie: `__Host-gradey_qr=${encodeURIComponent(qrCookie1)}`,
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       expect(claim1.status).toBe(200);
@@ -334,11 +337,12 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
         headers: { Authorization: "Bearer user-a-jwt", "Content-Type": "application/json" },
         body: JSON.stringify({ challengeId: ch2.challengeId, qrSecret: qrSecret2 }),
       });
-      await app.request("https://web.gradey.app/api/mobile/qr/approve", {
+      const approve2 = await app.request("https://web.gradey.app/api/mobile/qr/approve", {
         method: "POST",
         headers: {
           Authorization: "Bearer user-a-jwt",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -358,6 +362,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
           },
         }),
       });
+      const { confirmationCode: code2 } = await approve2.json();
       const claim2 = await app.request(
         `https://web.gradey.app/api/auth/qr/challenges/${ch2.challengeId}/claim`,
         {
@@ -367,6 +372,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
             "User-Agent": firefoxWinUA,
             Cookie: `__Host-gradey_qr=${encodeURIComponent(qrCookie2)}`,
           },
+          body: JSON.stringify({ code: code2 }),
         },
       );
       const firefoxCookie = extractCookieValue(
@@ -576,11 +582,12 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
         headers: { Authorization: "Bearer mob", "Content-Type": "application/json" },
         body: JSON.stringify({ challengeId: created.challengeId, qrSecret: secret }),
       });
-      await fakeChallengeApp.request("http://127.0.0.1:8787/api/mobile/qr/approve", {
+      const approved = await fakeChallengeApp.request("http://127.0.0.1:8787/api/mobile/qr/approve", {
         method: "POST",
         headers: {
           Authorization: "Bearer mob",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -599,6 +606,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
           },
         }),
       });
+      const { confirmationCode } = await approved.json();
       const claimRes = await fakeChallengeApp.request(
         `http://127.0.0.1:8787/api/auth/qr/challenges/${created.challengeId}/claim`,
         {
@@ -608,6 +616,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) Chrome/131.0.0.0",
             Cookie: `gradey_qr=${encodeURIComponent(qrCookie)}`,
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       const sessCookie = extractCookieValue(

@@ -172,6 +172,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
         headers: {
           Authorization: "Bearer valid-mobile-jwt-user-1",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -192,6 +193,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
         }),
       });
       expect(approveRes.status).toBe(200);
+      const { confirmationCode } = await approveRes.json();
 
       // Attacker browser with its own pairing cookie tries to claim victim's challengeId -> 403!
       const attackerClaim = await h.app.request(
@@ -203,6 +205,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
             "User-Agent": macUa,
             Cookie: "__Host-gradey_qr=forged-attacker-cookie",
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       expect(attackerClaim.status).toBe(403);
@@ -217,6 +220,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
             "User-Agent": macUa,
             Cookie: `__Host-gradey_qr=${encodeURIComponent(victimPairingCookie)}`,
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       expect(victimClaim.status).toBe(200);
@@ -250,11 +254,12 @@ describe("Gradey for Web — Authentication Security Suite", () => {
         body: JSON.stringify({ challengeId, qrSecret }),
       });
 
-      await h.app.request("https://web.gradey.app/api/mobile/qr/approve", {
+      const approved = await h.app.request("https://web.gradey.app/api/mobile/qr/approve", {
         method: "POST",
         headers: {
           Authorization: "Bearer valid-mobile-jwt-user-1",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -274,6 +279,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
           },
         }),
       });
+      const { confirmationCode } = await approved.json();
 
       // First claim succeeds
       const claim1 = await h.app.request(
@@ -285,6 +291,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
             "User-Agent": ua,
             Cookie: `__Host-gradey_qr=${encodeURIComponent(pairingCookie)}`,
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       expect(claim1.status).toBe(200);
@@ -304,6 +311,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
             "User-Agent": ua,
             Cookie: `__Host-gradey_qr=${encodeURIComponent(pairingCookie)}`,
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       expect(replayClaim.status).toBe(409);
@@ -357,6 +365,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
         headers: {
           Authorization: "Bearer valid-mobile-jwt-user-1",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -386,6 +395,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
           headers: {
             Authorization: "Bearer valid-mobile-jwt-user-1",
             "x-gradey-provider-session": "tokens-only-v1",
+            "x-gradey-pairing-confirm": "code-v1",
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
@@ -479,11 +489,12 @@ describe("Gradey for Web — Authentication Security Suite", () => {
         body: JSON.stringify({ challengeId, qrSecret }),
       });
 
-      await h.app.request("https://web.gradey.app/api/mobile/qr/approve", {
+      const approved = await h.app.request("https://web.gradey.app/api/mobile/qr/approve", {
         method: "POST",
         headers: {
           Authorization: "Bearer valid-mobile-jwt-user-1",
           "x-gradey-provider-session": "tokens-only-v1",
+          "x-gradey-pairing-confirm": "code-v1",
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -503,6 +514,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
           },
         }),
       });
+      const { confirmationCode } = await approved.json();
 
       const claimRes = await h.app.request(
         `https://web.gradey.app/api/auth/qr/challenges/${challengeId}/claim`,
@@ -513,6 +525,7 @@ describe("Gradey for Web — Authentication Security Suite", () => {
             "User-Agent": macSafariUA,
             Cookie: `__Host-gradey_qr=${encodeURIComponent(pairingCookie)}`,
           },
+          body: JSON.stringify({ code: confirmationCode }),
         },
       );
       const { csrfToken } = await claimRes.json();

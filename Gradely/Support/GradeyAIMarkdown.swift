@@ -63,10 +63,18 @@ enum GradeyAIMarkdown {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
         )
-        if let attributed = try? AttributedString(markdown: markdown, options: options) {
-            return attributed
+        guard var attributed = try? AttributedString(markdown: markdown, options: options) else {
+            return AttributedString(markdown)
         }
-        return AttributedString(markdown)
+        // AI answers can echo text from school data, so links and images are kept as plain text only.
+        let ranges = attributed.runs
+            .filter { $0.link != nil || $0.imageURL != nil }
+            .map(\.range)
+        for range in ranges {
+            attributed[range].link = nil
+            attributed[range].imageURL = nil
+        }
+        return attributed
     }
 
     private static func heading(from line: String) -> (text: String, level: Int)? {
@@ -130,5 +138,6 @@ struct GradeyAIMarkdownText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .multilineTextAlignment(.leading)
+        .environment(\.openURL, OpenURLAction { _ in .discarded })
     }
 }

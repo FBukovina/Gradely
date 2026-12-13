@@ -9,6 +9,7 @@ import { getRequestListener } from "@hono/node-server";
 import { createGradeyWebApp } from "../src/server/app.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
+import { ConnectorKeys, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
 
 const MASTER_KEY = "test-master-encryption-key-with-more-than-32-chars!!";
 const CSRF_KEY = "test-csrf-hmac-secret-key-with-more-than-32-chars!!";
@@ -398,9 +399,6 @@ describe("Gradey as an MCP server for AI assistants", () => {
       expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "school:read" });
       expect(tokens.access_token).not.toContain("bak-");
 
-      const replay = await tokenRequest(h, exchange);
-      expect((await replay.json()).error).toBe("invalid_grant");
-
       const init = await mcp(h, tokens.access_token, "initialize", {
         protocolVersion: "2025-11-25",
         capabilities: {},
@@ -483,6 +481,106 @@ describe("Gradey as an MCP server for AI assistants", () => {
         client_id: client.client_id,
       });
       expect((await refreshAfterRemoval.json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("ends the connection when an old refresh token is used again", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { verifier, challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const first = (await (
+        await tokenRequest(h, {
+          grant_type: "authorization_code",
+          code: redirect.searchParams.get("code")!,
+          redirect_uri: REDIRECT,
+          client_id: client.client_id,
+          code_verifier: verifier,
+        })
+      ).json()) as Record<string, any>;
+
+      const refresh = (token: string) =>
+        tokenRequest(h, { grant_type: "refresh_token", refresh_token: token, client_id: client.client_id });
+
+      const secondRes = await refresh(first.refresh_token);
+      expect(secondRes.status).toBe(200);
+      const second = (await secondRes.json()) as Record<string, any>;
+      expect(second.refresh_token).not.toBe(first.refresh_token);
+      expect((await mcp(h, second.access_token, "tools/list")).status).toBe(200);
+
+      // Token A again, after it was swapped for B: someone else has a copy.
+      const replay = await refresh(first.refresh_token);
+      expect(replay.status).toBe(400);
+      expect((await replay.json()).error).toBe("invalid_grant");
+
+      expect((await mcp(h, second.access_token, "tools/list")).status).toBe(401);
+      expect((await (await refresh(second.refresh_token)).json()).error).toBe("invalid_grant");
+      const { devices } = (await (
+        await h.app.request(`${ORIGIN}/api/mobile/devices`, { headers: { Authorization: "Bearer mobile-jwt" } })
+      ).json()) as { devices: Array<Record<string, any>> };
+      expect(devices.find((entry) => entry.deviceLabel === "ChatGPT (chatgpt.com)")).toBeUndefined();
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("takes an authorization code once, on every server instance, and ends the connection on replay", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { verifier, challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const exchange = {
+        grant_type: "authorization_code",
+        code: redirect.searchParams.get("code")!,
+        redirect_uri: REDIRECT,
+        client_id: client.client_id,
+        code_verifier: verifier,
+      };
+      const tokens = (await (await tokenRequest(h, exchange)).json()) as Record<string, any>;
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(200);
+
+      const replay = await tokenRequest(h, exchange);
+      expect((await replay.json()).error).toBe("invalid_grant");
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+      const refreshed = await tokenRequest(h, {
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        client_id: client.client_id,
+      });
+      expect((await refreshed.json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("lets a refresh token from before rotation be traded once", async () => {
+    const h = harness();
+    try {
+      const client = await register(h);
+      const { challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const keys = new ConnectorKeys(CSRF_KEY);
+      const code = keys.openCode(redirect.searchParams.get("code"), Date.parse("2026-11-25T07:00:30.000Z"))!;
+      const legacy = keys.seal("refresh", {
+        sessionToken: code.sessionToken,
+        clientId: code.clientId,
+        resource: code.resource,
+        scope: code.scope,
+        n: "legacy",
+      });
+      const refresh = (token: string) =>
+        tokenRequest(h, { grant_type: "refresh_token", refresh_token: token, client_id: client.client_id });
+
+      const upgraded = await refresh(legacy);
+      expect(upgraded.status).toBe(200);
+      const tokens = (await upgraded.json()) as Record<string, any>;
+
+      expect((await (await refresh(legacy)).json()).error).toBe("invalid_grant");
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
     } finally {
       h.cleanup();
     }
@@ -649,5 +747,23 @@ describe("Gradey as an MCP server for AI assistants", () => {
     } finally {
       h.cleanup();
     }
+  });
+});
+
+describe("connector refresh tokens", () => {
+  const keys = new ConnectorKeys(CSRF_KEY);
+  const grant = { sessionToken: "session", clientId: "client", resource: `${ORIGIN}/mcp`, scope: "school:read" };
+  const jti = "AAAAAAAAAAAAAAAAAAAAAA";
+
+  it("carry a jti and expire", () => {
+    const issuedAt = Date.parse("2026-11-25T07:00:00.000Z");
+    const token = keys.issueRefreshToken(grant, jti, issuedAt);
+    expect(keys.openRefreshToken(token, issuedAt + REFRESH_TOKEN_TTL_MS - 1)).toMatchObject({ ...grant, jti });
+    expect(keys.openRefreshToken(token, issuedAt + REFRESH_TOKEN_TTL_MS)).toBeNull();
+  });
+
+  it("reject a jti without an expiry", () => {
+    const token = keys.seal("refresh", { ...grant, jti });
+    expect(keys.openRefreshToken(token, Date.now())).toBeNull();
   });
 });

@@ -16,6 +16,12 @@ import {
   pragueDateString,
   shiftIsoDays,
 } from "../shared/schoolMath.ts";
+import {
+  MAX_PROVIDER_BODY_BYTES,
+  MAX_PROVIDER_TOKEN_BODY_BYTES,
+  readLimitedJSON,
+  readLimitedText,
+} from "./providerResponse.ts";
 import { requireSafeProviderURL, sha256Hex } from "./security.ts";
 import type { StoredWebSession, WebDeviceStore } from "./store.ts";
 
@@ -329,7 +335,7 @@ export class SchoolProviderProxy {
     if (!response.ok) {
       throw new Error(`School server responded with HTTP ${response.status}`);
     }
-    return (await response.json()) as Record<string, any>;
+    return (await readLimitedJSON(response, MAX_PROVIDER_BODY_BYTES)) as Record<string, any>;
   }
 
   private async sendBakalariGet(
@@ -444,7 +450,7 @@ export class SchoolProviderProxy {
       throw new Error(`School token refresh failed with HTTP ${response.status}`);
     }
 
-    const tokens = parseBakalariTokens(await response.json());
+    const tokens = parseBakalariTokens(await readLimitedJSON(response, MAX_PROVIDER_TOKEN_BODY_BYTES));
     const nextSecret: Record<string, unknown> = {
       provider: "bakalari",
       baseURL,
@@ -505,7 +511,7 @@ export class SchoolProviderProxy {
       throw new ProviderReauthRequiredError();
     }
     if (!response.ok) throw new Error(`EduPage responded with HTTP ${response.status}`);
-    const text = await response.text();
+    const text = await readLimitedText(response, MAX_PROVIDER_BODY_BYTES);
     if (
       text.includes("cmd=MainLogin") ||
       (text.includes('name="username"') && text.includes('name="password"'))

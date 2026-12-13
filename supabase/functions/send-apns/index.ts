@@ -1,6 +1,11 @@
 import { passkeyAlertPayload } from "../_shared/passkey-alerts.ts";
 import { adminClient, providerSecretKey } from "../_shared/client.ts";
-import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
+import {
+  errorResponse,
+  handleOptions,
+  json,
+  secretsMatch,
+} from "../_shared/http.ts";
 import {
   defaultNotificationPreferences,
   deliveryBatches,
@@ -16,6 +21,13 @@ import {
   retryDelayMilliseconds,
   stableNotificationEventOrder,
 } from "../_shared/notification-delivery.ts";
+import {
+  FCMClient,
+  FCMFailure,
+  type PushResult,
+  readFCMConfiguration,
+} from "../_shared/fcm-delivery.ts";
+import { PUSH_PLATFORMS, sendDevicePush } from "../_shared/push-routing.ts";
 
 interface EventRow extends NotificationEvent {
   delivery_attempt_count: number;
@@ -26,6 +38,7 @@ interface EventRow extends NotificationEvent {
 
 interface DeviceRow {
   id: string;
+  platform: string;
   environment: string;
   token_secret_id: string;
   invalidated_at: string | null;
@@ -56,8 +69,10 @@ interface DeliveryCounters {
 }
 
 let cachedAPNSJWT: { value: string; expiresAt: number } | null = null;
+let cachedFCMClient: FCMClient | null = null;
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Sends one payload to every live iOS device of the person (iPhones and
@@ -81,7 +96,14 @@ async function sendToPersonIOSDevices(
   for (const device of (data ?? []) as DeviceRow[]) {
     try {
       const token = await readDeviceToken(supabase, device.token_secret_id);
-      const response = await sendAPNS(token, device.environment, payload, crypto.randomUUID(), collapseID, kind);
+      const response = await sendAPNS(
+        token,
+        device.environment,
+        payload,
+        crypto.randomUUID(),
+        collapseID,
+        kind,
+      );
       if (response.ok) {
         result.sent += 1;
         continue;
@@ -119,7 +141,9 @@ async function sendSchoolSignInRearm(
     `rearm-${userID}`,
     { pushType: "background", priority: "5" },
   );
-  console.log(JSON.stringify({ event: "school_sign_in_rearm_push", ...result }));
+  console.log(
+    JSON.stringify({ event: "school_sign_in_rearm_push", ...result }),
+  );
   return result;
 }
 
@@ -140,8 +164,11 @@ async function sendPasskeyAlert(
     `passkey-${crypto.randomUUID().slice(0, 18)}`,
     { pushType: "alert", priority: "10" },
   );
-  const event = (payload.gradey as Record<string, unknown> | undefined)?.securityAlert;
-  console.log(JSON.stringify({ event: "passkey_alert_push", alert: event, ...result }));
+  const event = (payload.gradey as Record<string, unknown> | undefined)
+    ?.securityAlert;
+  console.log(
+    JSON.stringify({ event: "passkey_alert_push", alert: event, ...result }),
+  );
   return result;
 }
 
@@ -157,17 +184,21 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     if (body?.kind === "passkey-alert") {
-      const userID = typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
-        ? body.userId
-        : null;
+      const userID =
+        typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
+          ? body.userId
+          : null;
       const payload = passkeyAlertPayload(body.alert);
-      if (!userID || !payload) return json({ error: "Missing user or alert" }, 400);
+      if (!userID || !payload) {
+        return json({ error: "Missing user or alert" }, 400);
+      }
       return json(await sendPasskeyAlert(adminClient(), userID, payload));
     }
     if (body?.kind === "school-sign-in-rearm") {
-      const userID = typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
-        ? body.userId
-        : null;
+      const userID =
+        typeof body.userId === "string" && UUID_PATTERN.test(body.userId)
+          ? body.userId
+          : null;
       if (!userID) return json({ error: "Missing user" }, 400);
       return json(await sendSchoolSignInRearm(adminClient(), userID));
     }
@@ -346,9 +377,9 @@ async function dispatchUserEvents(
   if (deviceIDs.length > 0) {
     const { data: devices, error: deviceError } = await supabase
       .from("device_push_tokens")
-      .select("id,environment,token_secret_id,invalidated_at")
+      .select("id,platform,environment,token_secret_id,invalidated_at")
       .eq("user_id", userID)
-      .in("platform", ["ios", "macos"])
+      .in("platform", PUSH_PLATFORMS)
       .in("id", deviceIDs);
     if (deviceError) throw deviceError;
     for (const device of (devices ?? []) as DeviceRow[]) {
@@ -462,7 +493,7 @@ async function ensureDeliveryTargets(
     .from("device_push_tokens")
     .select("id")
     .eq("user_id", userID)
-    .in("platform", ["ios", "macos"])
+    .in("platform", PUSH_PLATFORMS)
     .is("invalidated_at", null);
   if (deviceError) throw deviceError;
   const activeDeviceIDs = (devices ?? []).map((device) => device.id as string);
@@ -521,52 +552,59 @@ async function deliverDeviceBatch(
   preferences: NotificationPreferencesRow,
   counters: DeliveryCounters,
 ) {
-  const copy = notificationCopy(events, preferences.lock_screen_detail);
-  const payload = {
-    aps: {
-      alert: copy,
-      sound: "default",
-    },
-    url: deliveryDeepLink(events),
-    eventID: events.length === 1 ? events[0].id : undefined,
-    summaryID: events.length > 1 ? events[0].id : undefined,
-    summaryCount: events.length > 1 ? events.length : undefined,
-  };
-
-  let apnsID = deliveries[0].apns_id;
-  let collapseID = `gradey-mark-${events[0].id}`;
-  if (events.length > 1) {
-    const quietKey = events[0].quiet_delivery_key;
-    if (
-      !quietKey || events.some((event) => event.quiet_delivery_key !== quietKey)
-    ) {
-      throw new Error("Quiet summary events must share a delivery key");
+  // A disabled or unconfigured Android transport must not use up retries or
+  // affect Apple delivery. Android targets stay pending until FCM is set up.
+  let fcm: FCMClient | null = null;
+  if (device.platform === "android") {
+    try {
+      const configuration = readFCMConfiguration((key) => Deno.env.get(key));
+      if (!configuration) throw new FCMFailure("fcm_disabled");
+      cachedFCMClient ??= new FCMClient(configuration);
+      fcm = cachedFCMClient;
+    } catch {
+      const now = new Date().toISOString();
+      const { data, error } = await supabase
+        .from("new_mark_event_deliveries")
+        .update({
+          delivery_due_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+          last_delivery_error: "fcm_configuration_unavailable",
+          updated_at: now,
+        })
+        .in("id", deliveries.map((delivery) => delivery.id))
+        .eq("user_id", userID)
+        .eq("device_id", device.id)
+        .is("accepted_at", null)
+        .is("suppressed_at", null)
+        .select("id");
+      if (error) throw error;
+      counters.rescheduled += data?.length ?? 0;
+      return false;
     }
-    const identity = await quietSummaryDispatchIdentity(quietKey, device.id);
-    apnsID = identity.apnsID;
-    collapseID = identity.collapseID;
   }
 
-  let response: Response;
+  let result: PushResult;
   try {
     const token = await readDeviceToken(supabase, device.token_secret_id);
-    response = await sendAPNS(
+    result = await sendDevicePush(
+      userID,
+      device,
       token,
-      device.environment,
-      payload,
-      apnsID,
-      collapseID,
+      events,
+      preferences.lock_screen_detail,
+      deliveries[0].apns_id,
+      { apns: sendAPNS, fcm: (token, data) => fcm!.send(token, data) },
     );
   } catch (error) {
-    const message = error instanceof Error
+    const message = error instanceof FCMFailure
+      ? error.reason
+      : error instanceof Error
       ? error.message
-      : "apns_network_error";
+      : "push_transport_error";
     await retryDeliveryRows(supabase, deliveries, message, counters);
     return false;
   }
 
-  const reason = await apnsReason(response);
-  if (response.ok) {
+  if (result.accepted) {
     const now = new Date().toISOString();
     const { data, error } = await supabase
       .from("new_mark_event_deliveries")
@@ -588,8 +626,8 @@ async function deliverDeviceBatch(
     return false;
   }
 
-  const failure = (reason ?? `apns_status_${response.status}`).slice(0, 500);
-  if (isRejectedDeviceToken(response.status, reason)) {
+  const failure = result.reason.slice(0, 500);
+  if (result.invalidateToken) {
     const now = new Date().toISOString();
     const { data: invalidated, error } = await supabase
       .from("device_push_tokens")
@@ -609,15 +647,23 @@ async function deliverDeviceBatch(
     return true;
   }
 
-  if (isTransientAPNSStatus(response.status)) {
-    await retryDeliveryRows(supabase, deliveries, failure, counters);
+  if (result.retry) {
+    await retryDeliveryRows(
+      supabase,
+      deliveries,
+      failure,
+      counters,
+      result.retryAfterMilliseconds,
+    );
     return false;
   }
 
   counters.suppressed += await suppressDeliveryRows(
     supabase,
     deliveries,
-    `permanent_apns_error:${failure}`,
+    `permanent_${
+      device.platform === "android" ? "fcm" : "apns"
+    }_error:${failure}`,
     true,
   );
   return false;
@@ -628,6 +674,7 @@ async function retryDeliveryRows(
   deliveries: DeliveryRow[],
   message: string,
   counters: DeliveryCounters,
+  minimumDelayMilliseconds = 0,
 ) {
   const attemptCount = nextDeliveryAttempt(deliveries);
   const now = new Date().toISOString();
@@ -658,7 +705,11 @@ async function retryDeliveryRows(
       last_attempt_at: now,
       last_delivery_error: message.slice(0, 500),
       delivery_due_at: new Date(
-        Date.now() + retryDelayMilliseconds(attemptCount),
+        Date.now() +
+          Math.max(
+            retryDelayMilliseconds(attemptCount),
+            minimumDelayMilliseconds,
+          ),
       ).toISOString(),
       updated_at: now,
     })
@@ -876,7 +927,8 @@ async function retryEvents(
       last_attempt_at: new Date().toISOString(),
       last_delivery_error: message.slice(0, 500),
       delivery_due_at: new Date(
-        Date.now() + retryDelayMilliseconds(attemptCount),
+        Date.now() +
+          retryDelayMilliseconds(attemptCount),
       ).toISOString(),
       claim_token: null,
       claimed_at: null,

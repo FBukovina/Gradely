@@ -49,6 +49,7 @@ export function firstJSONObject(text: string, containingKey: string): Record<str
   if (!text.includes(needle)) return null;
 
   const budget = { remaining: SCAN_BUDGET };
+  let keyIndex = text.indexOf(needle);
   let index = 0;
   while (index < text.length) {
     const start = text.indexOf("{", index);
@@ -59,13 +60,19 @@ export function firstJSONObject(text: string, containingKey: string): Record<str
       index = start + 1;
       continue;
     }
-    const keyIndex = text.indexOf(needle, start);
-    if (keyIndex === -1) return null;
+    // The key position only moves forward, so all key searches together read
+    // the text once instead of once per object.
+    if (keyIndex < start) {
+      keyIndex = text.indexOf(needle, start);
+      if (keyIndex === -1) return null;
+    }
     if (keyIndex > end) {
       // The key is not in this object, so it is in none of its children either.
       index = end + 1;
       continue;
     }
+    budget.remaining -= end + 1 - start;
+    if (budget.remaining < 0) throw new Error("provider_page_too_complex");
     try {
       const object = JSON.parse(text.slice(start, end + 1));
       if (object?.[containingKey] != null) return object;

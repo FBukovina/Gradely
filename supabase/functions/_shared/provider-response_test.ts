@@ -21,6 +21,18 @@ Deno.test("a page of unbalanced braces fails fast instead of rescanning", () => 
   assertEquals(performance.now() - started < 2_000, true);
 });
 
+Deno.test("a page of empty objects before the key does not rescan for the key", () => {
+  const page = "{}".repeat(1_000_000) + `"vsetkyZnamky"`;
+  const started = performance.now();
+  assertEquals(firstJSONObject(page, "vsetkyZnamky"), null);
+  assertEquals(performance.now() - started < 1_000, true);
+});
+
+Deno.test("finds the grade object after many objects without the key", () => {
+  const page = "{}".repeat(100_000) + `{"vsetkyZnamky": [3]}`;
+  assertEquals(firstJSONObject(page, "vsetkyZnamky")?.vsetkyZnamky, [3]);
+});
+
 Deno.test("reads a body under the limit", async () => {
   assertEquals(await readLimitedText(new Response("ahoj"), 16), "ahoj");
 });

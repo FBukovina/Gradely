@@ -18,6 +18,9 @@ struct WatchAIChatMessage: Identifiable, Equatable {
 @MainActor
 final class WatchAppModel: ObservableObject {
     @Published private(set) var auth: GradelyWatchAuth?
+    /// The iPhone is signed in, but its credentials only arrive in a live
+    /// message, so the Watch shows the iPhone's timetable until then.
+    @Published private(set) var isAwaitingCredentials = false
     @Published private(set) var user: GradelyWatchUser?
     @Published private(set) var timetable: GradelyWatchTimetable?
     @Published private(set) var supportTier: GradelyWatchSupportTier = .none
@@ -33,27 +36,38 @@ final class WatchAppModel: ObservableObject {
     private let sessionStore: WatchSessionStore
     private let timetableCache: WatchTimetableCache
     private let client: WatchBakalariClient
+    private let defaults: UserDefaults
     private var hasStarted = false
+    private var sessionGeneration: Int64 = 0
+    /// Changes whenever the stored credentials stop belonging to the current
+    /// session, so work started before that never writes them back.
+    private var authEpoch = 0
     private var aiConversationID: String?
     private var aiRequestID: String?
     private var aiTimeoutTask: Task<Void, Never>?
 
     private static let supportTierDefaultsKey = "gradely.watch.supportTier"
+    private static let sessionGenerationDefaultsKey = "gradely.watch.sessionGeneration"
+    private static let awaitingCredentialsDefaultsKey = "gradely.watch.awaitingCredentials"
 
     init(
         connectivity: WatchConnectivityClient = WatchConnectivityClient(),
         sessionStore: WatchSessionStore = WatchSessionStore(),
         timetableCache: WatchTimetableCache = WatchTimetableCache(),
-        client: WatchBakalariClient = WatchBakalariClient()
+        client: WatchBakalariClient = WatchBakalariClient(),
+        defaults: UserDefaults = .standard
     ) {
         self.connectivity = connectivity
         self.sessionStore = sessionStore
         self.timetableCache = timetableCache
         self.client = client
+        self.defaults = defaults
+        sessionGeneration = (defaults.object(forKey: Self.sessionGenerationDefaultsKey) as? NSNumber)?.int64Value ?? 0
+        isAwaitingCredentials = defaults.bool(forKey: Self.awaitingCredentialsDefaultsKey)
     }
 
     var isSignedIn: Bool {
-        auth != nil
+        auth != nil || isAwaitingCredentials
     }
 
     var isRecurringSupporter: Bool {
@@ -125,6 +139,7 @@ final class WatchAppModel: ObservableObject {
             return
         }
 
+        let epoch = authEpoch
         isSyncing = true
         errorMessage = nil
         defer { isSyncing = false }
@@ -132,6 +147,7 @@ final class WatchAppModel: ObservableObject {
         do {
             if currentAuth.expiresSoon() {
                 currentAuth = try await client.refresh(auth: currentAuth)
+                try ensureCurrentSession(epoch)
                 auth = currentAuth
                 try sessionStore.save(currentAuth)
             }
@@ -139,19 +155,34 @@ final class WatchAppModel: ObservableObject {
             let loaded: GradelyWatchTimetable
             do {
                 loaded = try await client.fetchTimetable(auth: currentAuth, weekContaining: Date())
+                try ensureCurrentSession(epoch)
             } catch {
+                try ensureCurrentSession(epoch)
                 guard currentAuth.resolvedProvider == .eduPage || isAuthFailure(error) else { throw error }
                 currentAuth = try await client.refresh(auth: currentAuth)
+                try ensureCurrentSession(epoch)
                 auth = currentAuth
                 try sessionStore.save(currentAuth)
                 loaded = try await client.fetchTimetable(auth: currentAuth, weekContaining: Date())
+                try ensureCurrentSession(epoch)
             }
             timetable = loaded
             try timetableCache.save(loaded)
             WidgetCenter.shared.reloadAllTimelines()
+        } catch is StaleSessionError {
+            return
         } catch {
+            guard epoch == authEpoch else { return }
             errorMessage = userFacingMessage(for: error)
         }
+    }
+
+    private struct StaleSessionError: Error {}
+
+    /// A sign-out or a new session can arrive while a request is in flight;
+    /// its result belongs to the old session and must be discarded.
+    private func ensureCurrentSession(_ epoch: Int) throws {
+        guard epoch == authEpoch else { throw StaleSessionError() }
     }
 
     func sendAIMessage() async {
@@ -287,23 +318,42 @@ final class WatchAppModel: ObservableObject {
         aiErrorMessage = message ?? String(localized: "watch.ai.error.generic")
     }
 
-    private func apply(_ payload: GradelyWatchSyncPayload) async {
+    func apply(_ payload: GradelyWatchSyncPayload) async {
+        // Live messages, application context and queued user info can arrive
+        // out of order; anything older than the last session change is stale.
+        guard payload.sessionGeneration >= sessionGeneration else { return }
+        let isNewSession = payload.sessionGeneration > sessionGeneration
+        if isNewSession {
+            sessionGeneration = payload.sessionGeneration
+            defaults.set(NSNumber(value: payload.sessionGeneration), forKey: Self.sessionGenerationDefaultsKey)
+        }
+
         persist(supportTier: payload.supportTier)
 
-        guard payload.isSignedIn, let payloadAuth = payload.auth else {
-            auth = nil
+        guard payload.isSignedIn else {
+            discardCredentials()
             user = nil
             timetable = nil
             errorMessage = nil
-            try? sessionStore.clear()
             try? timetableCache.clear()
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
 
-        auth = payloadAuth
+        if let payloadAuth = payload.auth {
+            if isNewSession { authEpoch += 1 }
+            auth = payloadAuth
+            setAwaitingCredentials(false)
+            try? sessionStore.save(payloadAuth)
+        } else if isNewSession || auth == nil {
+            // A different school session without credentials: the old ones must
+            // go, and the new ones only come in a live reply from the iPhone.
+            discardCredentials()
+            setAwaitingCredentials(true)
+            connectivity.requestSync()
+        }
+
         user = payload.user
-        try? sessionStore.save(payloadAuth)
 
         if let payloadTimetable = payload.timetable {
             timetable = payloadTimetable
@@ -311,7 +361,21 @@ final class WatchAppModel: ObservableObject {
             WidgetCenter.shared.reloadAllTimelines()
         }
 
-        await refreshTimetable()
+        if auth != nil {
+            await refreshTimetable()
+        }
+    }
+
+    private func discardCredentials() {
+        authEpoch += 1
+        auth = nil
+        setAwaitingCredentials(false)
+        try? sessionStore.clear()
+    }
+
+    private func setAwaitingCredentials(_ awaiting: Bool) {
+        isAwaitingCredentials = awaiting
+        defaults.set(awaiting, forKey: Self.awaitingCredentialsDefaultsKey)
     }
 
     private func persist(supportTier: GradelyWatchSupportTier) {

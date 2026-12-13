@@ -103,6 +103,67 @@ struct GradelyWatchSharedTests {
         #expect(!decoded.isSignedIn)
     }
 
+    @Test func legacyPayloadDecodesMissingSessionGenerationAsZero() throws {
+        struct LegacyPayload: Encodable {
+            var schemaVersion = 3
+            var generatedAt: Date
+            var isSignedIn: Bool
+        }
+
+        let encoded = try GradelyWatchSyncCodec.encoder.encode(
+            LegacyPayload(generatedAt: Date(timeIntervalSince1970: 20), isSignedIn: false)
+        )
+        let decoded = try GradelyWatchSyncCodec.decoder.decode(GradelyWatchSyncPayload.self, from: encoded)
+
+        #expect(decoded.sessionGeneration == 0)
+    }
+
+    @Test func payloadWithoutCredentialsDropsAuthButKeepsSessionState() throws {
+        let auth = GradelyWatchAuth(
+            baseURL: URL(string: "https://school.example")!,
+            accessToken: "access-secret",
+            refreshToken: "refresh-secret",
+            tokenType: "Bearer",
+            expiresAt: Date(timeIntervalSince1970: 1_800),
+            username: "student",
+            password: "password-secret",
+            sessionID: "session-secret",
+            gsecHash: "gsec-secret"
+        )
+        let payload = GradelyWatchSyncPayload(
+            generatedAt: Date(timeIntervalSince1970: 1_100),
+            sessionGeneration: 42,
+            isSignedIn: true,
+            auth: auth,
+            user: GradelyWatchUser(fullName: "Student", schoolName: "School", classAbbrev: "1.A"),
+            timetable: nil,
+            supportTier: .standard
+        )
+
+        let stripped = payload.withoutCredentials()
+        let envelope = try GradelyWatchSyncCodec.envelope(for: stripped)
+        let data = try #require(envelope[GradelyWatchMessageKey.payloadData] as? Data)
+        let json = try #require(String(data: data, encoding: .utf8))
+
+        #expect(stripped.auth == nil)
+        #expect(stripped.isSignedIn)
+        #expect(stripped.sessionGeneration == 42)
+        #expect(stripped.user == payload.user)
+        #expect(stripped.supportTier == .standard)
+        for secret in ["access-secret", "refresh-secret", "password-secret", "session-secret", "gsec-secret", "password"] {
+            #expect(!json.contains(secret))
+        }
+    }
+
+    @Test func signedOutPayloadCarriesSessionGeneration() throws {
+        let payload = GradelyWatchSyncPayload.signedOut(generatedAt: Date(timeIntervalSince1970: 10), sessionGeneration: 7)
+        let envelope = try GradelyWatchSyncCodec.envelope(for: payload)
+        let decoded = try #require(try GradelyWatchSyncCodec.payload(from: envelope))
+
+        #expect(decoded.sessionGeneration == 7)
+        #expect(!decoded.isSignedIn)
+    }
+
     @Test func remainingLessonsTodaySkipCurrentAndCanceled() {
         let dayStart = Date(timeIntervalSince1970: 1_000)
         let current = lesson(

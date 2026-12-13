@@ -9,6 +9,7 @@ import {
 } from "../_shared/provider-secret.ts";
 import {
   providerURLsMatch,
+  requireProviderHost,
   requireSafeProviderURL,
 } from "../_shared/provider-url.ts";
 import { canonicalSchoolBaseURL } from "../_shared/school-account-identity.ts";
@@ -238,6 +239,7 @@ Deno.serve(async (req) => {
         if (!providerURLsMatch(safeBaseURL, payloadSafeURL)) {
           return json({ error: "School URL mismatch." }, 422);
         }
+        requireProviderHost(provider, safeBaseURL);
         if (
           provider === "bakalari" && !hasDedicatedBakalariWebSession(rawPayload)
         ) {

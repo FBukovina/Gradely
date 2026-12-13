@@ -68,7 +68,7 @@ const FRESH_RECORD = { failed_refreshes: 0, next_refresh_at: null };
 
 /**
  * In-memory mirror of the tables and RPCs in 20261210220000_gradey_passkeys.sql
- * and 20261213170000_school_sign_in_refresh_backoff.sql.
+ * and 20261213170200_school_sign_in_refresh_backoff.sql.
  */
 class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliveStore {
   passkeys: GradeyPasskeyRow[] = [];

@@ -22,7 +22,12 @@ import {
   readLimitedJSON,
   readLimitedText,
 } from "./providerResponse.ts";
-import { requireSafeProviderURL, sha256Hex } from "./security.ts";
+import {
+  requireProviderHost,
+  requireSafeProviderURL,
+  schoolProviderFetch,
+  sha256Hex,
+} from "./security.ts";
 import type { StoredWebSession, WebDeviceStore } from "./store.ts";
 
 // Bakaláři's IIS servers answer HTTP 500 to Accept-Language: * (see poll-new-marks/index.ts).
@@ -71,7 +76,7 @@ export class SchoolProviderProxy {
 
   constructor(
     private readonly store: WebDeviceStore,
-    private readonly fetchImpl: FetchLike = fetch,
+    private readonly fetchImpl: FetchLike = schoolProviderFetch,
     private readonly refreshRaceRecheckMs: readonly number[] = REFRESH_RACE_RECHECK_MS,
   ) {}
 
@@ -194,6 +199,7 @@ export class SchoolProviderProxy {
       const baseURL = canonicalSchoolDirectoryURL(
         requireSafeProviderURL(secret.baseURL ?? session.baseURL, "School URL"),
       );
+      requireProviderHost("eduPage", baseURL);
       const raw = await this.fetchEduPageMarksRaw(secret, baseURL);
       return normalizeMarksResponse(raw);
     }

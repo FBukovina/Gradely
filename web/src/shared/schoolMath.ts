@@ -42,15 +42,15 @@ export interface GradeSimulationResult {
 
 const MODIFIER_VALUES: Record<string, number> = {
   "1+": 1.3,
-  "1-": 1.7,
+  "1-": 1.5,
   "2+": 2.3,
-  "2-": 2.7,
+  "2-": 2.5,
   "3+": 3.3,
-  "3-": 3.7,
+  "3-": 3.5,
   "4+": 4.3,
-  "4-": 4.7,
+  "4-": 4.5,
   "5+": 5.3,
-  "5-": 5.7,
+  "5-": 5.5,
 };
 
 const MAX_INFERENCE_GROUPS = 4;
@@ -135,7 +135,7 @@ function isLocallyGradableMark(mark: MarkItem): boolean {
 }
 
 function isSupportedGradeValue(value: number): boolean {
-  return value >= 1.0 && value <= 5.7;
+  return value >= 1.0 && value <= 5.5;
 }
 
 function normalizeLabel(value: string | null | undefined): string | null {

@@ -26,14 +26,14 @@ enum GradeMath {
     private static let averageDisplayPrecision = 100.0
 
     static let maximumHypotheticalGrades = 10
-    private static let supportedGradeRange = 1.0...5.7
+    private static let supportedGradeRange = 1.0...5.5
 
     static func parseMarkValue(_ markText: String) -> Double? {
         let text = markText.trimmingCharacters(in: .whitespacesAndNewlines)
         let modifiers: [String: Double] = [
-            "1+": 1.3, "1-": 1.7, "2+": 2.3, "2-": 2.7,
-            "3+": 3.3, "3-": 3.7, "4+": 4.3, "4-": 4.7,
-            "5+": 5.3, "5-": 5.7
+            "1+": 1.3, "1-": 1.5, "2+": 2.3, "2-": 2.5,
+            "3+": 3.3, "3-": 3.5, "4+": 4.3, "4-": 4.5,
+            "5+": 5.3, "5-": 5.5
         ]
         guard let value = modifiers[text] ?? Double(text.replacingOccurrences(of: ",", with: ".")),
               value.isFinite else { return nil }

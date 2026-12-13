@@ -217,7 +217,10 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
         p_lease_until: leaseUntilIso,
       });
       if (error) throw error;
-      return (data ?? []) as LeasedRestoreFamily[];
+      return ((data ?? []) as LeasedRestoreFamily[]).map((family) => ({
+        ...family,
+        failed_refreshes: Number(family.failed_refreshes) || 0,
+      }));
     },
 
     async readSecret(secretId) {
@@ -235,6 +238,16 @@ export function supabaseKeepAliveStore(supabase: Supabase, secretKey: string): K
         p_secret_id: secretId,
         p_payload: payload,
         p_key: secretKey,
+      });
+      if (error) throw error;
+      return data === true;
+    },
+
+    async postpone(slotId, secretId, retryAtIso) {
+      const { data, error } = await supabase.rpc("postpone_school_sign_in_refresh", {
+        p_slot_id: slotId,
+        p_secret_id: secretId,
+        p_retry_at: retryAtIso,
       });
       if (error) throw error;
       return data === true;

@@ -24,7 +24,9 @@ import {
 import {
   type KeepAliveStore,
   keepSchoolPasskeysAlive,
+  RESTORE_MAX_FAILED_REFRESHES,
   RESTORE_STALE_AFTER_MS,
+  restoreRetryAt,
 } from "./school-passkeys-keepalive.ts";
 import { verifyPasskeyRegistration } from "./webauthn.ts";
 
@@ -57,9 +59,17 @@ interface Slot {
   disarm_reason: string | null;
   checked_in_at: string;
   last_used_at: string | null;
+  failed_refreshes: number;
+  next_refresh_at: string | null;
 }
 
-/** In-memory mirror of the tables and RPCs in 20261210220000_gradey_passkeys.sql. */
+/** What school_sign_in_slots_reset_refresh_failures and a finished refresh set. */
+const FRESH_RECORD = { failed_refreshes: 0, next_refresh_at: null };
+
+/**
+ * In-memory mirror of the tables and RPCs in 20261210220000_gradey_passkeys.sql
+ * and 20261213170000_school_sign_in_refresh_backoff.sql.
+ */
 class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliveStore {
   passkeys: GradeyPasskeyRow[] = [];
   handles = new Map<string, string>();
@@ -125,6 +135,8 @@ class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliv
         disarm_reason: null,
         checked_in_at: this.now.toISOString(),
         last_used_at: null,
+        failed_refreshes: 0,
+        next_refresh_at: null,
       };
       this.slots.push(slot);
     }
@@ -132,7 +144,12 @@ class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliv
     const secretId = this.id();
     // store_provider_secret runs everything through the sanitizer.
     this.secrets.set(secretId, sanitizeProviderSecret(payload));
-    Object.assign(slot, { secret_id: secretId, armed_at: this.now.toISOString(), refreshed_at: this.now.toISOString() });
+    Object.assign(slot, {
+      secret_id: secretId,
+      armed_at: this.now.toISOString(),
+      refreshed_at: this.now.toISOString(),
+      ...FRESH_RECORD,
+    });
     return true;
   }
   async take(userId: string) {
@@ -141,7 +158,7 @@ class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliv
     if (this.busy) return "busy" as const;
     const payload = this.secrets.get(slot.secret_id!)!;
     this.secrets.delete(slot.secret_id!);
-    Object.assign(slot, { secret_id: null, armed_at: null, refreshed_at: null, disarm_reason: "used" });
+    Object.assign(slot, { secret_id: null, armed_at: null, refreshed_at: null, disarm_reason: "used", ...FRESH_RECORD });
     return { linkedAccountId: slot.linked_account_id, payload };
   }
   async dropSlots(userId: string) {
@@ -178,22 +195,32 @@ class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliv
     for (const slot of this.slots) {
       if (slot.secret_id && slot.checked_in_at < beforeIso) {
         this.secrets.delete(slot.secret_id);
-        Object.assign(slot, { secret_id: null, disarm_reason: "stale" });
+        Object.assign(slot, { secret_id: null, disarm_reason: "stale", ...FRESH_RECORD });
         dropped += 1;
       }
     }
     return dropped;
   }
   async lease(limit: number, refreshedBeforeIso: string, leaseUntilIso: string) {
+    const now = this.now.toISOString();
+    const order = (slot: Slot) =>
+      [slot.refreshed_at, slot.next_refresh_at].filter((at): at is string => at != null).sort().pop() ?? "";
     return this.slots
       .filter((slot) =>
-        slot.secret_id && (slot.lease_until == null || slot.lease_until < this.now.toISOString()) &&
+        slot.secret_id && (slot.lease_until == null || slot.lease_until < now) &&
+        (slot.next_refresh_at == null || slot.next_refresh_at <= now) &&
         (slot.refreshed_at == null || slot.refreshed_at < refreshedBeforeIso)
       )
+      .sort((a, b) => order(a).localeCompare(order(b)))
       .slice(0, limit)
       .map((slot) => {
         slot.lease_until = leaseUntilIso;
-        return { slot_id: slot.id, user_id: slot.user_id, secret_id: slot.secret_id! };
+        return {
+          slot_id: slot.id,
+          user_id: slot.user_id,
+          secret_id: slot.secret_id!,
+          failed_refreshes: slot.failed_refreshes,
+        };
       });
   }
   async readSecret(secretId: string) {
@@ -203,14 +230,20 @@ class MemoryStore implements GradeyPasskeyStore, PasskeyChallengeStore, KeepAliv
     const slot = this.slots.find((row) => row.id === slotId);
     if (!slot || slot.secret_id !== secretId || slot.lease_until == null) return false;
     this.secrets.set(secretId, sanitizeProviderSecret(payload));
-    Object.assign(slot, { refreshed_at: this.now.toISOString(), lease_until: null });
+    Object.assign(slot, { refreshed_at: this.now.toISOString(), lease_until: null, ...FRESH_RECORD });
+    return true;
+  }
+  async postpone(slotId: string, secretId: string, retryAtIso: string) {
+    const slot = this.slots.find((row) => row.id === slotId && row.secret_id === secretId);
+    if (!slot || slot.lease_until == null) return false;
+    Object.assign(slot, { failed_refreshes: slot.failed_refreshes + 1, next_refresh_at: retryAtIso, lease_until: null });
     return true;
   }
   async disarm(slotId: string, secretId: string, reason: string) {
     const slot = this.slots.find((row) => row.id === slotId && row.secret_id === secretId);
     if (!slot) return false;
     this.secrets.delete(secretId);
-    Object.assign(slot, { secret_id: null, lease_until: null, disarm_reason: reason });
+    Object.assign(slot, { secret_id: null, lease_until: null, disarm_reason: reason, ...FRESH_RECORD });
     return true;
   }
 }
@@ -847,6 +880,104 @@ Deno.test("a family handed over mid-refresh is not written back", async () => {
   });
   equal(outcome.failed, 1, "refresh result dropped");
   equal(h.store.secrets.size, 0, "nothing parked again");
+});
+
+Deno.test("slow schools can't starve the keep-alive of other parked sign-ins", async () => {
+  const h = setup();
+  const MALLORY = "33333333-3333-4333-8333-333333333333";
+  const SLOW = "https://slow.example.com/";
+  const slowSlots: string[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const linkedId = `cccccccc-0000-4000-8000-00000000000${i}`;
+    h.store.accounts.push({ ...account(linkedId, MALLORY), base_url: SLOW });
+    equal(await h.store.arm(MALLORY, linkedId, deviceTokens({ baseURL: SLOW })), true, "mallory parks");
+    slowSlots.push(h.store.slots.at(-1)!.id);
+  }
+  // Mallory's families are the oldest, so they lead the queue.
+  h.store.now = new Date(h.store.now.getTime() + 60_000);
+  await appPasskey(h);
+  await appPasskey(h, BOB, BOB_SCHOOL);
+  const slow = () => h.store.slots.filter((slot) => slowSlots.includes(slot.id));
+  const others = () => h.store.slots.filter((slot) => !slowSlots.includes(slot.id));
+
+  let later = new Date(h.store.now.getTime() + 21 * 60 * 60 * 1000);
+  h.store.now = later;
+  const aborted: string[] = [];
+  const refresh = (baseURL: string, _token: string, signal: AbortSignal) => {
+    if (baseURL === SLOW) {
+      // Answers only once the request is given up on.
+      return new Promise<never>((_, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted.push(baseURL);
+          reject(signal.reason);
+        });
+      });
+    }
+    return Promise.resolve({ accessToken: "a", refreshToken: "r", tokenType: "Bearer", expiresIn: 3600 });
+  };
+  const run = () =>
+    keepSchoolPasskeysAlive({
+      store: h.store,
+      now: later,
+      refresh,
+      requestTimeoutMs: 50,
+      concurrency: 2,
+      deadlineMs: Date.now() + 1_000,
+    });
+
+  const first = await run();
+  equal(first, { dropped: 0, refreshed: 2, rejected: 0, failed: 2 }, "others refreshed in the same run");
+  equal(aborted.length, 2, "slow requests cut off");
+  for (const slot of others()) equal(slot.refreshed_at, later.toISOString(), "other family refreshed");
+  for (const slot of slow()) {
+    equal(slot.failed_refreshes, 1, "failure counted");
+    equal(slot.next_refresh_at, restoreRetryAt(later, 1).toISOString(), "slow family postponed");
+    equal(slot.lease_until, null, "lease given back");
+  }
+
+  // The next hour the slow families are still waiting out their backoff.
+  later = new Date(later.getTime() + 60 * 60 * 1000 - 1);
+  h.store.now = later;
+  equal((await run()).failed, 0, "not retried before the backoff runs out");
+
+  // Every further failure waits longer, and too many drop the family.
+  let previousWait = 0;
+  for (let failures = 1; failures < RESTORE_MAX_FAILED_REFRESHES; failures += 1) {
+    later = new Date(Date.parse(slow()[0].next_refresh_at!) + 1);
+    h.store.now = later;
+    for (const slot of others()) slot.refreshed_at = later.toISOString();
+    equal(await run(), { dropped: 0, refreshed: 0, rejected: 0, failed: 2 }, `retry ${failures}`);
+    if (failures + 1 < RESTORE_MAX_FAILED_REFRESHES) {
+      const wait = Date.parse(slow()[0].next_refresh_at!) - later.getTime();
+      assert(wait > previousWait, "backoff grows");
+      previousWait = wait;
+    }
+  }
+  for (const slot of slow()) {
+    equal(slot.secret_id, null, "dropped after too many failures");
+    equal(slot.disarm_reason, "refresh_failing", "reason");
+  }
+});
+
+Deno.test("a refreshed or re-parked family starts with a clean record", async () => {
+  const h = setup();
+  await appPasskey(h);
+  const slot = h.store.slots[0];
+  let later = new Date(h.store.now.getTime() + 21 * 60 * 60 * 1000);
+  h.store.now = later;
+  let fail = true;
+  const refresh = () =>
+    fail
+      ? Promise.reject(new Error("bakalari_token_status_503"))
+      : Promise.resolve({ accessToken: "a", refreshToken: "r", tokenType: "Bearer", expiresIn: 3600 });
+  equal((await keepSchoolPasskeysAlive({ store: h.store, now: later, refresh })).failed, 1, "school down");
+  equal(slot.failed_refreshes, 1, "counted");
+  later = new Date(Date.parse(slot.next_refresh_at!) + 1);
+  h.store.now = later;
+  fail = false;
+  equal((await keepSchoolPasskeysAlive({ store: h.store, now: later, refresh })).refreshed, 1, "school back");
+  equal(slot.failed_refreshes, 0, "record cleared");
+  equal(slot.next_refresh_at, null, "no backoff left");
 });
 
 Deno.test("only users on the rollout list use the app side", async () => {

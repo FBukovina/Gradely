@@ -6,7 +6,6 @@ import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/htt
 import { keepSchoolPasskeysAlive } from "../_shared/school-passkeys-keepalive.ts";
 import { supabaseKeepAliveStore } from "../_shared/school-passkeys-store.ts";
 
-const REQUEST_BUDGET_MS = 30_000;
 const BATCH_BUDGET_MS = 60_000;
 
 Deno.serve(async (req) => {
@@ -23,12 +22,8 @@ Deno.serve(async (req) => {
       store: supabaseKeepAliveStore(adminClient(), providerSecretKey()),
       now: new Date(),
       deadlineMs: Date.now() + BATCH_BUDGET_MS,
-      refresh: (baseURL, refreshToken) =>
-        requestBakalariTokens(
-          baseURL,
-          { grant_type: "refresh_token", refresh_token: refreshToken },
-          AbortSignal.timeout(REQUEST_BUDGET_MS),
-        ),
+      refresh: (baseURL, refreshToken, signal) =>
+        requestBakalariTokens(baseURL, { grant_type: "refresh_token", refresh_token: refreshToken }, signal),
     });
     return json(outcome);
   } catch (error) {

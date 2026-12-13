@@ -736,6 +736,31 @@ describe("Gradey as an MCP server for AI assistants", () => {
     }
   });
 
+  it("never redirects to a self-registered client's address before the user approves", async () => {
+    const h = harness();
+    try {
+      const client = await register(h, { redirect_uris: ["https://phish.example/login"] });
+      const { challenge } = pkce();
+      for (const extra of <Record<string, string>[]>[
+        { response_type: "token" },
+        { code_challenge_method: "plain" },
+        { code_challenge: "short" },
+        { state: "x".repeat(1025) },
+        { resource: "https://other.example/mcp" },
+      ]) {
+        const response = await h.app.request(
+          authorizeUrl(client.client_id, challenge, { redirect_uri: "https://phish.example/login", ...extra }),
+        );
+        expect(response.status).toBe(400);
+        expect(response.headers.get("Location")).toBeNull();
+        expect(response.headers.get("Content-Type")).toContain("text/html");
+        expect(await response.text()).toContain("Gradey can't connect this app");
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("checks the client, its redirect address, PKCE and its secret", async () => {
     const h = harness();
     try {
@@ -750,13 +775,15 @@ describe("Gradey as an MCP server for AI assistants", () => {
       expect(elsewhere.headers.get("Location")).toBeNull();
 
       const noPkce = await h.app.request(authorizeUrl(client.client_id, challenge, { code_challenge_method: "plain" }));
-      expect(noPkce.status).toBe(302);
-      expect(new URL(noPkce.headers.get("Location")!).searchParams.get("error")).toBe("invalid_request");
+      expect(noPkce.status).toBe(400);
+      expect(noPkce.headers.get("Location")).toBeNull();
+      expect(await noPkce.text()).toContain("PKCE with S256 is required");
 
       const otherResource = await h.app.request(
         authorizeUrl(client.client_id, challenge, { resource: "https://other.example/mcp" }),
       );
-      expect(new URL(otherResource.headers.get("Location")!).searchParams.get("error")).toBe("invalid_target");
+      expect(otherResource.status).toBe(400);
+      expect(otherResource.headers.get("Location")).toBeNull();
 
       const badRedirect = await h.app.request(`${ORIGIN}/api/oauth/register`, {
         method: "POST",

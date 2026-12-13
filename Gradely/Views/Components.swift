@@ -628,8 +628,10 @@ struct PrimaryButtonStyle: ButtonStyle {
 /// visible button to the screen.
 struct GradelyAppleSignInButton: View {
     let isLoading: Bool
-    let onCompletion: (Result<ASAuthorization, Error>) -> Void
+    let onCompletion: (Result<ASAuthorization, Error>, AppleSignInNonce?) -> Void
     let onMockSignIn: () -> Void
+
+    @State private var pendingNonce: AppleSignInNonce?
 
     var body: some View {
         Group {
@@ -657,9 +659,14 @@ struct GradelyAppleSignInButton: View {
 
     private var nativeButton: some View {
         SignInWithAppleButton(.signIn) { request in
+            let nonce = AppleSignInNonce.random()
+            pendingNonce = nonce
             request.requestedScopes = [.email, .fullName]
+            request.nonce = nonce.sha256
         } onCompletion: { result in
-            onCompletion(result)
+            let nonce = pendingNonce
+            pendingNonce = nil
+            onCompletion(result, nonce)
         }
         .signInWithAppleButtonStyle(.black)
         .frame(height: ControlMetrics.prominentButtonHeight)

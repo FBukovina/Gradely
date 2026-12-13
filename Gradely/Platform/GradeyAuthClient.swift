@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 enum GradeyAuthError: LocalizedError, Equatable {
     case notConfigured
@@ -14,6 +16,24 @@ enum GradeyAuthError: LocalizedError, Equatable {
         case .server(let message):
             return message
         }
+    }
+}
+
+/// One-time value that binds an Apple identity token to the sign-in attempt
+/// that requested it. Apple receives the SHA-256 hash, Gradey ID the raw value,
+/// so a token captured elsewhere cannot be exchanged for a session.
+struct AppleSignInNonce: Equatable {
+    let rawValue: String
+
+    var sha256: String {
+        SHA256.hash(data: Data(rawValue.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func random(byteCount: Int = 32) -> AppleSignInNonce {
+        var bytes = [UInt8](repeating: 0, count: byteCount)
+        let status = SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes)
+        precondition(status == errSecSuccess, "Unable to generate a Sign in with Apple nonce")
+        return AppleSignInNonce(rawValue: bytes.map { String(format: "%02x", $0) }.joined())
     }
 }
 
@@ -113,7 +133,7 @@ protocol GradeyAuthClient {
     func validSession() async throws -> GradeyAuthSession
     func refreshAccount() async throws -> GradeyAccount
     func updateFullName(_ fullName: String) async throws -> GradeyAccount
-    func signInWithApple(identityToken: String, nonce: String?, fullName: String?) async throws -> GradeyAuthSession
+    func signInWithApple(identityToken: String, nonce: String, fullName: String?) async throws -> GradeyAuthSession
     /// Keeps the Gradey ID session the server issued for a passkey sign-in
     /// (a GoTrue token response as JSON).
     func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession
@@ -191,8 +211,10 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
         return try persistAccount(from: response, preserving: session)
     }
 
-    func signInWithApple(identityToken: String, nonce: String?, fullName: String?) async throws -> GradeyAuthSession {
-        guard !identityToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    func signInWithApple(identityToken: String, nonce: String, fullName: String?) async throws -> GradeyAuthSession {
+        guard !identityToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !nonce.isEmpty
+        else {
             throw GradeyAuthError.missingIdentityToken
         }
 
@@ -442,7 +464,7 @@ final class MockGradeyAuthClient: GradeyAuthClient {
         return updatedSession.account
     }
 
-    func signInWithApple(identityToken: String, nonce: String?, fullName: String?) async throws -> GradeyAuthSession {
+    func signInWithApple(identityToken: String, nonce: String, fullName: String?) async throws -> GradeyAuthSession {
         if let signInError {
             throw signInError
         }
@@ -474,7 +496,7 @@ final class MockGradeyAuthClient: GradeyAuthClient {
 private struct SignInWithIDTokenRequest: Encodable {
     let provider: String
     let idToken: String
-    let nonce: String?
+    let nonce: String
 
     enum CodingKeys: String, CodingKey {
         case provider

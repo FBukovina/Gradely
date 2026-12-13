@@ -1,8 +1,8 @@
 # Zásady ochrany soukromí
 
-**Zveřejněno: 2. prosince 2026. Účinnost: 2. prosince 2026.**
+**Zveřejněno: 13. prosince 2026. Účinnost: 13. prosince 2026.**
 
-Tato revize přidává Gradey Club, program pozvánek (oddíly 3.13 a 7). Zachovává popis rozvrhů kamarádů, tanečních v TŠ Vavruška a domácích úkolů, zpráv z Komensu a vysvědčení z Bakalářů (Gradey 2.7), změn v Gradey 2.1 a přechodu ze starších verzí aplikace. Výmaz hesel z aktivní databáze popsaný níže byl dokončen 8. září 2026.
+Tato revize odstraňuje zastaralé informace o přechodu ze starších verzí aplikace a zachovává popis Gradey Clubu (oddíly 3.13 a 7), rozvrhů kamarádů, tanečních v TŠ Vavruška a domácích úkolů, zpráv z Komensu a vysvědčení z Bakalářů.
 
 Tyto Zásady ochrany soukromí vysvětlují, jak **Open Side**, které provozuje **Filip Bukovina** („my“, „nás“), zpracovává osobní údaje prostřednictvím aplikace **Gradey** a souvisejících služeb.
 
@@ -31,7 +31,7 @@ Náš backend pro účty, provozovaný službou Supabase, ukládá váš účet 
 
 ### 3.2 Účty Bakaláři a hesla
 
-**V Gradey 2.1 a novějších se při přihlášení ke škole, propojení ani opětovném připojení vaše heslo do Bakalářů na backend Gradey nenahrává.** Starším verzím se věnuje odstavec níže.
+**Při přihlášení ke škole, propojení ani opětovném připojení se vaše heslo do Bakalářů na backend Gradey nenahrává.**
 
 Při přímém přihlášení ke škole odešle vaše zařízení školní uživatelské jméno a heslo na HTTPS server vaší školy. Gradey tyto přihlašovací údaje uchovává v Klíčence (Keychain) zařízení, aby se mohl ke škole v případě potřeby znovu přímo přihlásit. Platí také chování Apple Watch popsané v oddílu 3.4.
 
@@ -42,11 +42,9 @@ Když účet Bakaláři propojíte s Gradey ID, náš backend zpracovává:
 - přístupové a obnovovací tokeny školní relace a související údaje o jejich platnosti;
 - školní údaje používané pro cloudové funkce popsané níže.
 
-Gradey 2.1 zakládá pro kontrolu nových známek na pozadí samostatnou relaci se školními tokeny. **Tokeny relace jsou citlivé údaje: dokud platí, mohou umožnit přístup k vašim školním údajům.** Tokeny relací uložené na backendu šifrujeme. Naše služba na pozadí je používá ke kontrole nových známek; kde je to podporováno, může přístup obnovit obnovovací token. Uloženým školním heslem se nepřihlašuje.
+Gradey zakládá pro kontrolu nových známek na pozadí samostatnou relaci se školními tokeny. **Tokeny relace jsou citlivé údaje: dokud platí, mohou umožnit přístup k vašim školním údajům.** Tokeny relací uložené na backendu šifrujeme. Naše služba na pozadí je používá ke kontrole nových známek; kde je to podporováno, může přístup obnovit obnovovací token. Uloženým školním heslem se nepřihlašuje.
 
 Pokud relace na pozadí přestane fungovat, připojte školní účet v Gradey znovu. Zařízení bez vlastní místní školní relace se také musí ke škole přihlásit.
-
-**Přechod ze starších verzí:** Starší nainstalované verze aplikace mohou během zavádění změny stále odeslat heslo v požadavku na propojení nebo opětovné připojení školy. Od 8. září 2026 zápisy do databáze odstraňují pole s heslem ještě před uložením šifrovaných záznamů poskytovatele. Tato ochrana uložení neznamená, že starší aplikace nikdy heslo na backend neodešle. Abyste se tomuto staršímu přenosu vyhnuli, aktualizujte před propojením nebo opětovným připojením na Gradey 2.1 nebo novější. Historické záznamy hesel a omezení záloh popisuje oddíl 7.
 
 Připojujte jen účty, které jste oprávněni používat. Tato ochrana se týká požadavků na přihlášení ke škole; hesla nevkládejte do chatů s AI, zpráv podpoře ani příloh, kde by se stala součástí odeslaného obsahu.
 
@@ -179,10 +177,6 @@ Záznamy o účtu, informace o propojených účtech a související údaje slu�
 Propojené účty můžete odpojit, vyžádat si export a smazat Gradey ID pomocí dostupných nastavení účtu. Smazáním Gradey ID se jeho účet a související záznamy odstraní z našeho aktivního backendu Gradey ID. Nesmaže se tím účet, který vede vaše škola, jídelna, Apple nebo jiná nezávislá služba.
 
 Konverzace s AI, záznamy podpory a záznamy o nákupech mohou být v samostatných systémech. Použijte jejich možnosti mazání, nebo nás kontaktujte se žádostí, která se těchto záznamů týká. Omezené informace si můžeme ponechat, pokud je to nezbytné kvůli právní povinnosti, bezpečnostní záležitosti nebo právnímu nároku.
-
-**Historická hesla do Bakalářů:** Dřívější verze nahrávaly hesla na náš backend. Dne **8. září 2026** jsme z aktivní databáze backendu odstranili pole s hesly a ověřili, že v jejích šifrovaných záznamech poskytovatelů žádné nezůstalo. Zápisy do databáze nyní pole s heslem před uložením odstraňují.
-
-Historické zálohy a protokoly služeb jsou oddělené od aktivní databáze. Mohou uchovávat starší kopie podle plánu uchovávání příslušného systému a případné zákonné povinnosti. Výmaz z 8. září neověřil ani nesmazal každou historickou zálohu, protokol nebo export, a nelze ho proto chápat jako potvrzení, že k tomuto datu byly smazány všechny historické kopie. Informace o konkrétním záznamu, jeho uchovávání nebo žádost o výmaz vyřídíme na **filip@openside.tech**.
 
 **Gradey Club:** Smazáním Gradey ID se smaže váš kód, členské číslo, získané ikony a nastavení oznámení Clubu a vaše Gradey ID se odebere ze všech pozvánek. Smazané členské číslo se znovu nepřiděluje. Otisk školního účtu u použité pozvánky zůstává, aby jeden školní účet nemohl odměnu získat opakovaně založením nového Gradey ID; samotný otisk vás neidentifikuje.
 

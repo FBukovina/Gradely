@@ -22,6 +22,24 @@ const CONFIRM_CODE_VERSION = "code-v1";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Mirrors connectorChallengeDetails in web/src/server/connector/tokens.ts:
+// the phone shows where an AI connector's authorization code goes and warns
+// when Gradey doesn't know that host.
+const CONNECTOR_USER_AGENT_FAMILY = "connector:desktop";
+const CONNECTOR_OS_NAME = "AI connector";
+const KNOWN_ASSISTANT_HOSTS = new Set(["claude.ai", "claude.com", "chatgpt.com", "chat.openai.com"]);
+
+function connectorChallengeDetails(
+  challenge: { user_agent_family?: string; os_name?: string; device_label?: string },
+): { connectorHost: string; connectorVerified: boolean } | Record<string, never> {
+  if (challenge.user_agent_family !== CONNECTOR_USER_AGENT_FAMILY) return {};
+  const host = /\(([^()\s]+)\)$/.exec(challenge.device_label ?? "")?.[1] ?? "";
+  return {
+    connectorHost: host,
+    connectorVerified: challenge.os_name === CONNECTOR_OS_NAME && KNOWN_ASSISTANT_HOSTS.has(host),
+  };
+}
+
 Deno.serve(async (req) => {
   const options = handleOptions(req);
   if (options) return options;
@@ -186,6 +204,7 @@ Deno.serve(async (req) => {
           deviceLabel: updated.device_label,
           createdAt: updated.created_at,
           expiresAt: updated.expires_at,
+          ...connectorChallengeDetails(updated),
         });
       }
 

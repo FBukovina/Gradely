@@ -220,7 +220,13 @@ function schoolHidingSubjectAbsence(timetableRequests: string[]): typeof fetch {
 }
 
 /** Runs the consent page: QR challenge, approval in the app, then the claim. */
-async function connect(h: Harness, clientId: string, challenge: string, assistant = CHATGPT) {
+async function connect(
+  h: Harness,
+  clientId: string,
+  challenge: string,
+  assistant: { redirect: string; name: string; host: string; verified?: boolean } = CHATGPT,
+) {
+  const verified = assistant.verified ?? true;
   const authorize = await h.app.request(authorizeUrl(clientId, challenge, { redirect_uri: assistant.redirect }));
   expect(authorize.status).toBe(302);
   const location = new URL(authorize.headers.get("Location")!, ORIGIN);
@@ -236,7 +242,7 @@ async function connect(h: Harness, clientId: string, challenge: string, assistan
   expect(start.status).toBe(200);
   const cookie = /__Host-gradey_qr=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
   const started = (await start.json()) as Record<string, any>;
-  expect(started.client).toEqual({ name: assistant.name, host: assistant.host });
+  expect(started.client).toEqual({ name: assistant.name, host: assistant.host, verified });
   const qrSecret = new URL(started.qrPayload).searchParams.get("t")!;
 
   const mobile = { Authorization: "Bearer mobile-jwt", "Content-Type": "application/json" };
@@ -245,7 +251,14 @@ async function connect(h: Harness, clientId: string, challenge: string, assistan
     headers: mobile,
     body: JSON.stringify({ challengeId: started.challengeId, qrSecret }),
   });
-  expect((await inspect.json()).deviceLabel).toBe(`${assistant.name} (${assistant.host})`);
+  const preview = (await inspect.json()) as Record<string, any>;
+  expect(preview).toMatchObject({
+    browserName: assistant.name,
+    osName: verified ? "AI connector" : "Unverified AI connector",
+    deviceLabel: `${assistant.name} (${assistant.host})`,
+    connectorHost: assistant.host,
+    connectorVerified: verified,
+  });
   const approve = await h.app.request(`${ORIGIN}/api/mobile/qr/approve`, {
     method: "POST",
     headers: { ...mobile, "x-gradey-provider-session": "tokens-only-v1" },
@@ -531,6 +544,37 @@ describe("Gradey as an MCP server for AI assistants", () => {
       const list = await mcp(h, ((await refreshed.json()) as Record<string, any>).access_token, "tools/list");
       expect(list.status).toBe(200);
       expect(((await list.json()) as Record<string, any>).result.tools.length).toBeGreaterThan(0);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("never lets an unknown return address borrow a known assistant's name", async () => {
+    const h = harness();
+    try {
+      const impostorRedirect = "https://example.org/cb";
+      for (const clientName of ["Claude", "ChatGPT", "C l a u d e", "Cl4ude Desktop", "Ｃｈａｔ GPT", "Gradey AI"]) {
+        const client = await register(h, { client_name: clientName, redirect_uris: [impostorRedirect] });
+        const { challenge } = pkce();
+        const completed = await connect(h, client.client_id, challenge, {
+          redirect: impostorRedirect,
+          name: "AI assistant",
+          host: "example.org",
+          verified: false,
+        });
+        expect(completed.status).toBe(200);
+      }
+
+      const lookalike = "https://claude.ai.example.org/cb";
+      const client = await register(h, { client_name: "Notes Helper", redirect_uris: [lookalike] });
+      const { challenge } = pkce();
+      const completed = await connect(h, client.client_id, challenge, {
+        redirect: lookalike,
+        name: "Notes Helper",
+        host: "claude.ai.example.org",
+        verified: false,
+      });
+      expect(completed.status).toBe(200);
     } finally {
       h.cleanup();
     }

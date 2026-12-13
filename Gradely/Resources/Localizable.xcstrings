@@ -40662,6 +40662,93 @@
         }
       }
     },
+    "settings.linkedDevices.confirm.assistant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI assistant"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI asistent"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ai assistant"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ai asistent"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.confirm.returnsTo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data goes to"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data půjdou na"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "data goes to"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "data půjdou na"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.confirm.unverifiedConnector" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey doesn't know this AI assistant. If you approve, your school data goes to %@. If someone sent you this code or you don't recognise the address, cancel."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey tohoto AI asistenta nezná. Když to schválíš, tvoje školní data půjdou na %@. Pokud ti kód někdo poslal nebo adresu nepoznáváš, zruš to."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gradey doesn't know this ai assistant. if you approve, your school data goes to %@. if someone sent you this code or you don't recognise the address, cancel."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gradey tohoto ai asistenta nezná. když to schválíš, tvoje školní data půjdou na %@. pokud ti kód někdo poslal nebo adresu nepoznáváš, zruš to."
+          }
+        }
+      }
+    },
     "settings.linkedDevices.confirm.linkWarning" : {
       "extractionState" : "manual",
       "localizations" : {

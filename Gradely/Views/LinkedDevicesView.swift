@@ -441,21 +441,40 @@ private struct LinkWebDeviceConfirmationSheet: View {
                                     Text(verbatim: approval.preview.osName)
                                         .font(.gradely(.subheadline))
                                         .foregroundStyle(.secondary)
+                                    if let host = approval.preview.connectorHost {
+                                        Text(verbatim: host)
+                                            .font(.gradely(.subheadline).weight(.semibold))
+                                            .foregroundStyle(approval.preview.isUnverifiedConnector ? Color.orange : Brand.primary)
+                                            .textSelection(.enabled)
+                                            .accessibilityIdentifier("webPairingConnectorHost")
+                                    }
                                 }
                             }
                         }
 
                         SettingsSurface {
                             VStack(alignment: .leading, spacing: Spacing.md) {
-                                SettingsValueRow(
-                                    title: "settings.linkedDevices.confirm.browser",
-                                    value: approval.preview.browserName
-                                )
-                                Divider()
-                                SettingsValueRow(
-                                    title: "settings.linkedDevices.confirm.os",
-                                    value: approval.preview.osName
-                                )
+                                if let host = approval.preview.connectorHost {
+                                    SettingsValueRow(
+                                        title: "settings.linkedDevices.confirm.assistant",
+                                        value: approval.preview.browserName
+                                    )
+                                    Divider()
+                                    SettingsValueRow(
+                                        title: "settings.linkedDevices.confirm.returnsTo",
+                                        value: host
+                                    )
+                                } else {
+                                    SettingsValueRow(
+                                        title: "settings.linkedDevices.confirm.browser",
+                                        value: approval.preview.browserName
+                                    )
+                                    Divider()
+                                    SettingsValueRow(
+                                        title: "settings.linkedDevices.confirm.os",
+                                        value: approval.preview.osName
+                                    )
+                                }
                                 if let schoolSummary, !schoolSummary.isEmpty {
                                     Divider()
                                     SettingsValueRow(
@@ -464,6 +483,21 @@ private struct LinkWebDeviceConfirmationSheet: View {
                                     )
                                 }
                             }
+                        }
+
+                        if approval.preview.isUnverifiedConnector {
+                            Label {
+                                Text(verbatim: String(
+                                    format: AppL10n.string("settings.linkedDevices.confirm.unverifiedConnector"),
+                                    approval.preview.connectorHost ?? ""
+                                ))
+                                .fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                GradelyIcon("alert-circle", size: 16)
+                                    .foregroundStyle(.orange)
+                            }
+                            .font(.gradely(.footnote).weight(.semibold))
+                            .accessibilityIdentifier("webPairingUnverifiedConnectorWarning")
                         }
 
                         if approval.openedFromLink {

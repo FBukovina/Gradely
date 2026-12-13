@@ -42,6 +42,8 @@ import {
   sha256Hex,
 } from "./security.ts";
 
+import { connectorChallengeDetails } from "./connector/tokens.ts";
+
 export const QR_CHALLENGE_TTL_MS = 60_000;
 export const MAX_QR_FAILED_ATTEMPTS = 5;
 // Time the approver has to type the confirmation code into the browser.
@@ -876,6 +878,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       deviceLabel: challenge.deviceLabel,
       createdAt: challenge.createdAt,
       expiresAt: challenge.expiresAt,
+      ...connectorChallengeDetails(challenge),
     };
   }
 
@@ -2229,6 +2232,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       deviceLabel: updated.deviceLabel,
       createdAt: updated.createdAt,
       expiresAt: updated.expiresAt,
+      ...connectorChallengeDetails(updated),
     };
   }
 

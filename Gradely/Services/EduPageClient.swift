@@ -1,4 +1,5 @@
 import Foundation
+import GradelyWatchShared
 
 enum EduPageLoginResult: Equatable {
     case authenticated(EduPageSessionData)
@@ -239,9 +240,9 @@ actor URLSessionEduPageClient: EduPageClient {
             path: "znamky/",
             query: ["barNoSkin": "1"]
         )
-        let responseText = response.text
+        let rootData = try Self.firstJSONObjectData(in: response.text, containingKey: "vsetkyZnamky")
         return try await MainActor.run {
-            guard let root = Self.firstJSONObject(in: responseText, containingKey: "vsetkyZnamky"),
+            guard let root = rootData.flatMap(ProviderResponse.jsonObject(from:)),
                   let rawGrades = root["vsetkyZnamky"] as? [[String: Any]]
             else {
                 throw SchoolAuthenticationError.malformedResponse("Missing grade data")
@@ -325,9 +326,9 @@ actor URLSessionEduPageClient: EduPageClient {
             path: "dashboard/eb.php",
             query: ["ebuid": targetID, "mode": "attendance"]
         )
-        let responseText = response.text
+        let rootData = try Self.firstJSONObjectData(in: response.text, containingKey: "dateStats")
         return try await MainActor.run {
-            guard let root = Self.firstJSONObject(in: responseText, containingKey: "dateStats"),
+            guard let root = rootData.flatMap(ProviderResponse.jsonObject(from:)),
                   let allStats = root["dateStats"] as? [String: Any]
             else {
                 throw SchoolAuthenticationError.malformedResponse("Missing attendance statistics")
@@ -415,9 +416,9 @@ actor URLSessionEduPageClient: EduPageClient {
             ]
         )
 
-        let responseText = response.text
+        let rootData = try Self.firstJSONObjectData(in: response.text, containingKey: "dates")
         return try await MainActor.run {
-            guard let root = Self.firstJSONObject(in: responseText, containingKey: "dates"),
+            guard let root = rootData.flatMap(ProviderResponse.jsonObject(from:)),
                   let rawDates = root["dates"] as? [String: Any]
             else {
                 throw SchoolAuthenticationError.malformedResponse("Missing timetable dates")
@@ -461,7 +462,7 @@ actor URLSessionEduPageClient: EduPageClient {
             throw SchoolAuthenticationError.malformedResponse("Missing EduPage session")
         }
         let userHTML: String
-        if Self.firstJSONObject(in: html, containingKey: "userid") != nil {
+        if try Self.firstJSONObjectData(in: html, containingKey: "userid") != nil {
             userHTML = html
         } else {
             userHTML = try await get(baseURL: pending.baseURL, path: "user").text
@@ -492,7 +493,7 @@ actor URLSessionEduPageClient: EduPageClient {
         password: String,
         sessionID: String
     ) throws -> EduPageSessionData {
-        guard let root = Self.firstJSONObject(in: html, containingKey: "userid"),
+        guard let root = try Self.firstJSONObject(in: html, containingKey: "userid"),
               let userID = Self.string(root["userid"])
         else {
             if Self.looksLikeLoginPage(html) { throw SchoolAuthenticationError.sessionExpired }
@@ -619,7 +620,13 @@ actor URLSessionEduPageClient: EduPageClient {
     }
 
     private func send(_ request: URLRequest) async throws -> HTTPTextResponse {
-        let (data, response) = try await urlSession.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await ProviderResponse.data(from: urlSession, for: request)
+        } catch ProviderResponseError.tooLarge {
+            throw SchoolAuthenticationError.malformedResponse("EduPage response is too large")
+        }
         guard let http = response as? HTTPURLResponse else {
             throw SchoolAuthenticationError.malformedResponse("Invalid HTTP response")
         }
@@ -704,52 +711,20 @@ private extension URLSessionEduPageClient {
         return result
     }
 
-    nonisolated static func firstJSONObject(in text: String, containingKey key: String) -> [String: Any]? {
-        var index = text.startIndex
-        while index < text.endIndex {
-            guard let start = text[index...].firstIndex(of: "{") else { return nil }
-            if let jsonText = balancedJSONObject(in: text, from: start),
-               jsonText.contains("\"\(key)\""),
-               let data = jsonText.data(using: .utf8),
-               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               object[key] != nil {
-                return object
-            }
-            index = text.index(after: start)
+    nonisolated static func firstJSONObjectData(in text: String, containingKey key: String) throws -> Data? {
+        do {
+            return try ProviderResponse.firstJSONObjectData(in: text, containingKey: key)
+        } catch ProviderResponseError.pageTooComplex {
+            throw SchoolAuthenticationError.malformedResponse("EduPage page is too complex")
         }
-        return nil
     }
 
-    nonisolated static func balancedJSONObject(in text: String, from start: String.Index) -> String? {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var index = start
-        while index < text.endIndex {
-            let character = text[index]
-            if inString {
-                if escaped {
-                    escaped = false
-                } else if character == "\\" {
-                    escaped = true
-                } else if character == "\"" {
-                    inString = false
-                }
-            } else {
-                if character == "\"" {
-                    inString = true
-                } else if character == "{" {
-                    depth += 1
-                } else if character == "}" {
-                    depth -= 1
-                    if depth == 0 {
-                        return String(text[start...index])
-                    }
-                }
-            }
-            index = text.index(after: index)
+    nonisolated static func firstJSONObject(in text: String, containingKey key: String) throws -> [String: Any]? {
+        do {
+            return try ProviderResponse.firstJSONObject(in: text, containingKey: key)
+        } catch ProviderResponseError.pageTooComplex {
+            throw SchoolAuthenticationError.malformedResponse("EduPage page is too complex")
         }
-        return nil
     }
 
     nonisolated static func recursiveString(in value: Any, keys: Set<String>) -> String? {

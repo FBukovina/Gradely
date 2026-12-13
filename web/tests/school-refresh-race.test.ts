@@ -133,4 +133,33 @@ describe("Bakaláři refresh across server instances", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("stops reading oversized token and marks responses from a school server", async () => {
+    const endless = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(new Uint8Array(64 * 1024).fill(0x20));
+          },
+        }),
+      );
+    const dir = mkdtempSync(join(tmpdir(), "gradey-refresh-race-"));
+    try {
+      const { store, session, now } = await linkBrowser(dir);
+      const endlessTokens = new SchoolProviderProxy(store, async () => endless(), [5]);
+      await expect(endlessTokens.fetchMarks(session, now)).rejects.toThrow("provider_response_too_large");
+
+      const endlessMarks: typeof fetch = async (input) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        if (url.pathname === "/api/login") {
+          return Response.json({ access_token: "at-2", refresh_token: "rt-2", token_type: "Bearer", expires_in: 3600 });
+        }
+        return endless();
+      };
+      const proxy = new SchoolProviderProxy(store, endlessMarks, [5]);
+      await expect(proxy.fetchMarks(session, now)).rejects.toThrow("provider_response_too_large");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

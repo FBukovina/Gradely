@@ -17,6 +17,12 @@ import {
   shiftIsoDays,
 } from "../shared/schoolMath.ts";
 import {
+  MAX_PROVIDER_BODY_BYTES,
+  MAX_PROVIDER_TOKEN_BODY_BYTES,
+  readLimitedJSON,
+  readLimitedText,
+} from "./providerResponse.ts";
+import {
   requireProviderHost,
   requireSafeProviderURL,
   schoolProviderFetch,
@@ -28,9 +34,6 @@ import type { StoredWebSession, WebDeviceStore } from "./store.ts";
 const BAKALARI_ACCEPT_LANGUAGE = "cs-CZ";
 const ACCESS_TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
 const SCHOOL_REQUEST_TIMEOUT_MS = 18_000;
-// School URLs are user-supplied, so a response is counted while it streams.
-const MAX_SCHOOL_RESPONSE_BYTES = 4 * 1024 * 1024;
-const MAX_TOKEN_RESPONSE_BYTES = 64 * 1024;
 // Waits between re-reads of the stored secret after Bakaláři rejects a
 // refresh token another server instance may have redeemed a moment earlier.
 const REFRESH_RACE_RECHECK_MS = [300, 700, 1500];
@@ -338,7 +341,7 @@ export class SchoolProviderProxy {
     if (!response.ok) {
       throw new Error(`School server responded with HTTP ${response.status}`);
     }
-    return JSON.parse(await readLimitedText(response, MAX_SCHOOL_RESPONSE_BYTES)) as Record<string, any>;
+    return (await readLimitedJSON(response, MAX_PROVIDER_BODY_BYTES)) as Record<string, any>;
   }
 
   private async sendBakalariGet(
@@ -453,9 +456,7 @@ export class SchoolProviderProxy {
       throw new Error(`School token refresh failed with HTTP ${response.status}`);
     }
 
-    const tokens = parseBakalariTokens(
-      JSON.parse(await readLimitedText(response, MAX_TOKEN_RESPONSE_BYTES)),
-    );
+    const tokens = parseBakalariTokens(await readLimitedJSON(response, MAX_PROVIDER_TOKEN_BODY_BYTES));
     const nextSecret: Record<string, unknown> = {
       provider: "bakalari",
       baseURL,
@@ -516,7 +517,7 @@ export class SchoolProviderProxy {
       throw new ProviderReauthRequiredError();
     }
     if (!response.ok) throw new Error(`EduPage responded with HTTP ${response.status}`);
-    const text = await readLimitedText(response, MAX_SCHOOL_RESPONSE_BYTES);
+    const text = await readLimitedText(response, MAX_PROVIDER_BODY_BYTES);
     if (
       text.includes("cmd=MainLogin") ||
       (text.includes('name="username"') && text.includes('name="password"'))
@@ -525,29 +526,6 @@ export class SchoolProviderProxy {
     }
     return { Subjects: [] };
   }
-}
-
-async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
-  const declared = Number(response.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel().catch(() => {});
-    throw new Error("School server response is too large");
-  }
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      throw new Error("School server response is too large");
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 function canonicalSchoolDirectoryURL(rawBaseURL: string): string {

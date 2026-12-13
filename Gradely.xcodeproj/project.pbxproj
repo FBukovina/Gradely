@@ -11,6 +11,7 @@
 		920000012FD0000000000001 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 920000022FD0000000000002 /* Supabase */; };
 		920000032FD0000000000003 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 920000042FD0000000000004 /* Supabase */; };
 		A10000032FCE000000000003 /* GradelyWatchShared in Frameworks */ = {isa = PBXBuildFile; productRef = A10000022FCE000000000002 /* GradelyWatchShared */; };
+		A10000052FCE000000000005 /* GradelyWatchShared in Frameworks */ = {isa = PBXBuildFile; productRef = A10000042FCE000000000004 /* GradelyWatchShared */; };
 		A20000072FCE0000000000A7 /* GradelyWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A20000042FCE0000000000A4 /* GradelyWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B40000RC2FCEF10000000001 /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = B40000RC2FCEF10000000002 /* RevenueCat */; };
 		B50000012FCF000000000001 /* GradelyMacWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B50000022FCF000000000002 /* GradelyMacWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -173,6 +174,7 @@
 				F10000252FD1000000000025 /* FirebaseAuth in Frameworks */,
 				F10000262FD1000000000026 /* FirebaseFunctions in Frameworks */,
 				F10000272FD1000000000027 /* FirebaseAppCheck in Frameworks */,
+				A10000052FCE000000000005 /* GradelyWatchShared in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -314,6 +316,7 @@
 				F10000152FD1000000000015 /* FirebaseAuth */,
 				F10000162FD1000000000016 /* FirebaseFunctions */,
 				F10000172FD1000000000017 /* FirebaseAppCheck */,
+				A10000042FCE000000000004 /* GradelyWatchShared */,
 			);
 			productName = Gradey;
 			productReference = B40000052FCEF10000000005 /* Gradey.app */;
@@ -1107,6 +1110,11 @@
 			productName = Supabase;
 		};
 		A10000022FCE000000000002 /* GradelyWatchShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000012FCE000000000001 /* XCLocalSwiftPackageReference "GradelyWatchShared" */;
+			productName = GradelyWatchShared;
+		};
+		A10000042FCE000000000004 /* GradelyWatchShared */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = A10000012FCE000000000001 /* XCLocalSwiftPackageReference "GradelyWatchShared" */;
 			productName = GradelyWatchShared;

@@ -3,6 +3,7 @@ import Foundation
 import GradelyWatchShared
 #endif
 #if canImport(WatchConnectivity) && !os(macOS)
+import CryptoKit
 import WatchConnectivity
 #endif
 
@@ -33,6 +34,8 @@ final class LiveWatchSyncService: NSObject, WatchSyncing {
     private var timetable: GradelyWatchTimetable?
     private var supportTier: GradelyWatchSupportTier = .none
     private var hasPendingPublish = false
+    private var hasPendingSessionTransfer = false
+    private let defaults: UserDefaults
     private var aiClient: (any GradeyAIClient)?
     private var contextBuilder: (any GradeyAIContextBuilding)?
     private var supportProvider: (any SupportTipProviding)?
@@ -41,6 +44,19 @@ final class LiveWatchSyncService: NSObject, WatchSyncing {
     private var relaySchoolScope: SchoolDataScope?
     private var activeAIRequestID: String?
     private var aiTask: Task<Void, Never>?
+
+    private static let sessionGenerationDefaultsKey = "gradely.watch.sessionGeneration"
+    private static let sessionFingerprintDefaultsKey = "gradely.watch.sessionFingerprint"
+    private static let signedOutFingerprint = "signed-out"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        super.init()
+    }
+
+    private var sessionGeneration: Int64 {
+        (defaults.object(forKey: Self.sessionGenerationDefaultsKey) as? NSNumber)?.int64Value ?? 0
+    }
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -58,6 +74,7 @@ final class LiveWatchSyncService: NSObject, WatchSyncing {
             relaySchoolScope = nextScope
         }
         auth = session.map(WatchPayloadBuilder.auth)
+        advanceSessionGenerationIfNeeded(fingerprint: nextScope.map(Self.fingerprint(for:)) ?? Self.signedOutFingerprint)
         publishCurrentPayload()
     }
 
@@ -95,16 +112,32 @@ final class LiveWatchSyncService: NSObject, WatchSyncing {
         supportTier = .none
         relaySchoolScope = nil
         invalidateAIRelay()
-        publish(payload: .signedOut())
+        advanceSessionGenerationIfNeeded(fingerprint: Self.signedOutFingerprint)
+        publishCurrentPayload()
+    }
+
+    /// The fingerprint survives app launches so the Watch keeps its own
+    /// credentials until the iPhone really changes or ends the school session.
+    private func advanceSessionGenerationIfNeeded(fingerprint: String) {
+        guard defaults.string(forKey: Self.sessionFingerprintDefaultsKey) != fingerprint else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1_000)
+        defaults.set(NSNumber(value: max(sessionGeneration + 1, now)), forKey: Self.sessionGenerationDefaultsKey)
+        defaults.set(fingerprint, forKey: Self.sessionFingerprintDefaultsKey)
+        hasPendingSessionTransfer = true
+    }
+
+    private static func fingerprint(for scope: SchoolDataScope) -> String {
+        SHA256.hash(data: Data(scope.rawValue.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private var currentPayload: GradelyWatchSyncPayload {
         guard let auth else {
-            return .signedOut()
+            return .signedOut(sessionGeneration: sessionGeneration)
         }
 
         return GradelyWatchSyncPayload(
             generatedAt: Date(),
+            sessionGeneration: sessionGeneration,
             isSignedIn: true,
             auth: auth,
             user: user,
@@ -124,21 +157,46 @@ final class LiveWatchSyncService: NSObject, WatchSyncing {
             return
         }
 
-        guard let envelope = try? GradelyWatchSyncCodec.envelope(for: payload) else {
+        // Application context and queued user info are stored on disk by
+        // WatchConnectivity, so they never carry the school password or tokens.
+        guard let persistentEnvelope = try? GradelyWatchSyncCodec.envelope(for: payload.withoutCredentials()) else {
             return
         }
 
-        try? session.updateApplicationContext(envelope)
-        session.transferUserInfo(envelope)
+        try? session.updateApplicationContext(persistentEnvelope)
 
-        if session.isReachable {
-            session.sendMessage(envelope, replyHandler: nil, errorHandler: nil)
+        if hasPendingSessionTransfer {
+            hasPendingSessionTransfer = false
+            cancelOutstandingPayloadTransfers()
+            session.transferUserInfo(persistentEnvelope)
         }
+
+        if session.isReachable, let liveEnvelope = try? GradelyWatchSyncCodec.envelope(for: payload) {
+            session.sendMessage(liveEnvelope, replyHandler: nil, errorHandler: nil)
+        }
+    }
+
+    /// Queued transfers from an earlier session must never reach the Watch
+    /// after the iPhone changed or ended the school session.
+    private func cancelOutstandingPayloadTransfers() {
+        session?.outstandingUserInfoTransfers
+            .filter { GradelyWatchSyncCodec.isSyncPayload($0.userInfo) }
+            .forEach { $0.cancel() }
+    }
+
+    /// Older builds queued every payload, school password included.
+    private func cancelOutstandingCredentialTransfers() {
+        session?.outstandingUserInfoTransfers
+            .filter { (try? GradelyWatchSyncCodec.payload(from: $0.userInfo))?.auth != nil }
+            .forEach { $0.cancel() }
     }
 
     private func handleActivation(state: WCSessionActivationState) {
         activationState = state
-        guard state == .activated, hasPendingPublish else { return }
+        guard state == .activated else { return }
+
+        cancelOutstandingCredentialTransfers()
+        guard hasPendingPublish else { return }
 
         hasPendingPublish = false
         publishCurrentPayload()

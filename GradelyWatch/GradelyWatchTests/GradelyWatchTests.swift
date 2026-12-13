@@ -21,6 +21,74 @@ final class GradelyWatchTests: XCTestCase {
         XCTAssertNil(try store.load())
     }
 
+    @MainActor
+    func testPayloadFromOlderSessionAfterSignOutIsIgnored() async throws {
+        let store = WatchSessionStore(service: "GradelyWatchTests.\(UUID().uuidString)")
+        let model = makeModel(sessionStore: store)
+
+        await model.apply(.signedOut(generatedAt: Date(), sessionGeneration: 5))
+        await model.apply(
+            GradelyWatchSyncPayload(
+                generatedAt: Date(),
+                sessionGeneration: 4,
+                isSignedIn: true,
+                auth: makeAuth(),
+                user: GradelyWatchUser(fullName: "Student", schoolName: nil, classAbbrev: nil),
+                timetable: nil
+            )
+        )
+
+        XCTAssertFalse(model.isSignedIn)
+        XCTAssertNil(model.user)
+        XCTAssertNil(try store.load())
+    }
+
+    @MainActor
+    func testNewSessionWithoutCredentialsDiscardsStoredCredentials() async throws {
+        let store = WatchSessionStore(service: "GradelyWatchTests.\(UUID().uuidString)")
+        try store.save(makeAuth())
+        let model = makeModel(sessionStore: store)
+
+        await model.apply(
+            GradelyWatchSyncPayload(
+                generatedAt: Date(),
+                sessionGeneration: 1,
+                isSignedIn: true,
+                auth: nil,
+                user: GradelyWatchUser(fullName: "Student", schoolName: nil, classAbbrev: nil),
+                timetable: nil
+            )
+        )
+
+        XCTAssertNil(try store.load())
+        XCTAssertNil(model.auth)
+        XCTAssertTrue(model.isAwaitingCredentials)
+        XCTAssertTrue(model.isSignedIn)
+    }
+
+    @MainActor
+    private func makeModel(sessionStore: WatchSessionStore) -> WatchAppModel {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "GradelyWatchTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        return WatchAppModel(
+            sessionStore: sessionStore,
+            timetableCache: WatchTimetableCache(fileURL: directory.appending(path: "cache.json")),
+            defaults: UserDefaults(suiteName: "GradelyWatchTests.\(UUID().uuidString)")!
+        )
+    }
+
+    private func makeAuth() -> GradelyWatchAuth {
+        GradelyWatchAuth(
+            baseURL: URL(string: "https://school.example")!,
+            accessToken: "access",
+            refreshToken: "refresh",
+            tokenType: "Bearer",
+            expiresAt: Date(timeIntervalSince1970: 1_000),
+            username: "student",
+            password: "password"
+        )
+    }
+
     func testTimetableCacheSavesLoadsAndClears() throws {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "GradelyWatchTests-\(UUID().uuidString)", directoryHint: .isDirectory)

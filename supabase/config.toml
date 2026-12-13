@@ -32,8 +32,10 @@ verify_jwt = true
 [functions.unlink-account]
 verify_jwt = true
 
+# DELETE works with the device token alone (offline sign-out); POST checks the
+# Gradey ID session itself in requireUser.
 [functions.register-device]
-verify_jwt = true
+verify_jwt = false
 
 [functions.update-notification-preferences]
 verify_jwt = true

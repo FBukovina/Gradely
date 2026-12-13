@@ -1,5 +1,5 @@
 import { errorResponse, handleOptions, json } from "../_shared/http.ts";
-import { providerSecretKey, requireUser } from "../_shared/client.ts";
+import { adminClient, providerSecretKey, requireUser } from "../_shared/client.ts";
 
 // APNs device tokens are hex. The token is later placed in the APNs request
 // path, so nothing else may get through.
@@ -15,7 +15,6 @@ Deno.serve(async (req) => {
     if (req.method !== "POST" && req.method !== "DELETE") {
       return json({ error: "Method not allowed" }, 405);
     }
-    const { supabase, user } = await requireUser(req);
     const body = await req.json().catch(() => null);
     const token = typeof body?.token === "string" ? body.token.trim() : "";
     if (!TOKEN_PATTERN.test(token)) {
@@ -23,20 +22,30 @@ Deno.serve(async (req) => {
     }
     const tokenHash = await sha256(token);
 
+    // Signing out: this device must stop receiving the account's marks. The raw
+    // APNs token is known only to the device, so holding it is enough; no Gradey
+    // ID session is needed. That lets the app finish an offline sign-out later.
+    if (req.method === "DELETE") {
+      const supabase = adminClient();
+      const { data: registration, error } = await supabase
+        .from("device_push_tokens")
+        .select("id,token_secret_id")
+        .eq("token_hash", tokenHash)
+        .maybeSingle();
+      if (error) throw error;
+      if (registration) {
+        await deleteRegistration(supabase, registration);
+      }
+      return json({});
+    }
+
+    const { supabase, user } = await requireUser(req);
     const { data: existing, error: existingError } = await supabase
       .from("device_push_tokens")
       .select("id,user_id,token_secret_id")
       .eq("token_hash", tokenHash)
       .maybeSingle();
     if (existingError) throw existingError;
-
-    // Signing out: this device must stop receiving the account's marks.
-    if (req.method === "DELETE") {
-      if (existing && existing.user_id === user.id) {
-        await deleteRegistration(supabase, existing);
-      }
-      return json({});
-    }
 
     if (!PLATFORMS.has(body.platform) || !ENVIRONMENTS.has(body.environment)) {
       return json({ error: "Invalid platform or environment" }, 422);
@@ -95,7 +104,7 @@ Deno.serve(async (req) => {
 });
 
 async function deleteRegistration(
-  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  supabase: ReturnType<typeof adminClient>,
   registration: { id: string; token_secret_id: string },
 ) {
   const { error } = await supabase.from("device_push_tokens").delete().eq("id", registration.id);

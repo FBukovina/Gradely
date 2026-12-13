@@ -243,29 +243,23 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       return authorizePage(c, 400, "The return address doesn't match what this app registered.");
     }
 
-    const fail = (error: string, description: string) =>
-      c.redirect(
-        withParams(redirectUri, {
-          error,
-          error_description: description,
-          state: query.state,
-          iss: originFor(c),
-        }),
-        302,
-      );
+    // Nothing here has been approved yet and anyone can register a client
+    // with any https redirect URI, so errors before consent stay on a Gradey
+    // page instead of redirecting (RFC 9700, section 4.11.2).
+    const fail = (description: string) => authorizePage(c, 400, description);
 
     if (query.response_type !== "code") {
-      return fail("unsupported_response_type", "Only the authorization code flow is supported");
+      return fail("Only the authorization code flow is supported");
     }
     if (query.code_challenge_method !== "S256" || !isValidCodeChallenge(query.code_challenge)) {
-      return fail("invalid_request", "PKCE with S256 is required");
+      return fail("PKCE with S256 is required");
     }
     if (query.state && query.state.length > 1024) {
-      return fail("invalid_request", "state is too long");
+      return fail("state is too long");
     }
     const resource = resourceFor(c);
     if (query.resource && trimSlash(query.resource) !== resource) {
-      return fail("invalid_target", `The resource is ${resource}`);
+      return fail(`The resource is ${resource}`);
     }
 
     const request: AuthorizationRequest = {

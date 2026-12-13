@@ -42,6 +42,12 @@ supabase functions deploy poll-new-marks --no-verify-jwt
 supabase functions deploy send-apns --no-verify-jwt
 ```
 
+`register-device` also runs without the gateway JWT check: `DELETE` (sign-out) removes a registration by the device token alone, so an offline sign-out can finish on the next launch. `POST` still requires a Gradey ID session inside the function.
+
+```sh
+supabase functions deploy register-device --no-verify-jwt
+```
+
 Run `poll-new-marks` every few minutes and pass `x-cron-secret: $CRON_SECRET`; the function chooses the next per-account poll time using the 15-minute daytime / hourly overnight rule.
 
 The polling schedule is managed by `migrations/202607010001_gradey_scheduled_polling.sql`. The settings/notification migration also calls `/functions/v1/send-apns` every minute so deferred and retryable events are recovered. Both schedules reuse the project URL and cron secret stored in Supabase Vault.

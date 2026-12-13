@@ -406,9 +406,79 @@ const KNOWN_ASSISTANT_HOSTS: Record<string, string> = {
   "chat.openai.com": "ChatGPT",
 };
 
-/** The name the consent page, the phone and Linked devices show for a client. */
-export function connectorDisplayName(clientName: string, redirectUri: string): string {
-  return KNOWN_ASSISTANT_HOSTS[redirectHost(redirectUri)] ?? clientName;
+/** What the phone shows under a connector whose redirect host we know. */
+export const CONNECTOR_OS_NAME = "AI connector";
+/** What the phone shows under any other connector, so the name alone never vouches for it. */
+export const UNVERIFIED_CONNECTOR_OS_NAME = "Unverified AI connector";
+export const UNVERIFIED_CONNECTOR_NAME = "AI assistant";
+
+/**
+ * Names only a known assistant host may carry. Matched against the client
+ * name folded to ASCII letters, so "C l a u d e", "ChatGPT™" or "Cl4ude"
+ * count too.
+ */
+const RESERVED_NAME_FRAGMENTS = ["claude", "anthropic", "chatgpt", "openai", "gpt", "gradey", "gradely"];
+
+const LOOKALIKE_DIGITS: Record<string, string> = {
+  "0": "o",
+  "1": "l",
+  "3": "e",
+  "4": "a",
+  "5": "s",
+  "7": "t",
+  "@": "a",
+  "$": "s",
+  "|": "l",
+};
+
+export function impersonatesKnownAssistant(name: string): boolean {
+  const folded = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[013457@$|]/g, (char) => LOOKALIKE_DIGITS[char] ?? char)
+    .replace(/[^a-z]/g, "");
+  const variants = [folded, folded.replace(/i/g, "l"), folded.replace(/l/g, "i")];
+  return variants.some((variant) => RESERVED_NAME_FRAGMENTS.some((fragment) => variant.includes(fragment)));
+}
+
+export interface ConnectorIdentity {
+  /** The name the consent page, the phone and Linked devices show. */
+  name: string;
+  /** Where the authorization code goes once the user approves. */
+  host: string;
+  /** True only when the redirect host belongs to an assistant we know. */
+  verified: boolean;
+}
+
+/**
+ * Who the user is about to hand their school data to. A known host gets its
+ * assistant's name; any other client keeps its own name unless it borrows a
+ * known assistant's, and is marked unverified either way.
+ */
+export function connectorIdentity(clientName: string, redirectUri: string): ConnectorIdentity {
+  const host = redirectHost(redirectUri);
+  const known = KNOWN_ASSISTANT_HOSTS[host];
+  if (known) return { name: known, host, verified: true };
+  const name = impersonatesKnownAssistant(clientName) ? UNVERIFIED_CONNECTOR_NAME : clientName;
+  return { name, host, verified: false };
+}
+
+/**
+ * The redirect host and verification of a connector challenge, for the
+ * phone's approval sheet. Null for ordinary browser challenges.
+ */
+export function connectorChallengeDetails(challenge: {
+  userAgentFamily: string;
+  osName: string;
+  deviceLabel: string;
+}): { connectorHost: string; connectorVerified: boolean } | null {
+  if (challenge.userAgentFamily !== CONNECTOR_USER_AGENT_FAMILY) return null;
+  const host = /\(([^()\s]+)\)$/.exec(challenge.deviceLabel)?.[1] ?? "";
+  return {
+    connectorHost: host,
+    connectorVerified: challenge.osName === CONNECTOR_OS_NAME && host in KNOWN_ASSISTANT_HOSTS,
+  };
 }
 
 function isLoopbackHost(hostname: string): boolean {

@@ -29,10 +29,11 @@ import {
   newConnectorJti,
   normalizeRedirectUris,
   parseClientAuthMethod,
-  connectorDisplayName,
-  redirectHost,
+  CONNECTOR_OS_NAME,
+  connectorIdentity,
   redirectUriMatches,
   sanitizeClientName,
+  UNVERIFIED_CONNECTOR_OS_NAME,
   verifyPkce,
   type AuthorizationRequest,
   type ConnectorClient,
@@ -305,8 +306,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       const opened = openRequest(body.request);
       if (!opened) return requestExpired(c);
       const { request, client } = opened;
-      const host = redirectHost(request.redirectUri);
-      const name = connectorDisplayName(client.name, request.redirectUri);
+      const { name, host, verified } = connectorIdentity(client.name, request.redirectUri);
 
       const qrSecret = generateOpaqueToken(32);
       const browserSecret = generateOpaqueToken(32);
@@ -315,7 +315,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         browserBindingHash: sha256Hex(browserSecret),
         userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
         browserName: name,
-        osName: "AI connector",
+        osName: verified ? CONNECTOR_OS_NAME : UNVERIFIED_CONNECTOR_OS_NAME,
         deviceLabel: host ? `${name} (${host})` : name,
         ipHash,
         now,
@@ -333,7 +333,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       );
 
       return c.json({
-        client: { name, host },
+        client: { name, host, verified },
         challengeId: challenge.id,
         qrPayload: `gradey://pair?v=1&c=${encodeURIComponent(challenge.id)}&t=${encodeURIComponent(qrSecret)}`,
         expiresAt: challenge.expiresAt,

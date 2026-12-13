@@ -8,7 +8,11 @@ import { adminClient, providerSecretKey } from "../_shared/client.ts";
 import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
 import { firstJSONObject, readLimitedText } from "../_shared/provider-response.ts";
 import { markCandidates } from "../_shared/marks.ts";
-import { requireProviderHost, requireSafeProviderURL } from "../_shared/provider-url.ts";
+import {
+  providerFetch,
+  requireProviderHost,
+  requireSafeProviderURL,
+} from "../_shared/provider-url.ts";
 
 const POLL_LEASE_MS = 10 * 60 * 1000;
 const PROVIDER_REQUEST_BUDGET_MS = 30_000;
@@ -205,7 +209,7 @@ function assertReasonableMarkList(subjects: Record<string, any>[]) {
 const BAKALARI_ACCEPT_LANGUAGE = "cs-CZ";
 
 function requestBakalariMarks(secret: Record<string, any>, baseURL: string, signal: AbortSignal) {
-  return fetch(new URL("api/3/marks", baseURL).toString(), {
+  return providerFetch(new URL("api/3/marks", baseURL).toString(), {
     headers: {
       Authorization: `${secret.tokenType || "Bearer"} ${secret.accessToken}`,
       Accept: "application/json",
@@ -245,7 +249,7 @@ async function requestBakalariTokens(baseURL: string, fields: Record<string, str
     client_id: "ANDR",
     ...fields,
   });
-  const response = await fetch(new URL("api/login", baseURL).toString(), {
+  const response = await providerFetch(new URL("api/login", baseURL).toString(), {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -355,7 +359,7 @@ async function fetchEduPageMarks(secret: Record<string, any>, baseURL: string, s
 
   const url = new URL("znamky/", baseURL);
   url.searchParams.set("barNoSkin", "1");
-  const response = await fetch(url, {
+  const response = await providerFetch(url, {
     headers: {
       Accept: "text/html,application/xhtml+xml",
       Cookie: `PHPSESSID=${eduPage.sessionID}`,

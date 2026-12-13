@@ -3,6 +3,7 @@
 // from the 20261210220000_gradey_passkeys migration.
 import type { PasskeyAlert } from "./passkey-alerts.ts";
 import type { adminClient } from "./client.ts";
+import { clientAddressOf, rateLimitKeyOf } from "./client-address.ts";
 import type {
   GradeyPasskeyRow,
   GradeyPasskeyStore,
@@ -290,15 +291,15 @@ export async function requestPasskeyAlert(userId: string, alert: PasskeyAlert): 
 }
 
 /**
- * Keyed hash of the caller's IP, for per-client rate limits: the address
- * itself is never stored, and without the server's key the hash can't be
- * turned back into one. Null when the edge gave no address.
+ * Keyed hash of the caller's IP (its /64 for IPv6), for per-client rate
+ * limits: the address itself is never stored, and without the server's key
+ * the hash can't be turned back into one. Null when the edge gave no address.
  */
 export async function clientHashOf(req: Request): Promise<string | null> {
-  const ip = req.headers.get("cf-connecting-ip")?.trim() ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
+  const address = clientAddressOf(req.headers);
+  const client = address ? rateLimitKeyOf(address) : null;
   const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!ip || !secret) return null;
+  if (!client || !secret) return null;
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(`gradey-client-limit:${secret}`),
@@ -306,7 +307,7 @@ export async function clientHashOf(req: Request): Promise<string | null> {
     false,
     ["sign"],
   );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(ip));
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(client));
   return Array.from(new Uint8Array(mac), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

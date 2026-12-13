@@ -6,6 +6,9 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { lookup } from "node:dns";
+import type { LookupFunction } from "node:net";
+import { Agent } from "undici";
 
 // MARK: - Cryptographic Tokens & Constant-Time Verification
 
@@ -185,10 +188,8 @@ const FORBIDDEN_HOST_SUFFIXES = [
 ];
 
 function isForbiddenIPv4(hostname: string): boolean {
-  const parts = hostname.split(".");
-  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p))) return false;
-  const octets = parts.map(Number);
-  if (octets.some((o) => o < 0 || o > 255)) return true;
+  const octets = parseIPv4(hostname);
+  if (!octets) return false;
   const [first = 0, second = 0, third = 0] = octets;
   return (
     first === 0 ||
@@ -200,28 +201,120 @@ function isForbiddenIPv4(hostname: string): boolean {
     (first === 172 && second >= 16 && second <= 31) ||
     (first === 192 && second === 168) ||
     (first === 192 && second === 0 && (third === 0 || third === 2)) ||
+    (first === 192 && second === 88 && third === 99) ||
     (first === 198 && (second === 18 || second === 19)) ||
     (first === 198 && second === 51 && third === 100) ||
     (first === 203 && second === 0 && third === 113)
   );
 }
 
+function parseIPv4(value: string): number[] | null {
+  const parts = value.split(".");
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p))) return null;
+  const octets = parts.map(Number);
+  // Out-of-range octets are not an address any resolver hands out; treat as unsafe.
+  return octets.some((o) => o > 255) ? [0, 0, 0, 0] : octets;
+}
+
+/** The eight 16-bit groups of an IPv6 address, or null when it is not one. */
+function parseIPv6(value: string): number[] | null {
+  let text = value.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+  const zone = text.indexOf("%");
+  if (zone !== -1) text = text.slice(0, zone);
+  if (!text.includes(":")) return null;
+
+  let tail: number[] = [];
+  const lastColon = text.lastIndexOf(":");
+  const last = text.slice(lastColon + 1);
+  if (last.includes(".")) {
+    const octets = parseIPv4(last);
+    if (!octets) return null;
+    const [a = 0, b = 0, c = 0, d = 0] = octets;
+    tail = [(a << 8) | b, (c << 8) | d];
+    text = `${text.slice(0, lastColon + 1)}0:0`;
+  }
+
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const toGroups = (part: string | undefined) => (part ? part.split(":") : []);
+  const head = toGroups(halves[0]);
+  const rest = halves.length === 2 ? toGroups(halves[1]) : [];
+  const total = head.length + rest.length;
+  if ([...head, ...rest].some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  if (halves.length === 1 ? total !== 8 : total > 7) return null;
+  const groups = [...head, ...Array<string>(8 - total).fill("0"), ...rest].map((g) =>
+    parseInt(g, 16),
+  );
+  if (tail.length) groups.splice(6, 2, ...tail);
+  return groups;
+}
+
+/**
+ * Only global unicast (2000::/3) is allowed, minus the special-purpose blocks
+ * inside it. Everything outside it is loopback, unspecified, IPv4-compatible
+ * (::/96), IPv4-mapped (::ffff:0:0/96), NAT64 (64:ff9b::/96, 64:ff9b:1::/48),
+ * discard, unique-local, link-local, site-local or multicast.
+ */
 function isForbiddenIPv6(hostname: string): boolean {
-  if (!hostname.includes(":")) return false;
-  const normalized = hostname.toLowerCase();
+  const groups = parseIPv6(hostname);
+  if (!groups) return hostname.includes(":");
+  const [first = 0, second = 0] = groups;
   return (
-    normalized === "::" ||
-    normalized === "::1" ||
-    normalized.startsWith("::ffff:") ||
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    /^fe[89ab]/.test(normalized) ||
-    normalized.startsWith("fec") ||
-    normalized.startsWith("fed") ||
-    normalized.startsWith("fee") ||
-    normalized.startsWith("fef")
+    (first & 0xe000) !== 0x2000 ||
+    (first === 0x2001 && second < 0x0200) || // 2001::/23 incl. Teredo
+    (first === 0x2001 && second === 0x0db8) || // documentation
+    first === 0x2002 || // 6to4
+    (first & 0xfff0) === 0x3ff0 // 3fff::/20 documentation
   );
 }
+
+/** Whether a resolved or literal IP address must never be connected to. */
+export function isForbiddenIPAddress(address: string): boolean {
+  if (address.includes(":")) return isForbiddenIPv6(address);
+  if (parseIPv4(address)) return isForbiddenIPv4(address);
+  return true;
+}
+
+type LookupAddress = { address: string; family: number };
+type DnsLookupAll = (
+  hostname: string,
+  options: { all: true; family?: number; hints?: number },
+  callback: (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void,
+) => void;
+
+/**
+ * A `lookup` for outgoing sockets to school servers. It resolves every A and
+ * AAAA record and fails before connecting unless all of them are public, so
+ * the address checked is the address connected to (no DNS rebinding window).
+ */
+export function createSafeProviderLookup(
+  dnsLookup: DnsLookupAll = lookup as unknown as DnsLookupAll,
+): LookupFunction {
+  return (hostname, options, callback) => {
+    const requested = options?.family as number | string | undefined;
+    const family = requested === "IPv4" ? 4 : requested === "IPv6" ? 6 : Number(requested ?? 0) || 0;
+    dnsLookup(hostname, { all: true, family, hints: options?.hints }, (err, addresses) => {
+      if (err) return callback(err, "");
+      if (!addresses?.length || addresses.some((a) => isForbiddenIPAddress(a.address))) {
+        const blocked: NodeJS.ErrnoException = new Error("School URL must use a public host");
+        blocked.code = "ESCHOOLHOSTBLOCKED";
+        return callback(blocked, "");
+      }
+      if (options?.all) return callback(null, addresses);
+      const [first] = addresses;
+      return callback(null, first!.address, first!.family);
+    });
+  };
+}
+
+/** Connection pool for school servers; every new socket goes through the safe lookup. */
+export const schoolProviderDispatcher = new Agent({
+  connect: { lookup: createSafeProviderLookup() },
+});
+
+/** `fetch` for user-supplied school URLs, pinned to the addresses the safe lookup approved. */
+export const schoolProviderFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, dispatcher: schoolProviderDispatcher } as RequestInit);
 
 export function requireSafeProviderURL(value: unknown, label = "Provider URL"): string {
   if (typeof value !== "string" || value.trim().length === 0 || value.length > 2048) {
@@ -266,6 +359,18 @@ export function providerURLsMatch(first: string, second: string): boolean {
   const b = new URL(second);
   const norm = (p: string) => p.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
   return a.origin === b.origin && norm(a.pathname) === norm(b.pathname);
+}
+
+/**
+ * EduPage schools all live on `<school>.edupage.org`. Bakaláři is self-hosted
+ * by each school, so it has no host rule beyond the public-HTTPS one.
+ */
+export function requireProviderHost(provider: string, baseURL: string): void {
+  if (provider !== "eduPage") return;
+  const hostname = new URL(baseURL).hostname.toLowerCase();
+  if (hostname !== "edupage.org" && !hostname.endsWith(".edupage.org")) {
+    throw new Error("EduPage school URL must be on edupage.org");
+  }
 }
 
 // MARK: - User-Agent & Device Metadata Parser

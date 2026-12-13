@@ -13,7 +13,11 @@ import {
   type WebPasskeyLoginDeps,
 } from "./gradey-passkeys.ts";
 import { alertDeviceLabel, PASSKEY_ALERT_KEYS, type PasskeyAlert, passkeyAlertPayload } from "./passkey-alerts.ts";
-import { handlePasskeySignIn, MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE } from "./passkey-sign-in.ts";
+import {
+  handlePasskeySignIn,
+  MAX_LOGIN_CHALLENGES_PER_CLIENT_PER_MINUTE,
+  MAX_LOGIN_CHALLENGES_PER_MINUTE,
+} from "./passkey-sign-in.ts";
 import { sanitizeProviderSecret } from "./provider-secret.ts";
 import {
   handleSchoolPasskeyAction,
@@ -584,6 +588,35 @@ Deno.test("one client can't use up passkey sign-in for everyone", async () => {
   equal((await h.signIn("options")).status, 200, "another client still gets in");
   h.client.hash = null;
   equal((await h.signIn("options")).status, 200, "unknown client falls back to the shared ceiling");
+});
+
+Deno.test("many addresses together can't lock everyone out of passkey sign-in", async () => {
+  const h = setup();
+  const expiresAt = new Date(h.store.now.getTime() + 60_000).toISOString();
+  for (let i = 0; i < MAX_LOGIN_CHALLENGES_PER_MINUTE; i += 1) {
+    await h.store.insertChallenge({
+      user_id: null,
+      challenge: `flood-${i}`,
+      purpose: "login",
+      linked_account_id: null,
+      webauthn_user_id: null,
+      client_hash: i.toString(16).padStart(64, "f"),
+      expires_at: expiresAt,
+    });
+  }
+  const warn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (message: string) => warnings.push(message);
+  try {
+    equal((await h.signIn("options")).status, 200, "a client under its own limit still gets in");
+  } finally {
+    console.warn = warn;
+  }
+  assert(warnings.some((line) => line.includes("passkey_sign_in_challenges_high")), "the flood is logged");
+  h.client.hash = null;
+  const unknown = await h.signIn("options");
+  equal(unknown.status, 429, "a caller without an address waits at the shared ceiling");
+  equal(unknown.body.code, "rate_limited", "code");
 });
 
 Deno.test("every alert text is in the app's string catalog", async () => {

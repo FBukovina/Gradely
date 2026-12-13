@@ -1,8 +1,8 @@
 # Privacy Policy
 
-**Published: 2 December 2026. Effective date: 2 December 2026.**
+**Published: 13 December 2026. Effective date: 13 December 2026.**
 
-This revision adds Gradey Club, an invite program (sections 3.13 and 7). It keeps the descriptions of friends' timetables, TŠ Vavruška dance classes, and homework, Komens messages and report cards from Bakaláři (Gradey 2.7), the Gradey 2.1 changes and the transition from older app versions. The active-database password cleanup described below was completed on 8 September 2026.
+This revision removes outdated transition notes for older app versions and keeps the descriptions of Gradey Club (sections 3.13 and 7), friends' timetables, TŠ Vavruška dance classes, and homework, Komens messages and report cards from Bakaláři.
 
 This Privacy Policy explains how **Open Side**, operated by **Filip Bukovina** ("we", "us" or "our"), processes personal data through **Gradey** and its related services.
 
@@ -31,7 +31,7 @@ Our account backend, hosted by Supabase, stores your Gradey account, linked-acco
 
 ### 3.2 Bakaláři accounts and passwords
 
-**In Gradey 2.1, school sign-in, linking and reconnecting do not upload your Bakaláři password to Gradey's backend.** Older versions are addressed below.
+**School sign-in, linking and reconnecting do not upload your Bakaláři password to Gradey's backend.**
 
 For direct school sign-in, your device sends your school username and password to your school's HTTPS server. Gradey keeps these credentials in the device's Keychain so it can sign in directly to the school again when needed. The Apple Watch behaviour described in section 3.4 also applies.
 
@@ -42,11 +42,9 @@ When you link a Bakaláři account to Gradey ID, our backend processes:
 - School-session access and refresh tokens, with related expiry information.
 - School data used for the cloud features described below.
 
-Gradey 2.1 establishes a separate school-token session for background mark checks. **Session tokens are sensitive information: they can allow access to your school data while valid.** We store backend session tokens in encrypted form. Our background service uses session tokens to check for new marks; where supported, a refresh token can renew that access. It does not sign in using a stored school password.
+Gradey establishes a separate school-token session for background mark checks. **Session tokens are sensitive information: they can allow access to your school data while valid.** We store backend session tokens in encrypted form. Our background service uses session tokens to check for new marks; where supported, a refresh token can renew that access. It does not sign in using a stored school password.
 
 If the background session no longer works, reconnect your school account in Gradey. A device without its own local school session also needs school sign-in.
-
-**Transition from older versions:** Older installed app versions can still send a password in a school-linking or reconnecting request while the rollout is in progress. Since 8 September 2026, database writes remove password fields before storing encrypted provider records. This storage protection does not mean that an older app never transmits a password to the backend. To avoid that legacy transmission, update to Gradey 2.1 before linking or reconnecting. Historical password records and backup limitations are described in section 7.
 
 Only connect accounts you are authorised to use. This protection concerns school-sign-in requests; do not include passwords in AI chats, support messages or attachments, where they would become part of the content you submit.
 
@@ -179,10 +177,6 @@ We retain account records, linked-account information and associated service dat
 You can disconnect linked accounts, request an export and delete your Gradey ID through the available account controls. Deleting Gradey ID removes its account and associated records from our active Gradey ID backend. It does not delete the account held by your school, canteen, Apple or another independent service.
 
 AI conversations, support records and purchase records may be held in separate systems. Use their available deletion controls or contact us for a request covering those records. We may retain limited information where necessary for a legal obligation, a security matter or a legal claim.
-
-**Historical Bakaláři passwords:** Earlier versions uploaded passwords to our backend. On **8 September 2026**, we removed the password fields from the active backend database and verified that none remained in its encrypted provider records. Database writes now remove password fields before storage.
-
-Historical backups and service logs are separate from the active database. They may retain older copies according to the relevant system's retention schedule and any applicable legal obligation. The 8 September cleanup did not verify or erase every historical backup, log or export, so it must not be understood as confirmation that all historical copies were deleted on that date. Contact **filip@openside.tech** for information about a specific record, its retention or a deletion request.
 
 **Gradey Club:** Deleting your Gradey ID deletes your code, member number, collected icons and Club notification settings, and removes your Gradey ID from every invite. A deleted member number isn't given out again. The school-account fingerprint on a used invite stays, so one school account can't collect the reward again by creating a new Gradey ID; the fingerprint alone doesn't identify you.
 

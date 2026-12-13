@@ -88,6 +88,8 @@ final class KomensStore {
             do {
                 let snapshot = try await self.repository.loadKomens()
                 guard self.identity == requestedIdentity else { return }
+                await Self.convertText(of: snapshot)
+                guard self.identity == requestedIdentity else { return }
                 self.apply(snapshot)
                 self.lastSuccessAt = self.now()
                 self.errorMessage = nil
@@ -118,6 +120,14 @@ final class KomensStore {
 
     func download(_ attachment: SchoolAttachment) async throws -> URL {
         try await repository.downloadAttachment(attachment)
+    }
+
+    /// Converts the messages' HTML off the main thread; `apply` then reads it from the cache.
+    private static func convertText(of snapshot: KomensSnapshot) async {
+        let html = (snapshot.received + snapshot.noticeboard).compactMap(\.text)
+        await Task.detached(priority: .userInitiated) {
+            for text in html { _ = KomensText.plainText(fromHTML: text) }
+        }.value
     }
 
     private func apply(_ snapshot: KomensSnapshot) {

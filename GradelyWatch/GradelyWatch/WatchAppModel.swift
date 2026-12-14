@@ -155,7 +155,6 @@ final class WatchAppModel: ObservableObject {
             let loaded: GradelyWatchTimetable
             do {
                 loaded = try await client.fetchTimetable(auth: currentAuth, weekContaining: Date())
-                try ensureCurrentSession(epoch)
             } catch {
                 try ensureCurrentSession(epoch)
                 guard currentAuth.resolvedProvider == .eduPage || isAuthFailure(error) else { throw error }
@@ -164,8 +163,8 @@ final class WatchAppModel: ObservableObject {
                 auth = currentAuth
                 try sessionStore.save(currentAuth)
                 loaded = try await client.fetchTimetable(auth: currentAuth, weekContaining: Date())
-                try ensureCurrentSession(epoch)
             }
+            try ensureCurrentSession(epoch)
             timetable = loaded
             try timetableCache.save(loaded)
             WidgetCenter.shared.reloadAllTimelines()

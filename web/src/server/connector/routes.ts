@@ -53,7 +53,7 @@ import { createGradeyMcpServer } from "./tools.ts";
 export interface ConnectorOptions {
   /** The public origin, e.g. https://gradey.openside.tech. Issuer and resource derive from it. */
   publicOrigin?: string;
-  /** Gradey user ids that may finish connecting, or "all". Empty means nobody yet. */
+  /** Gradey user ids that may finish connecting, or "all". Separate from individually verified TestFlight sessions. */
   allowedUserIds?: string[] | "all";
 }
 
@@ -100,8 +100,9 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const resourceMetadataUrl = (c: Context) =>
     `${originFor(c)}/.well-known/oauth-protected-resource/mcp`;
 
-  const isAllowedUser = (userId: string) =>
-    allowedUsers === "all" || allowedUsers.includes(userId);
+  const isAllowedSession = (session: StoredWebSession) =>
+    allowedUsers === "all" || allowedUsers.includes(session.userId) ||
+    (session.userAgentFamily === CONNECTOR_USER_AGENT_FAMILY && session.connectorTestFlight === true);
 
   // Builds a new response instead of editing the given one: on Vercel the
   // Node adapter writes a c.json() response from the headers it was created
@@ -374,7 +375,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         now,
       });
       if (!auth) return c.json({ error: "The approval didn't go through. Try again.", code: "claim_failed" }, 409);
-      if (!isAllowedUser(auth.record.userId)) {
+      if (!isAllowedSession(auth.record)) {
         await store.revokeSessionByBrowser(auth.record, "connector_not_available", now);
         return c.json(
           {
@@ -483,7 +484,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       }
 
       const session = await connectorSession(grant.sessionToken, now);
-      if (!session || !isAllowedUser(session.userId)) {
+      if (!session || !isAllowedSession(session)) {
         return withCors(tokenError(c, "invalid_grant", "This connection was removed in Gradey"));
       }
       // A replayed code or refresh token means someone else holds it, so the
@@ -551,7 +552,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
     try {
       const session = await connectorSession(claims.sessionToken, now);
       if (!session) return unauthorized("invalid_token");
-      if (!isAllowedUser(session.userId)) {
+      if (!isAllowedSession(session)) {
         return withCors(c.json({ error: "Connecting AI assistants isn't available for this Gradey account" }, 403));
       }
       if (!mcpLimiter.allow(session.id, now.getTime())) {

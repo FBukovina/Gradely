@@ -73,6 +73,8 @@ Deno.serve(async (req) => {
       return json({ error: "Invalid push token" }, 422);
     }
 
+    // A device capability, not a Club membership or debug grant. Clear on downgrade.
+    const supportsClub = body.platform === "ios" && body.supportsClub === true;
     if (existing && existing.user_id === user.id) {
       // Same device, same account: keep the stored token, refresh the row.
       const { error } = await supabase
@@ -80,6 +82,7 @@ Deno.serve(async (req) => {
         .update({
           platform: body.platform,
           environment: body.environment,
+          supports_club: supportsClub,
           last_seen_at: new Date().toISOString(),
           invalidated_at: null,
         })
@@ -112,6 +115,7 @@ Deno.serve(async (req) => {
         user_id: user.id,
         platform: body.platform,
         environment: body.environment,
+        supports_club: supportsClub,
         token_hash: tokenHash,
         token_secret_id: tokenSecretID,
         last_seen_at: new Date().toISOString(),

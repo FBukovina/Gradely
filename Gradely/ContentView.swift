@@ -55,6 +55,7 @@ struct ContentView: View {
     @State private var isShowingHighlights = false
     @State private var pendingHighlightsURL: URL?
     @State private var openSettingsAfterHighlights = false
+    @State private var highlightsDestination: SettingsDestination?
     @State private var finishedBootstrap = false
     @State private var isAccountHubPresented = false
     @State private var pendingWebPairingPayload: QRPairingPayload?
@@ -385,14 +386,15 @@ struct ContentView: View {
                 isGuest: appViewModel.isGuestMode,
                 passkeys: schoolPasskeyRepository,
                 supportsPasskeys: (try? repository.currentStoredSession())?.provider == .bakalari
-            ) {
+            ) { destination in
+                highlightsDestination = destination
                 openSettingsAfterHighlights = true
                 isShowingHighlights = false
             }
             .onAppear { hasSeenHighlights = true }
         }
         .modifier(GradeyClubLifecycle(
-            accountID: appViewModel.gradeyAccount?.id,
+            accountID: canRefreshClub ? appViewModel.gradeyAccount?.id : nil,
             isAccountHubPresented: isAccountHubPresented,
             onAccountHubClosed: {
                 pendingSettingsDestination = nil
@@ -665,10 +667,14 @@ struct ContentView: View {
             && selectedTab == .today && notificationRouter.pendingURL == nil
             && plannerTarget == nil && !isVavruskaPresented && !isNewPlannerItemPresented
             && pendingWebPairingPayload == nil && siriRouteError == nil
+            && GradeyClubStore.shared.pendingCelebration == nil
     }
 
     private func highlightsDismissed() {
-        defer { openSettingsAfterHighlights = false }
+        defer {
+            openSettingsAfterHighlights = false
+            highlightsDestination = nil
+        }
         if let url = pendingHighlightsURL {
             pendingHighlightsURL = nil
             receiveURL(url)
@@ -676,6 +682,7 @@ struct ContentView: View {
             Task { await handleOpenURL(url) }
         } else if openSettingsAfterHighlights, canHandleSchoolRoutes {
             #if os(iOS)
+            pendingSettingsDestination = highlightsDestination
             isAccountHubPresented = true
             #else
             openSettings()
@@ -715,8 +722,7 @@ struct ContentView: View {
         if let code = GradeyClub.code(from: url) {
             GradeyClubStore.shared.rememberInvite(code: code)
         }
-        guard GradeyClubStore.shared.isVisible else { return }
-        guard appViewModel.phase == .signedIn, !shouldShowOnboarding else { return }
+        guard GradeyClubStore.shared.isVisible, canRefreshClub else { return }
         Task { await GradeyClubStore.shared.refresh(force: true) }
         #if os(iOS)
         pendingSettingsDestination = .club
@@ -797,6 +803,12 @@ struct ContentView: View {
 
     /// Club celebrations wait for the main screen: not over setup, a policy
     /// update, Settings (where the Club page shows its own), Recap or AI.
+    private var canRefreshClub: Bool {
+        appViewModel.phase == .signedIn && !appViewModel.isGuestMode
+            && ageAttestationStore.allowsAppUse && !shouldShowOnboarding
+            && !shouldShowPrivacyPolicyUpdate && !waitingForPolicyDismissal
+    }
+
     private var canShowClubCelebration: Bool {
         canHandleSchoolRoutes && !isAccountHubPresented && recapPeriod == nil && !isShowingHighlights
             && !GradeyClubStore.shared.isClubPageVisible
@@ -956,10 +968,11 @@ private struct GradeyClubLifecycle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task(id: accountID) {
+                guard accountID != nil else { return }
                 await GradeyClubStore.shared.refresh(force: true)
             }
             .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
+                guard phase == .active, accountID != nil else { return }
                 Task { await GradeyClubStore.shared.refresh() }
             }
             .onChange(of: isAccountHubPresented) { _, isPresented in

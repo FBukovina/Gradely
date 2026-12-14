@@ -19,9 +19,13 @@ struct GradeyClubSettingsDetail: View {
                 signInPrompt
             } else if let status = store.status {
                 cardSection(status)
+                if store.pendingCode != nil { joinSection(status) }
+                if store.currentDrop != nil, store.isMember { dropSection }
+                if store.isMember && store.currentDrop == nil { upcomingDrop }
                 inviteSection(status)
-                if store.currentDrop != nil {
-                    dropSection
+                if store.pendingCode == nil { joinSection(status) }
+                if !store.isMember {
+                    if store.currentDrop == nil { upcomingDrop } else { dropSection }
                 }
                 iconsSection
                 if store.isMember {
@@ -30,7 +34,6 @@ struct GradeyClubSettingsDetail: View {
                 levelsSection(status)
                 friendsSection(status)
                 notificationsSection
-                joinSection(status)
             } else if store.isLoading {
                 header
                 ProgressView()
@@ -67,13 +70,126 @@ struct GradeyClubSettingsDetail: View {
                 .frame(maxWidth: 440)
                 .frame(maxWidth: .infinity)
 
-            Text(verbatim: statusLine(status))
-                .font(.gradely(.subheadline))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Spacing.xs)
-                .accessibilityIdentifier("gradeyClubStatusLine")
+            Picker("club.design.title", selection: Binding(
+                get: { store.cardDesign },
+                set: { store.selectCardDesign($0) }
+            )) {
+                ForEach(ClubCardDesign.allCases, id: \.self) { design in
+                    Text(design.title).tag(design)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("gradeyClubDesign")
+
+            if status.inviteURL != nil {
+                Label {
+                    Text("club.card.tap")
+                } icon: {
+                    GradelyIcon("qr-code-scan", size: 14)
+                }
+                .font(.gradely(.caption))
+                .foregroundStyle(Color.gradelyLabel.opacity(0.75))
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+            }
+
+            progressPanel(status)
         }
+    }
+
+    private func progressPanel(_ status: GradeyClubStatus) -> some View {
+        let next = min(store.level + 1, GradeyClub.levelThresholds.count)
+        let goal = GradeyClub.levelThresholds[next - 1]
+        let top = store.level >= GradeyClub.levelThresholds.count
+        let theme = ClubTheme.forLevel(next)
+        let perksKey = "club.levels.\(next).perks"
+        return VStack(alignment: .leading, spacing: Spacing.sm) {
+            HStack(spacing: Spacing.md) {
+                ClubIconThumbnail(imageName: theme.icon.previewImageName, size: 44)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(top ? "club.progress.complete" : "club.progress.next")
+                        .font(.gradely(.caption).weight(.medium))
+                        .foregroundStyle(Color.gradelyLabel.opacity(0.76))
+                    Text(verbatim: GradeyClub.levelName(next))
+                        .font(.gradely(.title3).weight(.bold))
+                }
+                Spacer(minLength: 0)
+                Text(verbatim: top ? "\(status.qualifiedInvites) ★" : "\(status.qualifiedInvites) / \(goal)")
+                    .font(.gradely(.headline))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.primary)
+                    .accessibilityLabel(Text(verbatim: RecapText.plural("club.levels.friends", status.qualifiedInvites)))
+            }
+            HStack(spacing: 5) {
+                ForEach(0..<goal, id: \.self) { slot in
+                    let counted = slot < status.qualifiedInvites
+                    let waiting = !counted && slot < status.qualifiedInvites + status.pendingInvites
+                    Capsule()
+                        .fill(counted ? theme.primary : Color.gradelyTertiaryFill)
+                        .overlay {
+                            if waiting {
+                                Capsule().strokeBorder(theme.primary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            }
+                        }
+                        .frame(height: 8)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(verbatim: statusLine(status))
+                .font(.gradely(.subheadline).weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("gradeyClubStatusLine")
+            if let date = status.nextRewardDate, !top {
+                Text(verbatim: String(format: AppL10n.string("club.progress.pending"),
+                                      locale: AppLanguageOverride.locale, SchoolDateFormatting.shortDate(date)))
+                    .font(.gradely(.footnote))
+                    .foregroundStyle(Color.gradelyLabel.opacity(0.76))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !top {
+                Text(verbatim: AppL10n.string(String.LocalizationValue(perksKey)))
+                    .font(.gradely(.footnote))
+                    .foregroundStyle(Color.gradelyLabel.opacity(0.76))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(Spacing.md)
+        .background(theme.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("gradeyClubProgress")
+    }
+
+    @ViewBuilder private var upcomingDrop: some View {
+        if let next = store.drops.filter({ $0.drop.startsAt > store.serverNow })
+            .min(by: { $0.drop.startsAt < $1.drop.startsAt }) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                DetailSectionHeader(title: "club.drop.upcoming")
+                SettingsSurface {
+                    HStack(spacing: Spacing.md) {
+                        ClubIconThumbnail(imageName: next.art.icon.previewImageName, size: 56)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: next.art.icon.localizedTitle).font(.gradely(.headline))
+                            Text(verbatim: String(format: AppL10n.string("club.drop.opens"),
+                                                  locale: AppLanguageOverride.locale,
+                                                  Self.dropDate(next.drop.startsAt)))
+                                .font(.gradely(.subheadline))
+                                .foregroundStyle(Color.gradelyLabel.opacity(0.76))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .accessibilityIdentifier("gradeyClubUpcomingDrop")
+        }
+    }
+
+    private static func dropDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguageOverride.locale
+        formatter.timeZone = TimeZone(identifier: "Europe/Prague")
+        formatter.setLocalizedDateFormatFromTemplate("dMMMM")
+        return formatter.string(from: date)
     }
 
     private func statusLine(_ status: GradeyClubStatus) -> String {
@@ -82,6 +198,10 @@ struct GradeyClubSettingsDetail: View {
                 return AppL10n.string("club.status.waiting")
             }
             return AppL10n.string("club.status.notMember")
+        }
+        if status.pendingInvites > 0, store.level < GradeyClub.levelThresholds.count,
+           status.pendingInvites + status.qualifiedInvites >= GradeyClub.levelThresholds[store.level] {
+            return AppL10n.string("club.progress.waiting")
         }
         guard let missing = GradeyClub.invitesToNextLevel(qualifiedInvites: status.qualifiedInvites, level: store.level) else {
             return AppL10n.string("club.status.top")
@@ -145,29 +265,45 @@ struct GradeyClubSettingsDetail: View {
 
             SettingsSurface {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
-                    HStack(alignment: .center, spacing: Spacing.md) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("club.invite.codeLabel")
-                                .font(.gradely(.caption))
-                                .foregroundStyle(.secondary)
-                            Text(verbatim: status.code)
-                                .font(.gradely(size: 34, weight: .bold))
-                                .kerning(5)
-                                .monospacedDigit()
-                                .textSelection(.enabled)
-                                .accessibilityLabel(Text(verbatim: status.code.map(String.init).joined(separator: " ")))
-                                .accessibilityIdentifier("gradeyClubCode")
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if store.isMember {
+                        HStack(alignment: .center, spacing: Spacing.md) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("club.invite.codeLabel")
+                                    .font(.gradely(.caption))
+                                    .foregroundStyle(.secondary)
+                                Text(verbatim: status.code)
+                                    .font(.gradely(size: 34, weight: .bold))
+                                    .kerning(3)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.56)
+                                    .monospacedDigit()
+                                    .textSelection(.enabled)
+                                    .accessibilityLabel(Text(verbatim: status.code.map(String.init).joined(separator: " ")))
+                                    .accessibilityIdentifier("gradeyClubCode")
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
+                            Button {
+                                copy(status.code)
+                            } label: {
+                                GradelyLabel(
+                                    LocalizedStringKey(didCopyCode ? "club.invite.copied" : "club.invite.copy"),
+                                    systemImage: didCopyCode ? "checkmark" : "copy-01"
+                                )
+                                    .font(.gradely(.subheadline).weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(Brand.primary)
+                            .accessibilityIdentifier("gradeyClubCopyButton")
+                        }
+                    } else {
                         Button {
                             copy(status.code)
                         } label: {
-                            GradelyLabel(
-                                LocalizedStringKey(didCopyCode ? "club.invite.copied" : "club.invite.copy"),
-                                systemImage: didCopyCode ? "checkmark" : "copy-01"
-                            )
+                            GradelyLabel(LocalizedStringKey(didCopyCode ? "club.invite.copied" : "club.invite.copyCode"),
+                                         systemImage: didCopyCode ? "checkmark" : "copy-01")
                                 .font(.gradely(.subheadline).weight(.semibold))
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
                         .tint(Brand.primary)
@@ -280,8 +416,10 @@ struct GradeyClubSettingsDetail: View {
     }
 
     private func dropTimeLeft(_ drop: GradeyClubDrop) -> String {
-        let calendar = Calendar.current
-        let days = max(calendar.dateComponents([.day], from: calendar.startOfDay(for: store.serverNow), to: drop.endsAt).day ?? 0, 0)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Prague") ?? .current
+        let days = max(calendar.dateComponents([.day], from: calendar.startOfDay(for: store.serverNow),
+                                                to: drop.endsAt.addingTimeInterval(-1)).day ?? 0, 0)
         if days < 1 {
             return AppL10n.string("club.drop.lastDay")
         }
@@ -334,7 +472,7 @@ struct GradeyClubSettingsDetail: View {
             VStack(spacing: Spacing.xs) {
                 Group {
                     if state == .upcoming {
-                        // Next months' icons stay a surprise.
+                        // The next drop has its own preview. The rest stay a surprise.
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .fill(Color.gradelyTertiaryFill)
                             .frame(width: 60, height: 60)

@@ -3,7 +3,10 @@ import SwiftUI
 /// A device-local announcement, shared across accounts and builds of 2.11.
 /// Record a fresh install before setup can change the onboarding flags.
 enum ReleaseHighlights {
-    static let seenKey = "gradey.releaseHighlights.2.11.seen"
+    // People who read the original (6) sheet should see the new beta features once too.
+    static let seenKey = GradeyClub.isLaunched
+        ? "gradey.releaseHighlights.2.11.clubAndMCP.seen"
+        : "gradey.releaseHighlights.2.11.seen"
 
     static func prepare(atInstall: Bool, defaults: UserDefaults = .standard) {
         guard atInstall else { return }
@@ -25,14 +28,14 @@ struct ReleaseHighlightsView: View {
     let isGuest: Bool
     let passkeys: SchoolPasskeyRepository
     let supportsPasskeys: Bool
-    let openSettings: () -> Void
+    let openSettings: (SettingsDestination?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var showPasskeys = false
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
+                VStack(alignment: .leading, spacing: GradeyClub.isLaunched ? Spacing.md : Spacing.xl) {
                     HStack(spacing: Spacing.md) {
                         Image(ChristmasSeason.isActive ? "ClubIconPreviewChristmas" : "ClubIconPreviewDefault")
                             .resizable()
@@ -51,17 +54,25 @@ struct ReleaseHighlightsView: View {
                         .accessibilityAddTraits(.isHeader)
                     }
                     .padding(.bottom, Spacing.sm)
+                    if GradeyClub.isLaunched && !isGuest {
+                        shortcut(.club, title: "settings.destination.club.title", body: "release211.club.body") {
+                            GradelyIcon("crown", size: 23).foregroundStyle(Brand.primary)
+                        }
+                        shortcut(.linkedDevices, title: "release211.mcp.title", body: "release211.mcp.body") {
+                            AssistantMarks()
+                        }
+                    }
+                    item("security-check", "release211.security.title", "release211.security.body")
                     item("play-circle", "release211.recap.title", "release211.recap.body")
                     item("settings-01", "release211.settings.title",
                          isGuest ? "release211.settings.guest" : "release211.settings.body")
                     if showPasskeys {
                         item("key-01", "settings.schoolPasskey.title", "release211.key.body")
                     }
-                    item("security-check", "release211.security.title", "release211.security.body")
                 }
                 .frame(maxWidth: 480, alignment: .leading)
                 .padding(.horizontal, 24)
-                .padding(.top, 36)
+                .padding(.top, 30)
                 .padding(.bottom, 24)
             }
             VStack(spacing: Spacing.sm) {
@@ -69,7 +80,7 @@ struct ReleaseHighlightsView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("releaseHighlightsDone")
-                Button("release211.settings.open") { openSettings() }
+                Button("release211.settings.open") { openSettings(nil) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Brand.primary)
                     .font(.gradely(.body).weight(.medium))
@@ -83,7 +94,7 @@ struct ReleaseHighlightsView: View {
         .background { SettingsBackground() }
         .gradelyMacSheetSize(minWidth: 440, idealWidth: 500, minHeight: 480, idealHeight: 600)
         #if os(iOS)
-        .presentationDetents([.height(655), .large])
+        .presentationDetents(GradeyClub.isLaunched && !isGuest ? [.large] : [.height(655), .large])
         .presentationDragIndicator(.visible)
         #endif
         .accessibilityIdentifier("releaseHighlights211")
@@ -91,6 +102,32 @@ struct ReleaseHighlightsView: View {
             guard !isGuest, supportsPasskeys else { return }
             showPasskeys = (try? await passkeys.status().available) == true
         }
+    }
+
+    private func shortcut<Icon: View>(_ destination: SettingsDestination, title: LocalizedStringKey,
+                                     body: LocalizedStringKey, @ViewBuilder icon: () -> Icon) -> some View {
+        Button {
+            openSettings(destination)
+        } label: {
+            HStack(spacing: Spacing.md) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    HStack(spacing: Spacing.sm) {
+                        icon()
+                        Text(title).font(.gradely(.headline))
+                    }
+                    Text(body)
+                        .font(.gradely(.subheadline))
+                        .foregroundStyle(Color.gradelyLabel.opacity(0.80))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                GradelyIcon("arrow-right-01", size: 18).foregroundStyle(Brand.primary)
+            }
+            .padding(Spacing.md)
+            .background(Brand.primary.opacity(0.085), in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("releaseOpen-\(destination.rawValue)")
     }
 
     private func item(_ icon: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {

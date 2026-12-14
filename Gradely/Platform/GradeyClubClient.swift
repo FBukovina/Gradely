@@ -67,6 +67,16 @@ struct GradeyClubStatus: Codable, Equatable, Sendable {
     /// depend on the device's clock.
     var serverTime: Date? = nil
 
+    /// Incoming invitations unlock membership but never count as outbound invites.
+    var nextRewardDate: Date? {
+        var pending = invites.filter { $0.status == .pending }.compactMap(\.rewardsAt)
+        if !isMember, let joinedViaInvite, joinedViaInvite.status == .pending,
+           let date = joinedViaInvite.rewardsAt {
+            pending.append(date)
+        }
+        return pending.min()
+    }
+
     var hasJoinedViaInvite: Bool {
         joinedViaInvite?.status == .qualified
     }
@@ -257,7 +267,8 @@ final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
             redeemUntil: now.addingTimeInterval(10 * day),
             debugAllowed: ProcessInfo.processInfo.arguments.contains("-uiTestingClubDebug"),
             member: member,
-            drops: Self.demoDrops(current: argument("uiTestingClubDrop") ?? 2, isMember: member != nil, now: now),
+            drops: Self.demoDrops(current: arguments.bool(forKey: "uiTestingClubBeforeDrops") ? -1 : (argument("uiTestingClubDrop") ?? 2),
+                                  isMember: member != nil, now: now),
             notifications: GradeyClubNotificationSettings(friends: true, drops: false),
             foundingOpen: true,
             foundingUntil: now.addingTimeInterval(20 * day),

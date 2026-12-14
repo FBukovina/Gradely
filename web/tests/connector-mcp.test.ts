@@ -124,6 +124,7 @@ function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof 
   });
   return {
     app,
+    store,
     advanceMs(ms: number) {
       now = new Date(now.getTime() + ms);
     },
@@ -721,6 +722,42 @@ describe("Gradey as an MCP server for AI assistants", () => {
       const overview = await callTool(h, tokens.access_token, "get_overview");
       expect(overview.absenceWarningsNote).toContain("Estimated");
       expect(timetableRequests.length - before).toBeLessThanOrEqual(3);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("allows only the specific TestFlight-approved connection outside the account list", async () => {
+    const h = harness([]);
+    const authenticate = h.store.authenticateWebSession.bind(h.store);
+    let betaSession = "";
+    h.store.authenticateWebSession = async (input) => {
+      const auth = await authenticate(input);
+      if (auth) {
+        betaSession ||= auth.record.id;
+        auth.record.connectorTestFlight = auth.record.id === betaSession;
+      }
+      return auth;
+    };
+    try {
+      const client = await register(h);
+      const { verifier, challenge } = pkce();
+      const completed = await connect(h, client.client_id, challenge);
+      const code = new URL((await completed.json()).redirectTo).searchParams.get("code")!;
+      const issued = await tokenRequest(h, {
+        grant_type: "authorization_code", code, redirect_uri: REDIRECT,
+        client_id: client.client_id, code_verifier: verifier, resource: ORIGIN + "/mcp",
+      });
+      expect(issued.status).toBe(200);
+      const tokens = (await issued.json()) as { access_token: string; refresh_token: string };
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(200);
+      const refresh = await tokenRequest(h, {
+        grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id,
+      });
+      expect(refresh.status).toBe(200);
+      expect((await connect(h, client.client_id, pkce().challenge)).status).toBe(403);
+      betaSession = "disabled";
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(403);
     } finally {
       h.cleanup();
     }

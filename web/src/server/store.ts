@@ -117,6 +117,8 @@ export interface StoredWebSession {
   revokeReason: string | null;
   /** Until when a passkey can wake this session after it expires or signs out. */
   passkeyUntil?: string | null;
+  /** Set by the gateway after Apple verification, never from browser input. */
+  connectorTestFlight?: boolean;
   /**
    * Set by the gateway store: the gateway's signed proof of this session,
    * sent back on every later gateway call so the gateway never has to trust

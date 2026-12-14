@@ -5,7 +5,7 @@ import UIKit
 #endif
 
 /// The server verifies the redirect host. Display names alone never select a logo.
-private enum AssistantLogo {
+enum AssistantLogo {
     case claude, chatGPT
 
     init?(host: String?, verified: Bool?) {
@@ -24,6 +24,75 @@ private enum AssistantLogo {
             .foregroundStyle(.primary)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
+    }
+}
+
+struct AssistantMarks: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            AssistantLogo.chatGPT.image(size: 19)
+            AssistantLogo.claude.image(size: 20)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AssistantSetup: View {
+    private let address = "https://gradey.openside.tech/mcp"
+    @State private var expanded = false
+    @State private var copied = false
+
+    var body: some View {
+        SettingsSurface {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: Spacing.md) {
+                    Text("mcp.setup.tools")
+                    Text("mcp.setup.steps")
+                    Text(verbatim: address)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                        .foregroundStyle(Color.gradelyLabel)
+                    Button {
+                        #if os(iOS)
+                        UIPasteboard.general.string = address
+                        #elseif os(macOS)
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(address, forType: .string)
+                        #endif
+                        copied = true
+                    } label: {
+                        GradelyLabel(copied ? "club.invite.copied" : "mcp.setup.copy",
+                                     systemImage: copied ? "checkmark" : "copy-01")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("copyMCPAddress")
+                    Text("mcp.setup.privacy").font(.gradely(.footnote))
+                }
+                .task(id: copied) {
+                    guard copied else { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    copied = false
+                }
+                .padding(.top, Spacing.sm)
+                .font(.gradely(.subheadline))
+                .foregroundStyle(Color.gradelyLabel.opacity(0.82))
+                .fixedSize(horizontal: false, vertical: true)
+            } label: {
+                HStack(spacing: Spacing.md) {
+                    AssistantMarks()
+                    Text(verbatim: "ChatGPT & Claude")
+                        .font(.gradely(.headline))
+                }
+            }
+            .tint(Brand.primary)
+            .accessibilityIdentifier("assistantSetup")
+            #if DEBUG
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("-uiTestingMCPGuide") { expanded = true }
+            }
+            #endif
+        }
     }
 }
 
@@ -46,6 +115,9 @@ struct LinkedDevicesSettingsDetail: View {
                 guestModePrompt
             } else {
                 heroActionSection
+                if GradeyClub.isLaunched, hasSchoolSession {
+                    AssistantSetup()
+                }
                 activeSessionsSection
             }
         }

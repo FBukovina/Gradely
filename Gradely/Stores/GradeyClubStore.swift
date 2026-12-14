@@ -46,6 +46,12 @@ final class GradeyClubStore {
     /// a linked school account.
     private(set) var pendingCode: String?
     private(set) var selectedAccent: ClubTheme?
+    private(set) var cardDesign: ClubCardDesign
+
+    func selectCardDesign(_ design: ClubCardDesign) {
+        cardDesign = design
+        defaults.set(design.rawValue, forKey: "club.card.design")
+    }
     private(set) var selectedIcon: ClubAppIcon?
     /// Club debug's founding member switch, nil for the server's.
     private(set) var debugFoundingOverride: Bool?
@@ -74,6 +80,7 @@ final class GradeyClubStore {
         debugLevelOverride = defaults.object(forKey: Self.debugLevelKey) as? Int
         pendingCode = defaults.string(forKey: Self.pendingCodeKey)
         selectedAccent = defaults.string(forKey: Self.accentKey).flatMap(ClubTheme.init(rawValue:))
+        cardDesign = defaults.string(forKey: "club.card.design").flatMap(ClubCardDesign.init(rawValue:)) ?? .orbit
         selectedIcon = defaults.string(forKey: Self.iconKey).flatMap(ClubAppIcon.init(rawValue:))
         debugFoundingOverride = defaults.object(forKey: Self.debugFoundingKey) as? Bool
         debugAllDrops = defaults.bool(forKey: Self.debugAllDropsKey)
@@ -180,6 +187,7 @@ final class GradeyClubStore {
         do {
             let session = try await authClient.validSession()
             let updated = try await client.claimDrop(id: current.drop.id, gradeySession: session)
+            guard session.account.id == currentAccountID else { return false }
             apply(updated)
             save(updated, for: session.account.id)
             pendingCelebration = GradeyClubCelebration(kind: .icon(current.art.icon))
@@ -213,6 +221,7 @@ final class GradeyClubStore {
         do {
             let session = try await authClient.validSession()
             let updated = try await client.setNotifications(friends: friends, drops: drops, gradeySession: session)
+            guard session.account.id == currentAccountID else { return }
             apply(updated)
             save(updated, for: session.account.id)
         } catch {
@@ -331,6 +340,7 @@ final class GradeyClubStore {
         do {
             let session = try await authClient.validSession()
             let loaded = try await client.status(gradeySession: session)
+            guard session.account.id == currentAccountID, !Task.isCancelled else { return }
             lastRefresh = .now
             if let serverTime = loaded.serverTime {
                 clockOffset = serverTime.timeIntervalSinceNow
@@ -361,6 +371,7 @@ final class GradeyClubStore {
         do {
             let session = try await authClient.validSession()
             let updated = try await client.redeem(code: code, gradeySession: session)
+            guard session.account.id == currentAccountID else { return false }
             forgetPendingCode()
             lastRefresh = .now
             apply(updated)

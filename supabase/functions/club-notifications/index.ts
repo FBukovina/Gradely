@@ -1,3 +1,4 @@
+import { receivesClubPush } from "../_shared/club-delivery.ts";
 import { adminClient, providerSecretKey } from "../_shared/client.ts";
 import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
 import { apnsReason, sendAPNSAlert } from "../_shared/apns.ts";
@@ -19,14 +20,15 @@ import { isRejectedDeviceToken } from "../_shared/notification-delivery.ts";
  * 3. Between 8:00 and 21:00 in Prague, sends what's queued to each
  *    person's iPhones, iPads and Macs.
  *
- * Until Club launches (CLUB_NOTIFICATIONS is not "on"), only the Gradey IDs
- * in CLUB_DEBUG_ACCOUNT_IDS get anything; the rest is marked done unsent.
+ * Until launch, filter by installation so other devices on the same account
+ * do not receive a Club push. Debug accounts can use APNs sandbox devices.
  * Only the cron secret or the service role may call it.
  */
 interface DeviceRow {
   id: string;
   environment: string;
   token_secret_id: string;
+  supports_club: boolean;
 }
 
 Deno.serve(async (req) => {
@@ -74,7 +76,7 @@ Deno.serve(async (req) => {
 
     const { data: deviceRows, error: deviceError } = await supabase
       .from("device_push_tokens")
-      .select("id,user_id,environment,token_secret_id")
+      .select("id,user_id,environment,token_secret_id,supports_club")
       .in("user_id", userIDs)
       .in("platform", ["ios", "macos"])
       .is("invalidated_at", null);
@@ -92,12 +94,13 @@ Deno.serve(async (req) => {
       const wanted = clubPushPreference(notification.kind) === "drops"
         ? preference?.drop_notifications === true
         : preference?.friend_notifications !== false;
-      const allowed = launched || clubDebugAllowed(notification.user_id, testers);
-      const devices = devicesByUser.get(notification.user_id) ?? [];
+      const allDevices = devicesByUser.get(notification.user_id) ?? [];
+      const debug = clubDebugAllowed(notification.user_id, testers);
+      const devices = allDevices.filter((device) => receivesClubPush(device, launched, debug));
 
       let skipReason: string | null = null;
       if (!payload) skipReason = "unknown_kind";
-      else if (!allowed) skipReason = "not_launched";
+      else if (allDevices.length > 0 && !devices.length) skipReason = "not_launched";
       else if (!wanted) skipReason = "turned_off";
       else if (devices.length === 0) skipReason = "no_devices";
       if (skipReason) {

@@ -17,12 +17,14 @@ struct GradeyClubCardModel: Equatable {
     /// Last day someone can still join as a founding member, for people
     /// who aren't in yet.
     var foundingUntil: Date?
+    var design: ClubCardDesign = .orbit
 
     @MainActor
     init(store: GradeyClubStore) {
         let level = store.level
         isMember = store.isMember
         self.level = level
+        design = store.cardDesign
         number = store.member?.number
         since = store.member?.since
         founding = store.isFounding
@@ -66,8 +68,8 @@ extension ClubTheme {
     }
 }
 
-/// The Gradey Club member card: a flat tile in the member's Club colour
-/// with ink text, like the Recap tiles. Tapping it turns it over to a QR
+/// The Gradey Club card uses the selected print and the member’s Club colour
+/// with dark text. Tapping it turns it over to a QR
 /// code of the invite, for showing a friend in person.
 struct GradeyClubCard: View {
     let model: GradeyClubCardModel
@@ -92,6 +94,7 @@ struct GradeyClubCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(showsBack ? Text("club.card.back.title") : Text(verbatim: "Gradey Club"))
         .accessibilityAddTraits(canFlip ? .isButton : [])
         .accessibilityHint(canFlip && model.inviteURL != nil ? Text("club.card.flipHint") : Text(verbatim: ""))
         .accessibilityIdentifier("gradeyClubCard")
@@ -123,6 +126,66 @@ private struct CardFlip<Front: View, Back: View>: View, Animatable {
     }
 }
 
+/// Only the decoration changes. The card number and perks come from the server.
+enum ClubCardDesign: String, CaseIterable {
+    case orbit, ribbon, prism
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .orbit: "club.design.orbit"
+        case .ribbon: "club.design.ribbon"
+        case .prism: "club.design.prism"
+        }
+    }
+}
+
+private struct ClubPrint: View {
+    let model: GradeyClubCardModel
+
+    var body: some View {
+        let base = model.isMember ? model.colour.recapTile : Color(red: 0.39, green: 1, blue: 0.79)
+        ZStack {
+            LinearGradient(colors: [base, base.opacity(0.58), base], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .background(.white)
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                let ink = GraphicsContext.Shading.color(RecapPalette.ink.opacity(0.16))
+                switch model.design {
+                case .orbit:
+                    for n in 0..<24 {
+                        let r = h * (0.32 + CGFloat(n) * 0.031)
+                        let x = w * 0.93 + CGFloat(n) * w * 0.006
+                        let y = h * 0.77
+                        let circle = Path(ellipseIn: CGRect(x: x-r, y: y-r, width: r*2, height: r*2))
+                        context.stroke(circle, with: ink, lineWidth: 0.8)
+                    }
+                case .ribbon:
+                    for n in 0..<30 {
+                        let t = CGFloat(n) / 29
+                        var wave = Path()
+                        wave.move(to: CGPoint(x: -1, y: h * (1.14 - 0.18*t)))
+                        wave.addCurve(to: CGPoint(x: w * 1.02, y: h * (0.4 + t * 0.68)),
+                                      control1: CGPoint(x: w * 0.48, y: h * (1.2 - t)),
+                                      control2: CGPoint(x: w * 0.6, y: h * (t - 0.32)))
+                        context.stroke(wave, with: ink, lineWidth: 0.9)
+                    }
+                case .prism:
+                    for n in 0..<12 {
+                        let start = CGFloat(n) * w / 12
+                        var wedge = Path()
+                        wedge.move(to: CGPoint(x: w * 0.75, y: h * 0.18))
+                        wedge.addLine(to: CGPoint(x: start, y: h))
+                        wedge.addLine(to: CGPoint(x: start + w / 12, y: h))
+                        wedge.closeSubpath()
+                        context.fill(wedge, with: .color(n.isMultiple(of: 2) ? .white.opacity(0.4) : RecapPalette.ink.opacity(0.055)))
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// The tile both faces sit on.
 private struct ClubCardSurface<Content: View>: View {
     let model: GradeyClubCardModel
@@ -133,22 +196,8 @@ private struct ClubCardSurface<Content: View>: View {
         content
             .padding(Spacing.lg)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(model.isMember ? RecapPalette.ink : Color.primary)
-            .background {
-                if model.isMember {
-                    shape.fill(model.colour.recapTile)
-                } else {
-                    shape.fill(Color.gradelyTertiaryFill)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                // A big crown in the corner, cut off by the edge.
-                GradelyIcon("crown", size: 150)
-                    .dynamicTypeSize(.large)
-                    .opacity(model.isMember ? 0.09 : 0.05)
-                    .offset(x: 34, y: 34)
-                    .accessibilityHidden(true)
-            }
+            .foregroundStyle(RecapPalette.ink)
+            .background { ClubPrint(model: model) }
             .clipShape(shape)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -172,8 +221,10 @@ private struct GradeyClubCardFront: View {
                             .padding(.vertical, 4)
                             .background(RecapPalette.ink, in: Capsule())
                     } else {
-                        GradelyIcon("square-lock-02", size: 18)
-                            .foregroundStyle(.secondary)
+                        Text("club.invite.codeLabel")
+                            .font(.gradely(.caption).weight(.bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
 
@@ -185,7 +236,7 @@ private struct GradeyClubCardFront: View {
                     .kerning(1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundStyle(model.isMember ? AnyShapeStyle(RecapPalette.ink) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(RecapPalette.ink)
                     .accessibilityLabel(Text(verbatim: numberAccessibility))
 
                 Spacer(minLength: Spacing.sm)
@@ -211,7 +262,7 @@ private struct GradeyClubCardFront: View {
                 } else {
                     Text(verbatim: lockedMessage)
                         .font(.gradely(.subheadline).weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RecapPalette.ink.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                         .lineLimit(2)
                 }
@@ -229,12 +280,13 @@ private struct GradeyClubCardFront: View {
     }
 
     private var numberText: String {
-        guard model.isMember else { return "#????" }
-        return model.number.map(GradeyClub.memberNumber) ?? "#----"
+        guard model.isMember else { return model.code ?? "Gradey" }
+        return model.number.map(GradeyClub.memberNumber) ?? GradeyClub.levelName(model.level)
     }
 
     private var numberAccessibility: String {
-        guard model.isMember, let number = model.number else { return "" }
+        guard model.isMember else { return model.code?.map(String.init).joined(separator: " ") ?? "" }
+        guard let number = model.number else { return GradeyClub.levelName(model.level) }
         return String(format: AppL10n.string("club.card.numberAccessibility"), locale: AppLanguageOverride.locale, number)
     }
 
@@ -271,6 +323,9 @@ private struct GradeyClubCardBack: View {
                 if let url = model.inviteURL {
                     GradeyClubQRCode(text: url.absoluteString)
                         .aspectRatio(1, contentMode: .fit)
+                        .foregroundStyle(.black)
+                        .padding(14)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
                         .frame(maxHeight: .infinity)
                 }
                 VStack(alignment: .leading, spacing: Spacing.xs) {

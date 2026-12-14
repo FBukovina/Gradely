@@ -1,3 +1,4 @@
+import { receivesClubPush } from "./club-delivery.ts";
 import {
   clubDebugAllowed,
   clubErrorCode,
@@ -161,4 +162,18 @@ Deno.test("club pushes wait for daytime in Prague", () => {
   // Summer time (UTC+2).
   assertEquals(isClubSendingHour(new Date("2027-06-05T06:30:00Z")), true);
   assertEquals(isClubSendingHour(new Date("2027-06-05T19:30:00Z")), false);
+});
+
+Deno.test("Club beta pushes only reach eligible installations on the same account", () => {
+  const store = { environment: "production" };
+  const beta = { ...store, supports_club: true };
+  const reverted = { ...store, supports_club: false };
+  const debug = { environment: "sandbox" };
+  assertEquals(receivesClubPush(beta, false, false), true);
+  assertEquals(receivesClubPush(store, false, false), false);
+  assertEquals(receivesClubPush(store, false, true), false);
+  assertEquals(receivesClubPush(reverted, false, true), false);
+  assertEquals(receivesClubPush(debug, false, true), true);
+  assertEquals(receivesClubPush(debug, false, false), false);
+  assertEquals(receivesClubPush(store, true, false), true);
 });

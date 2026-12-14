@@ -1,3 +1,4 @@
+import { testFlightApproval } from "../_shared/connector-beta.ts";
 import { connectionDetails } from "../_shared/web-connection.ts";
 import { timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
@@ -221,6 +222,9 @@ Deno.serve(async (req) => {
           }, 426);
         }
 
+        const identity = connectionDetails(challenge.user_agent_family, challenge.os_name, challenge.device_label);
+        const beta = identity.connectionKind === "connector" && identity.connectorVerified === true &&
+          await testFlightApproval(body?.betaProof, now);
         const provider = body?.provider;
         if (provider !== "bakalari" && provider !== "eduPage") {
           return json({ error: "Unsupported school provider." }, 422);
@@ -301,6 +305,7 @@ Deno.serve(async (req) => {
             session_token_hash: placeholderHash,
             csrf_token_hash: placeholderCsrf,
             user_agent_family: challenge.user_agent_family,
+            connector_testflight: beta,
             browser_name: challenge.browser_name,
             os_name: challenge.os_name,
             device_label: challenge.device_label,

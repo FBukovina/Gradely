@@ -142,6 +142,7 @@ function mapSession(row: Record<string, unknown>) {
     revokedAt: row.revoked_at ? String(row.revoked_at) : null,
     revokeReason: row.revoke_reason ? String(row.revoke_reason) : null,
     passkeyUntil: row.passkey_until ? String(row.passkey_until) : null,
+    connectorTestFlight: row.connector_testflight === true,
   };
 }
 

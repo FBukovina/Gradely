@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StoreKit
 
 // MARK: - QR Pairing Payload
 
@@ -191,6 +192,7 @@ protocol LinkedWebDeviceClient {
     func rejectChallenge(_ payload: QRPairingPayload, gradeySession: GradeyAuthSession) async throws
     func approveChallenge(
         _ payload: QRPairingPayload,
+        isConnector: Bool,
         schoolSession: StoredSession,
         user: UserResponse?,
         gradeySession: GradeyAuthSession
@@ -249,6 +251,7 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
 
     func approveChallenge(
         _ payload: QRPairingPayload,
+        isConnector: Bool,
         schoolSession: StoredSession,
         user: UserResponse?,
         gradeySession: GradeyAuthSession
@@ -261,7 +264,18 @@ final class GradeyLinkedWebDeviceClient: LinkedWebDeviceClient {
         let className = user?.userClass?.abbrev ?? schoolSession.eduPage?.activeStudent?.className
         let schoolName = user?.displaySchoolName ?? schoolSession.linkedAccountSchoolName
 
+        // Attach Apple's signed app transaction only to a connector approval.
+        // Ordinary web pairing never needs a StoreKit receipt.
+        var betaProof: String?
+        #if os(iOS) && GRADEY_INTERNAL_BETA
+        if isConnector, webConfiguration == nil,
+           let result = try? await AppTransaction.shared,
+           case .verified(let transaction) = result, transaction.environment == .sandbox {
+            betaProof = result.jwsRepresentation
+        }
+        #endif
         let request = ApproveWebPairingRequest(
+            betaProof: betaProof,
             challengeId: payload.challengeID,
             qrSecret: payload.qrSecret,
             linkedAccountID: schoolSession.linkedAccountID,
@@ -489,12 +503,14 @@ final class LinkedWebDeviceRepository {
 
     func approveChallenge(
         _ payload: QRPairingPayload,
+        isConnector: Bool,
         schoolSession: StoredSession,
         user: UserResponse?
     ) async throws -> WebPairingApproval {
         let session = try await authClient.validSession()
         return try await client.approveChallenge(
             payload,
+            isConnector: isConnector,
             schoolSession: schoolSession,
             user: user,
             gradeySession: session
@@ -659,6 +675,7 @@ final class LinkedDevicesViewModel {
             }
             let approval = try await repository.approveChallenge(
                 current.payload,
+                isConnector: current.preview.isConnector,
                 schoolSession: schoolSession,
                 user: user
             )
@@ -769,6 +786,7 @@ final class MockLinkedWebDeviceClient: LinkedWebDeviceClient {
 
     func approveChallenge(
         _ payload: QRPairingPayload,
+        isConnector: Bool,
         schoolSession: StoredSession,
         user: UserResponse?,
         gradeySession: GradeyAuthSession
@@ -834,6 +852,7 @@ private struct RevokeSessionRequest: Encodable {
 }
 
 private struct ApproveWebPairingRequest: Encodable {
+    let betaProof: String?
     let challengeId: String
     let qrSecret: String
     let linkedAccountID: String?
@@ -848,6 +867,7 @@ private struct ApproveWebPairingRequest: Encodable {
     enum CodingKeys: String, CodingKey {
         case challengeId
         case qrSecret
+        case betaProof
         case linkedAccountID = "linked_account_id"
         case provider
         case providerUserID = "provider_user_id"

@@ -7,8 +7,8 @@ import UIKit
 import AppKit
 #endif
 
-// One Gradey passkey per person signs in everywhere: on the web, and in the app
-// on a new device.
+// App-created passkeys sign in on the web and in the app. A web-created
+// passkey cannot establish a native Gradey ID session.
 //
 // A device that holds the Bakaláři password signs in to the school on its own
 // and parks that separate token family on the server ("a waiting school
@@ -20,7 +20,7 @@ import AppKit
 
 // MARK: - Models
 
-/// A passkey of the person. Made in the app or in a browser; it signs in to both.
+/// Where the key was created determines whether it can sign in to Gradey ID.
 struct GradeyPasskey: Codable, Equatable, Identifiable {
     let id: String
     /// "app" or "web".
@@ -28,7 +28,7 @@ struct GradeyPasskey: Codable, Equatable, Identifiable {
     let createdAt: Date
     let lastUsedAt: Date?
 
-    var isFromApp: Bool { createdFrom != "web" }
+    var isFromApp: Bool { createdFrom == "app" }
 }
 
 /// Whether a new browser or device can take a school sign-in for this account now.

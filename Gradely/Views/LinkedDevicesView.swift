@@ -4,17 +4,41 @@ import AVFoundation
 import UIKit
 #endif
 
+/// The server verifies the redirect host. Display names alone never select a logo.
+private enum AssistantLogo {
+    case claude, chatGPT
+
+    init?(host: String?, verified: Bool?) {
+        guard verified == true else { return nil }
+        switch host {
+        case "claude.ai", "claude.com": self = .claude
+        case "chatgpt.com", "chat.openai.com": self = .chatGPT
+        default: return nil
+        }
+    }
+
+    func image(size: CGFloat) -> some View {
+        Image(self == .claude ? "AssistantClaude" : "AssistantChatGPT")
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.primary)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 struct LinkedDevicesSettingsDetail: View {
     @Bindable var viewModel: LinkedDevicesViewModel
     let isGuestMode: Bool
     let hasSchoolSession: Bool
-    let schoolSummary: String?
     let onLeaveGuestMode: () -> Void
-    var schoolPasskeys: SchoolPasskeysViewModel? = nil
+    let openServices: () -> Void
 
+    @Environment(\.locale) private var locale
     @State private var isScannerPresented = false
     @State private var devicePendingRevoke: LinkedWebDevice?
     @State private var isRevokeAllConfirmationPresented = false
+    @State private var expandedIDs: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xl) {
@@ -23,11 +47,9 @@ struct LinkedDevicesSettingsDetail: View {
             } else {
                 heroActionSection
                 activeSessionsSection
-                if let schoolPasskeys {
-                    SchoolPasskeySection(viewModel: schoolPasskeys)
-                }
             }
         }
+        .frame(maxWidth: 540, alignment: .leading)
         .sheet(isPresented: $isScannerPresented) {
             QRDeviceScannerSheet { rawCode in
                 let succeeded = await viewModel.handleScannedCode(rawCode)
@@ -38,7 +60,7 @@ struct LinkedDevicesSettingsDetail: View {
             }
         }
         .sheet(item: Binding(
-            get: { viewModel.pendingApproval },
+            get: { isScannerPresented ? nil : viewModel.pendingApproval },
             set: { newValue in
                 if newValue == nil {
                     Task { await viewModel.cancelPendingApproval() }
@@ -48,7 +70,6 @@ struct LinkedDevicesSettingsDetail: View {
             LinkWebDeviceConfirmationSheet(
                 // The live value: approving adds the confirmation code to it.
                 approval: viewModel.pendingApproval ?? approval,
-                schoolSummary: schoolSummary,
                 isApproving: viewModel.isApproving,
                 errorMessage: viewModel.errorMessage,
                 onApprove: {
@@ -64,9 +85,11 @@ struct LinkedDevicesSettingsDetail: View {
                     await viewModel.unlinkConfirmedDevice()
                 }
             )
+            .interactiveDismissDisabled(viewModel.isApproving)
         }
         .confirmationDialog(
-            "settings.linkedDevices.revoke.title",
+            devicePendingRevoke?.connectionKind == .browser
+                ? "settings.linkedDevices.revoke.title" : "settings.linkedDevices.disconnect.title",
             isPresented: Binding(
                 get: { devicePendingRevoke != nil },
                 set: { if !$0 { devicePendingRevoke = nil } }
@@ -74,7 +97,8 @@ struct LinkedDevicesSettingsDetail: View {
             titleVisibility: .visible
         ) {
             if let device = devicePendingRevoke {
-                Button("settings.linkedDevices.revoke.confirm", role: .destructive) {
+                Button(device.connectionKind == .browser
+                       ? "settings.linkedDevices.revoke.confirm" : "settings.linkedDevices.disconnect", role: .destructive) {
                     Task {
                         await viewModel.revoke(device)
                         devicePendingRevoke = nil
@@ -87,7 +111,9 @@ struct LinkedDevicesSettingsDetail: View {
             }
         } message: {
             if let device = devicePendingRevoke {
-                Text(String(format: AppL10n.string("settings.linkedDevices.revoke.message"), device.browserAndDeviceTitle))
+                Text(verbatim: String(format: AppL10n.string(device.connectionKind == .browser
+                    ? "settings.linkedDevices.revoke.browserMessage" : "settings.linkedDevices.revoke.message"),
+                    device.browserAndDeviceTitle))
             }
         }
         .confirmationDialog(
@@ -116,11 +142,6 @@ struct LinkedDevicesSettingsDetail: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
-        .task {
-            if !isGuestMode {
-                await viewModel.refresh()
-            }
-        }
     }
 
     private var guestModePrompt: some View {
@@ -147,22 +168,16 @@ struct LinkedDevicesSettingsDetail: View {
 
     private var heroActionSection: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                HStack(spacing: Spacing.sm) {
-                    GradelyIcon("laptop-phone-sync", size: 22)
-                        .foregroundStyle(Brand.primary)
-                    Text("settings.linkedDevices.heading")
-                        .font(.gradely(.headline))
-                }
-
+            Text("settings.linkedDevices.title")
+                .font(.gradelyDisplay(size: 30))
+                .accessibilityAddTraits(.isHeader)
+            #if os(iOS)
+            if hasSchoolSession {
                 Text("settings.linkedDevices.instructions")
-                    .font(.gradely(.subheadline))
+                    .font(.gradely(.body))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, Spacing.xs)
-
-            #if os(iOS)
             Button {
                 isScannerPresented = true
             } label: {
@@ -203,22 +218,26 @@ struct LinkedDevicesSettingsDetail: View {
                 .font(.gradely(.footnote))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, Spacing.xs)
+                Button("settings.destination.connected.title", action: openServices)
+                    .tint(Brand.primary)
+                    .accessibilityIdentifier("linkedDevicesOpenSchoolButton")
             }
         }
     }
 
     private var activeSessionsSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            HStack {
-                DetailSectionHeader(title: "settings.linkedDevices.activeSection")
-                Spacer()
-                if viewModel.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                }
+        VStack(alignment: .leading, spacing: Spacing.xl) {
+            if viewModel.isLoading {
+                ProgressView().controlSize(.small)
+            } else if viewModel.listFailed {
+                Text("settings.linkedDevices.listFailed")
+                    .font(.gradely(.subheadline))
+                    .foregroundStyle(.secondary)
+                Button("action.retry") { Task { await viewModel.refresh() } }
+                    .tint(Brand.primary)
             }
 
-            if viewModel.devices.isEmpty && !viewModel.isLoading {
+            if viewModel.devices.isEmpty && !viewModel.isLoading && !viewModel.listFailed {
                 SettingsSurface {
                     HStack(spacing: Spacing.md) {
                         SettingsIcon(name: "laptop", color: .secondary)
@@ -234,13 +253,17 @@ struct LinkedDevicesSettingsDetail: View {
                 }
                 .accessibilityIdentifier("linkedDevicesEmptyState")
             } else if !viewModel.devices.isEmpty {
-                SettingsSurface(padding: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(viewModel.devices.enumerated()), id: \.element.id) { index, device in
-                            if index > 0 {
-                                SettingsRowDivider()
+                ForEach(WebConnectionKind.allCases, id: \.self) { kind in
+                    let devices = viewModel.devices.filter { ($0.connectionKind ?? .unknown) == kind }
+                    if !devices.isEmpty {
+                        VStack(alignment: .leading, spacing: Spacing.md) {
+                            DetailSectionHeader(title: groupTitle(kind))
+                            SettingsSurface(padding: 0) {
+                                ForEach(devices) { device in
+                                    if device.id != devices.first?.id { SettingsRowDivider() }
+                                    deviceRow(device)
+                                }
                             }
-                            deviceRow(device)
                         }
                     }
                 }
@@ -258,26 +281,46 @@ struct LinkedDevicesSettingsDetail: View {
                         .settingsRowInsets()
                     }
                     .buttonStyle(.plain)
-                    .disabled(viewModel.isRevokingAll)
+                    .disabled(viewModel.isRevokingAll || !viewModel.revokingDeviceIDs.isEmpty)
                     .accessibilityIdentifier("linkedDevicesRevokeAllButton")
+                    Text("settings.linkedDevices.revokeAll.message")
+                        .font(.gradely(.footnote))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, SettingsRowMetrics.inset)
                 }
             }
         }
     }
 
+    private func groupTitle(_ kind: WebConnectionKind) -> LocalizedStringKey {
+        switch kind {
+        case .browser: "settings.linkedDevices.activeSection"
+        case .connector: "settings.linkedDevices.applications"
+        case .unknown: "settings.linkedDevices.connections"
+        }
+    }
+
     private func deviceRow(_ device: LinkedWebDevice) -> some View {
         let isRevoking = viewModel.revokingDeviceIDs.contains(device.id)
+        let expanded = expandedIDs.contains(device.id)
 
         return VStack(alignment: .leading, spacing: Spacing.xs + 2) {
             HStack(alignment: .center, spacing: Spacing.md) {
-                SettingsIcon(name: device.hugeiconName)
+                if device.connectionKind == .connector,
+                   let logo = AssistantLogo(host: device.connectorHost, verified: device.connectorVerified) {
+                    logo.image(size: 23)
+                        .frame(width: SettingsIcon.frameSize, height: SettingsIcon.frameSize)
+                } else {
+                    SettingsIcon(name: device.hugeiconName)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: device.browserName)
+                    Text(verbatim: device.connectionKind == .connector ? device.browserName : device.browserAndDeviceTitle)
                         .font(.gradely(.body).weight(.semibold))
                         .foregroundStyle(.primary)
 
-                    Text(verbatim: deviceSubtitle(device))
+                    Text(verbatim: "\(AppL10n.string("settings.linkedDevices.lastActive")) · \(formattedTimestamp(device.lastActiveAt))")
                         .font(.gradely(.caption))
                         .foregroundStyle(.secondary)
                 }
@@ -287,46 +330,47 @@ struct LinkedDevicesSettingsDetail: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Button(role: .destructive) {
-                        devicePendingRevoke = device
+                    Menu {
+                        Button(expanded ? "settings.linkedDevices.hide" : "settings.linkedDevices.details") {
+                            if expanded { expandedIDs.remove(device.id) } else { expandedIDs.insert(device.id) }
+                        }
+                        Button(device.connectionKind == .browser
+                               ? "settings.linkedDevices.revoke.button" : "settings.linkedDevices.disconnect",
+                               role: .destructive) {
+                            devicePendingRevoke = device
+                        }
+                        .accessibilityIdentifier("linkedDeviceRevoke-\(device.id)")
                     } label: {
-                        Text("settings.linkedDevices.revoke.button")
-                            .font(.gradely(.footnote).weight(.semibold))
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, Spacing.sm + 2)
-                            .padding(.vertical, 6)
-                            .background(Color.red.opacity(0.10), in: Capsule())
+                        SettingsRowMenuLabel()
+                            .frame(minWidth: ControlMetrics.minHeight, minHeight: ControlMetrics.minHeight)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("linkedDeviceRevoke-\(device.id)")
+                    .disabled(viewModel.isRevokingAll)
+                    .accessibilityLabel(Text(verbatim: device.browserAndDeviceTitle))
+                    .accessibilityIdentifier("linkedDeviceMenu-\(device.id)")
                 }
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "\(AppL10n.string("settings.linkedDevices.firstLogin")) · \(formattedTimestamp(device.firstLoginAt))")
-                Text(verbatim: "\(AppL10n.string("settings.linkedDevices.lastActive")) · \(formattedTimestamp(device.lastActiveAt))")
+            if expanded {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    if device.connectionKind == .connector {
+                        Text(verbatim: device.browserAndDeviceTitle)
+                    }
+                    Text(verbatim: device.schoolName ?? device.studentName)
+                    Text(verbatim: "\(AppL10n.string("settings.linkedDevices.firstLogin")) · \(formattedTimestamp(device.firstLoginAt))")
+                }
+                .font(.gradely(.footnote))
+                .foregroundStyle(.secondary)
+                .padding(.leading, SettingsIcon.frameSize + Spacing.md)
             }
-            .font(.gradely(.caption2).monospacedDigit())
-            .foregroundStyle(.secondary)
-            .padding(.leading, SettingsIcon.frameSize + Spacing.md)
         }
         .settingsRowInsets(vertical: Spacing.md)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("linkedDeviceRow-\(device.id)")
     }
 
-    private func deviceSubtitle(_ device: LinkedWebDevice) -> String {
-        var parts = [device.osName]
-        if let school = device.schoolName, !school.isEmpty {
-            parts.append(school)
-        } else if !device.studentName.isEmpty {
-            parts.append(device.studentName)
-        }
-        return parts.joined(separator: " · ")
-    }
-
     private func formattedTimestamp(_ date: Date) -> String {
-        "\(SchoolDateFormatting.shortDate(date)) \(date.formatted(date: .omitted, time: .shortened))"
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+        return "\(SchoolDateFormatting.shortDate(date)) \(time)"
     }
 }
 
@@ -334,13 +378,22 @@ struct LinkedDevicesSettingsDetail: View {
 
 private struct LinkWebDeviceConfirmationSheet: View {
     let approval: LinkedDevicesViewModel.PendingApproval
-    let schoolSummary: String?
     let isApproving: Bool
     let errorMessage: String?
     let onApprove: () async -> Void
     let onCancel: () async -> Void
     let onDone: () -> Void
     let onUnlink: () async -> Void
+
+    private var approvalTitle: String {
+        let format: String
+        switch approval.preview.connectionKind {
+        case .connector: format = AppL10n.string("settings.linkedDevices.confirm.application")
+        case .browser: format = AppL10n.string("settings.linkedDevices.confirm.browserTitle")
+        default: format = AppL10n.string("settings.linkedDevices.confirm.connection")
+        }
+        return String(format: format, approval.preview.browserName)
+    }
 
     var body: some View {
         ModalNavigationContainer {
@@ -424,65 +477,49 @@ private struct LinkWebDeviceConfirmationSheet: View {
                         SettingsModalHeader(title: "settings.linkedDevices.confirm.title") {
                             Task { await onCancel() }
                         }
+                        .disabled(isApproving)
 
                         VStack(alignment: .leading, spacing: Spacing.xs) {
                             HStack(spacing: Spacing.md) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Brand.primary.opacity(0.14))
-                                        .frame(width: 52, height: 52)
-                                    GradelyIcon("laptop-phone-sync", size: 24)
+                                if approval.preview.connectionKind == .connector,
+                                   let logo = AssistantLogo(host: approval.preview.connectorHost,
+                                                            verified: approval.preview.connectorVerified) {
+                                    logo.image(size: 38).frame(width: 52, height: 52)
+                                } else {
+                                    GradelyIcon(approval.preview.isConnector ? "ai-chat-02" : "laptop-phone-sync", size: 24)
                                         .foregroundStyle(Brand.primary)
+                                        .frame(width: 52, height: 52)
+                                        .background(Brand.primary.opacity(0.14), in: Circle())
                                 }
 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: approval.preview.browserName)
+                                    Text(verbatim: approvalTitle)
                                         .font(.gradely(.title3).weight(.bold))
-                                    Text(verbatim: approval.preview.osName)
-                                        .font(.gradely(.subheadline))
-                                        .foregroundStyle(.secondary)
-                                    if let host = approval.preview.connectorHost {
+                                    if let host = approval.preview.connectorHost, !host.isEmpty {
                                         Text(verbatim: host)
                                             .font(.gradely(.subheadline).weight(.semibold))
                                             .foregroundStyle(approval.preview.isUnverifiedConnector ? Color.orange : Brand.primary)
                                             .textSelection(.enabled)
                                             .accessibilityIdentifier("webPairingConnectorHost")
+                                    } else {
+                                        Text(verbatim: approval.preview.deviceLabel)
+                                            .font(.gradely(.subheadline))
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
                             }
                         }
 
-                        SettingsSurface {
-                            VStack(alignment: .leading, spacing: Spacing.md) {
-                                if let host = approval.preview.connectorHost {
-                                    SettingsValueRow(
-                                        title: "settings.linkedDevices.confirm.assistant",
-                                        value: approval.preview.browserName
-                                    )
-                                    Divider()
-                                    SettingsValueRow(
-                                        title: "settings.linkedDevices.confirm.returnsTo",
-                                        value: host
-                                    )
-                                } else {
-                                    SettingsValueRow(
-                                        title: "settings.linkedDevices.confirm.browser",
-                                        value: approval.preview.browserName
-                                    )
-                                    Divider()
-                                    SettingsValueRow(
-                                        title: "settings.linkedDevices.confirm.os",
-                                        value: approval.preview.osName
-                                    )
-                                }
-                                if let schoolSummary, !schoolSummary.isEmpty {
-                                    Divider()
-                                    SettingsValueRow(
-                                        title: "settings.linkedDevices.confirm.account",
-                                        value: schoolSummary
-                                    )
-                                }
+                        if let schoolSummary = approval.schoolSummary, !schoolSummary.isEmpty {
+                            SettingsSurface {
+                                SettingsValueRow(
+                                    title: "settings.linkedDevices.confirm.account",
+                                    value: schoolSummary
+                                )
                             }
+                        } else {
+                            Text("settings.linkedDevices.error.missingSchool")
+                                .foregroundStyle(.secondary)
                         }
 
                         if approval.preview.isUnverifiedConnector {
@@ -513,7 +550,8 @@ private struct LinkWebDeviceConfirmationSheet: View {
                         }
 
                         Label {
-                            Text("settings.linkedDevices.confirm.securityNote")
+                            Text(approval.preview.connectionKind == .connector
+                                 ? "settings.linkedDevices.confirm.appNote" : "settings.linkedDevices.confirm.securityNote")
                                 .fixedSize(horizontal: false, vertical: true)
                         } icon: {
                             GradelyIcon("security-check", size: 16)
@@ -546,7 +584,7 @@ private struct LinkWebDeviceConfirmationSheet: View {
                                 }
                             }
                             .buttonStyle(PrimaryButtonStyle())
-                            .disabled(isApproving)
+                            .disabled(isApproving || approval.schoolGeneration == nil)
                             .accessibilityIdentifier("approveWebDeviceButton")
 
                             Button {

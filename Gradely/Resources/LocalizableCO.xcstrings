@@ -1486,13 +1486,13 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojený služby"
+            "value" : "škola a služby"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "connected services"
+            "value" : "school & services"
           }
         }
       }

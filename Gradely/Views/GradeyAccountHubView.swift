@@ -3,6 +3,7 @@ import SwiftUI
 enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
     case account
     case club
+    case passkey
     case linkedDevices
     case connectedServices
     case notifications
@@ -12,10 +13,16 @@ enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
 
     var id: String { rawValue }
 
+    // These pages already have a large heading in the scroll content.
+    var navigationTitle: LocalizedStringKey {
+        self == .passkey || self == .linkedDevices ? "" : title
+    }
+
     var title: LocalizedStringKey {
         switch self {
         case .account: "settings.destination.account.title"
         case .club: "settings.destination.club.title"
+        case .passkey: "settings.schoolPasskey.title"
         case .linkedDevices: "settings.destination.linkedDevices.title"
         case .connectedServices: "settings.destination.connected.title"
         case .notifications: "settings.destination.notifications.title"
@@ -29,6 +36,7 @@ enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .account: AppL10n.string("settings.destination.account.title")
         case .club: AppL10n.string("settings.destination.club.title")
+        case .passkey: AppL10n.string("settings.schoolPasskey.title")
         case .linkedDevices: AppL10n.string("settings.destination.linkedDevices.title")
         case .connectedServices: AppL10n.string("settings.destination.connected.title")
         case .notifications: AppL10n.string("settings.destination.notifications.title")
@@ -42,8 +50,9 @@ enum SettingsDestination: String, CaseIterable, Hashable, Identifiable {
         switch self {
         case .account: "user"
         case .club: "crown"
+        case .passkey: "key-01"
         case .linkedDevices: "laptop-phone-sync"
-        case .connectedServices: "link-04"
+        case .connectedServices: "mortarboard-02"
         case .notifications: "notification-01"
         case .privacyData: "security-lock"
         case .appPreferences: "settings-02"
@@ -196,7 +205,7 @@ struct GradeyAccountHubView: View {
         self.recapStore = recapStore
         self.initialPairingPayload = initialPairingPayload
         self.onConsumedPairingPayload = onConsumedPairingPayload
-        _selectedDestination = State(initialValue: initialDestination ?? (initialPairingPayload == nil ? .account : .linkedDevices))
+        _selectedDestination = State(initialValue: initialPairingPayload == nil ? (initialDestination ?? .account) : .linkedDevices)
         _isShowingDestination = State(initialValue: initialDestination != nil || initialPairingPayload != nil)
         let resolvedWebDeviceRepo = linkedWebDeviceRepository ?? LinkedWebDeviceRepository(
             client: MockLinkedWebDeviceClient(),
@@ -345,21 +354,73 @@ struct GradeyAccountHubView: View {
                 if let refreshedAccount = await viewModel.refresh() {
                     onAccountUpdated(refreshedAccount)
                 }
-                if !isGuestMode {
-                    await linkedDevicesViewModel.refresh()
-                    if let payload = initialPairingPayload {
-                        onConsumedPairingPayload()
-                        await linkedDevicesViewModel.inspect(payload, openedFromLink: true)
-                    }
-                }
                 await refreshNotificationAuthorization()
+            }
+            .task {
+                guard !isGuestMode else { return }
+                await linkedDevicesViewModel.refresh()
+            }
+            .task {
+                guard !isGuestMode else { return }
+                await schoolPasskeysViewModel?.refresh()
+            }
+            .onChange(of: linkedDevicesViewModel.devices.map(\.id)) { old, new in
+                // Revoking a browser also deletes passkeys created in that browser.
+                if !Set(old).isSubset(of: new) {
+                    Task { await schoolPasskeysViewModel?.refresh() }
+                }
+            }
+            .onChange(of: schoolPasskeysViewModel?.isOffered) { _, offered in
+                if offered != true, selectedDestination == .passkey {
+                    selectedDestination = .account
+                    isShowingDestination = false
+                }
+            }
+            .onChange(of: initialPairingPayload, initial: true) { _, payload in
+                guard let payload else { return }
+                openPairing(payload)
+            }
+            // SwiftUI may construct a sheet more than once during presentation.
+            // Keep the request until the user finishes or dismisses the approval.
+            .onChange(of: linkedDevicesViewModel.pendingApproval?.id) { previous, current in
+                if previous != nil, current == nil { onConsumedPairingPayload() }
             }
             .onChange(of: scenePhase) { _, newPhase in
                 guard newPhase == .active else { return }
                 Task {
                     await refreshNotificationAuthorization()
+                    guard !isGuestMode else { return }
+                    if selectedDestination == .linkedDevices, linkedDevicesViewModel.pendingApproval == nil {
+                        await linkedDevicesViewModel.refresh()
+                    }
+                    if schoolPasskeysViewModel?.isBusy != true {
+                        await schoolPasskeysViewModel?.refresh(prepareSchool: selectedDestination == .passkey)
+                    }
                 }
             }
+    }
+
+    private var signInDestinations: [SettingsDestination] {
+        guard !isGuestMode else { return [] }
+        return schoolPasskeysViewModel?.isOffered == true ? [.passkey, .linkedDevices] : [.linkedDevices]
+    }
+
+    private let generalDestinations: [SettingsDestination] = [
+        .connectedServices, .notifications, .appPreferences, .privacyData, .supportAbout
+    ]
+
+    private func openServices() {
+        detailPath = []
+        selectedDestination = .connectedServices
+        isShowingDestination = true
+    }
+
+    private func openPairing(_ payload: QRPairingPayload) {
+        detailPath = []
+        selectedDestination = .linkedDevices
+        isShowingDestination = true
+        guard !isGuestMode else { return }
+        Task { await linkedDevicesViewModel.inspect(payload, openedFromLink: true) }
     }
 
     @ViewBuilder
@@ -381,7 +442,7 @@ struct GradeyAccountHubView: View {
     private var compactPath: [SettingsRoute] {
         get {
             let page = isShowingDestination ? selectedDestination.map { [SettingsRoute.detail($0)] } : nil
-            return (page ?? []) + detailPath.map(SettingsRoute.init)
+            return (page ?? []) + detailPath.map { SettingsRoute($0) }
         }
         nonmutating set {
             if case .detail(let destination) = newValue.first {
@@ -423,7 +484,7 @@ struct GradeyAccountHubView: View {
             NavigationStack(path: $detailPath) {
                 if let selectedDestination {
                     detailPage(selectedDestination)
-                        .navigationTitle(selectedDestination.title)
+                        .navigationTitle(selectedDestination.navigationTitle)
                         .gradelyNavigationTitleDisplayMode(.inline)
                         .navigationDestination(for: SettingsConnectionRoute.self) { route in
                             splitConnectionRoute(route)
@@ -459,19 +520,17 @@ struct GradeyAccountHubView: View {
                 Section {
                     macSidebarAccountRow
                         .tag(SettingsDestination.account)
-                }
-                Section {
                     if clubStore.isVisible {
                         macSidebarRow(.club)
                     }
-                    macSidebarRow(.linkedDevices)
-                    macSidebarRow(.connectedServices)
-                    macSidebarRow(.notifications)
-                    macSidebarRow(.privacyData)
                 }
-                Section("settings.group.app") {
-                    macSidebarRow(.appPreferences)
-                    macSidebarRow(.supportAbout)
+                if !signInDestinations.isEmpty {
+                    Section("settings.group.signIn") {
+                        ForEach(signInDestinations) { macSidebarRow($0) }
+                    }
+                }
+                Section("settings.group.general") {
+                    ForEach(generalDestinations) { macSidebarRow($0) }
                 }
             }
             .navigationSplitViewColumnWidth(min: 240, ideal: 250, max: 300)
@@ -507,14 +566,9 @@ struct GradeyAccountHubView: View {
     }
 
     private func handleRequestedPairingPayload() {
-        guard !isGuestMode, let payload = MacSettingsBridge.shared.requestedPairingPayload else { return }
+        guard let payload = MacSettingsBridge.shared.requestedPairingPayload else { return }
         MacSettingsBridge.shared.requestedPairingPayload = nil
-        selectedDestination = .linkedDevices
-        detailPath = []
-        Task {
-            await linkedDevicesViewModel.refresh()
-            await linkedDevicesViewModel.inspect(payload, openedFromLink: true)
-        }
+        openPairing(payload)
     }
 
     private var macSelection: Binding<SettingsDestination?> {
@@ -557,12 +611,20 @@ struct GradeyAccountHubView: View {
         let status = overviewStatus(for: destination)
         return Label {
             HStack {
-                Text(destination.title)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(destination.title)
+                    if let value = status?.accessibilityLabel ?? overviewSubtitle(for: destination) {
+                        Text(verbatim: value)
+                            .font(.gradely(.caption))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
                 Spacer(minLength: 0)
                 if let status {
                     GradelyIcon(status.iconName, size: 13)
                         .foregroundStyle(status.color)
-                        .accessibilityLabel(status.accessibilityLabel)
+                        .accessibilityHidden(true)
                 }
             }
         } icon: {
@@ -579,7 +641,7 @@ struct GradeyAccountHubView: View {
         switch route {
         case .detail(let destination):
             detailPage(destination)
-                .navigationTitle(destination.title)
+                .navigationTitle(destination.navigationTitle)
                 .gradelyNavigationTitleDisplayMode(.inline)
                 .navigationBarBackButtonHidden(true)
                 .toolbar {
@@ -628,71 +690,28 @@ struct GradeyAccountHubView: View {
             SettingsBackground()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: Spacing.xl) {
+                VStack(alignment: .leading, spacing: Spacing.xl) {
+                    VStack(alignment: .leading, spacing: Spacing.md) {
                         settingsHeader
 
                         profileSummary(
                             isSelected: selectedDestination == .account,
                             onSelect: { onSelect(.account) }
                         )
-                    }
 
-                    if clubStore.isVisible {
-                        SettingsOverviewGroup {
-                            overviewRow(
-                                .club,
-                                selectedDestination: selectedDestination,
-                                onSelect: onSelect
-                            )
+                        if clubStore.isVisible {
+                            SettingsOverviewGroup {
+                                overviewRow(.club, selectedDestination: selectedDestination, onSelect: onSelect)
+                            }
                         }
                     }
 
-                    SettingsOverviewGroup {
-                        overviewRow(
-                            .linkedDevices,
-                            selectedDestination: selectedDestination,
-                            onSelect: onSelect
-                        )
-                        SettingsRowDivider()
-                        overviewRow(
-                            .connectedServices,
-                            selectedDestination: selectedDestination,
-                            onSelect: onSelect
-                        )
-                        SettingsRowDivider()
-                        overviewRow(
-                            .notifications,
-                            selectedDestination: selectedDestination,
-                            onSelect: onSelect
-                        )
-                        SettingsRowDivider()
-                        overviewRow(
-                            .privacyData,
-                            selectedDestination: selectedDestination,
-                            onSelect: onSelect
-                        )
+                    if !signInDestinations.isEmpty {
+                        overviewGroup("settings.group.signIn", destinations: signInDestinations,
+                                      selection: selectedDestination, onSelect: onSelect)
                     }
-
-                    VStack(alignment: .leading, spacing: Spacing.md) {
-                        SectionHeader("settings.group.app")
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal, 4)
-
-                        SettingsOverviewGroup {
-                            overviewRow(
-                                .appPreferences,
-                                selectedDestination: selectedDestination,
-                                onSelect: onSelect
-                            )
-                            SettingsRowDivider()
-                            overviewRow(
-                                .supportAbout,
-                                selectedDestination: selectedDestination,
-                                onSelect: onSelect
-                            )
-                        }
-                    }
+                    overviewGroup("settings.group.general", destinations: generalDestinations,
+                                  selection: selectedDestination, onSelect: onSelect)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
@@ -701,6 +720,21 @@ struct GradeyAccountHubView: View {
                 .frame(maxWidth: .infinity)
             }
             .accessibilityIdentifier("accountHubScroll")
+        }
+    }
+
+    private func overviewGroup(
+        _ title: LocalizedStringKey, destinations: [SettingsDestination],
+        selection: SettingsDestination?, onSelect: @escaping (SettingsDestination) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            DetailSectionHeader(title: title)
+            SettingsOverviewGroup {
+                ForEach(destinations) { destination in
+                    if destination != destinations.first { SettingsRowDivider() }
+                    overviewRow(destination, selectedDestination: selection, onSelect: onSelect)
+                }
+            }
         }
     }
 
@@ -731,7 +765,7 @@ struct GradeyAccountHubView: View {
     ) -> some View {
         SettingsSurface(padding: 0) {
             Button(action: onSelect) {
-                AdaptiveSettingsStack {
+                HStack(spacing: Spacing.md) {
                     AccountAvatar(
                         name: profileAvatarName,
                         avatarURL: viewModel.account?.avatarURL,
@@ -794,7 +828,7 @@ struct GradeyAccountHubView: View {
 
         return SettingsOverviewRow(
             destination: destination,
-            subtitle: overviewSubtitle(for: destination),
+            subtitle: status == nil ? overviewSubtitle(for: destination) : nil,
             statusIconName: status?.iconName,
             statusColor: status?.color ?? Brand.primary,
             statusAccessibilityLabel: status?.accessibilityLabel,
@@ -822,8 +856,11 @@ struct GradeyAccountHubView: View {
                 return AppL10n.string("settings.overview.club.pending")
             }
             return AppL10n.string("settings.overview.club.invite")
+        case .passkey:
+            return schoolPasskeysViewModel?.overviewLabel
         case .linkedDevices:
             guard !isGuestMode else { return nil }
+            if linkedDevicesViewModel.listFailed { return AppL10n.string("settings.linkedDevices.listFailed") }
             let count = linkedDevicesViewModel.devices.count
             guard count > 0 else { return nil }
             return String.localizedStringWithFormat(
@@ -831,34 +868,31 @@ struct GradeyAccountHubView: View {
                 count
             )
         case .connectedServices:
-            // A service that's waiting for the user is named in the status
-            // line instead, so it isn't said twice.
+            guard servicesNeedingAttention.isEmpty else { return nil }
             var parts: [String] = []
-            if schoolAccounts.isEmpty {
-                parts.append(AppL10n.string("settings.overview.school.notConnected"))
-            } else if !schoolAccounts.contains(where: accountNeedsAttention) {
-                parts.append(AppL10n.string("settings.overview.school.active"))
+            for provider in (schoolAccounts + canteenAccounts).map(\.provider) {
+                let name = provider == .stravaCZ ? "Strava.cz" : provider.displayName
+                if !parts.contains(name) { parts.append(name) }
             }
-
-            if canteenAccounts.isEmpty {
-                parts.append(AppL10n.string("settings.overview.canteen.notConnected"))
-            } else if !canteenAccounts.contains(where: accountNeedsAttention) {
-                parts.append(AppL10n.string("settings.overview.canteen.connected"))
-            }
-
             if let vavruska, let course = vavruska.course, vavruska.phase != .needsReconnect {
                 parts.append(course.courseCode.map { String(format: AppL10n.string("settings.overview.dance.connected"), $0) }
                     ?? AppL10n.string("settings.connected.dance.title"))
             }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         case .notifications:
-            guard notificationsAreAvailable else {
+            if notificationAuthorizationStatus == .denied {
+                return AppL10n.string("settings.notifications.permission.denied")
+            }
+            guard notificationsAreAvailable || plannerRemindersEnabled else {
                 return AppL10n.string("settings.overview.notifications.unavailable")
             }
-            guard viewModel.notificationPreferences.newMarksEnabled else {
+            guard notificationControlsAreEnabled else {
                 return AppL10n.string("settings.overview.notifications.off")
             }
-            if viewModel.notificationPreferences.quietHoursEnabled {
+            guard notificationAuthorizationStatus == .authorized else {
+                return notificationPermissionLabel
+            }
+            if viewModel.notificationPreferences.isWithinQuietHours(at: Date()) {
                 return String(
                     format: AppL10n.string("settings.overview.notifications.quietUntil"),
                     formattedMinute(viewModel.notificationPreferences.quietHoursEndMinute)
@@ -874,6 +908,9 @@ struct GradeyAccountHubView: View {
         for destination: SettingsDestination
     ) -> (iconName: String, color: Color, accessibilityLabel: String)? {
         switch destination {
+        case .passkey:
+            guard let model = schoolPasskeysViewModel, model.needsAttention else { return nil }
+            return ("alert-circle", .gradelySystemOrange, model.overviewLabel)
         case .connectedServices:
             let services = servicesNeedingAttention
             guard let first = services.first else { return nil }
@@ -882,7 +919,7 @@ struct GradeyAccountHubView: View {
             return (
                 "alert-circle",
                 .gradelySystemOrange,
-                "\(names): \(AppL10n.string("gradey.account.status.actionRequired"))"
+                "\(names): \(AppL10n.string("settings.connected.reconnect"))"
             )
         default:
             return nil
@@ -892,10 +929,10 @@ struct GradeyAccountHubView: View {
     /// Titles of the connected services that are waiting for the user.
     private var servicesNeedingAttention: [String] {
         var titles: [String] = []
-        if schoolAccounts.contains(where: accountNeedsAttention) {
+        if isSchoolCloudLinkMissing || schoolAccounts.contains(where: accountNeedsAttention) {
             titles.append(AppL10n.string("settings.connected.school.title"))
         }
-        if canteenAccounts.contains(where: accountNeedsAttention) {
+        if isMealsCloudLinkMissing || canteenAccounts.contains(where: accountNeedsAttention) {
             titles.append(AppL10n.string("settings.connected.canteen.title"))
         }
         if let vavruska, vavruska.course != nil, vavruska.phase == .needsReconnect {
@@ -942,17 +979,20 @@ private extension GradeyAccountHubView {
                     onLeaveGuestMode()
                 }
             )
+        case .passkey:
+            if let model = schoolPasskeysViewModel, !isGuestMode {
+                SchoolPasskeySection(viewModel: model, openServices: openServices)
+            }
         case .linkedDevices:
             LinkedDevicesSettingsDetail(
                 viewModel: linkedDevicesViewModel,
                 isGuestMode: isGuestMode,
                 hasSchoolSession: hasLocalSchoolSession,
-                schoolSummary: activeSchoolSummaryForWebPairing,
                 onLeaveGuestMode: {
                     dismiss()
                     onLeaveGuestMode()
                 },
-                schoolPasskeys: schoolPasskeysViewModel
+                openServices: openServices
             )
         case .connectedServices:
             connectedServicesDetail
@@ -1661,7 +1701,9 @@ private extension GradeyAccountHubView {
             SettingsSurface(padding: 0) {
                 VStack(spacing: 0) {
                     #if os(iOS)
-                    Button(action: IntercomIdentity.presentMessenger) {
+                    Button {
+                        IntercomIdentity.presentMessenger()
+                    } label: {
                         SettingsActionRow(
                             title: "settings.support.chat",
                             iconName: "message-multiple-01"
@@ -1851,24 +1893,7 @@ private extension GradeyAccountHubView {
     }
 
     var hasLocalSchoolSession: Bool {
-        ((try? repository.bootstrapSession()) ?? nil) != nil
-    }
-
-    var activeSchoolSummaryForWebPairing: String? {
-        if let activeID = viewModel.activeSchoolAccountID,
-           let active = schoolAccounts.first(where: { $0.id == activeID }) {
-            return [active.displayName, active.schoolName].compactMap { $0 }.joined(separator: " · ")
-        }
-        if let first = schoolAccounts.first {
-            return [first.displayName, first.schoolName].compactMap { $0 }.joined(separator: " · ")
-        }
-        if let session = try? repository.currentStoredSession() {
-            let parts = [session.linkedAccountDisplayName, session.linkedAccountSchoolName ?? session.baseURL.host]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-            if !parts.isEmpty { return parts.joined(separator: " · ") }
-        }
-        return nil
+        (try? repository.currentStoredSession()) != nil
     }
 
     var hasLocalCanteenSession: Bool {
@@ -1876,11 +1901,11 @@ private extension GradeyAccountHubView {
     }
 
     var isSchoolCloudLinkMissing: Bool {
-        !isGuestMode && account != nil && hasLocalSchoolSession && schoolAccounts.isEmpty
+        !isGuestMode && account != nil && schoolAccounts.isEmpty && hasLocalSchoolSession
     }
 
     var isMealsCloudLinkMissing: Bool {
-        !isGuestMode && account != nil && hasLocalCanteenSession && canteenAccounts.isEmpty
+        !isGuestMode && account != nil && canteenAccounts.isEmpty && hasLocalCanteenSession
     }
 
     var notificationsAreAvailable: Bool {
@@ -2321,6 +2346,7 @@ private extension GradeyAccountHubView {
             detailPath = []
             compactPath = []
             onSchoolLinked()
+            await schoolPasskeysViewModel?.refresh()
         }
     }
 
@@ -2351,6 +2377,7 @@ private extension GradeyAccountHubView {
                 detailPath = []
                 compactPath = []
                 onSchoolLinked()
+                await schoolPasskeysViewModel?.refresh()
             } catch SchoolAuthenticationError.deviceSignInRequired {
                 openSchoolConnection(reconnectAccountID: linkedAccount.id)
             } catch {
@@ -2367,13 +2394,17 @@ private extension GradeyAccountHubView {
                 await stravaCZRepository.logout()
             }
             pendingUnlinkAccount = nil
+            if linkedAccount.provider.isSchoolProvider { await schoolPasskeysViewModel?.refresh() }
         }
     }
 
     func retrySchoolCloudLink() async {
         guard let session = try? repository.bootstrapSession() else { return }
         let user = await repository.loadUser()
-        _ = await viewModel.linkSchool(session: session, user: user)
+        if let account = await viewModel.linkSchool(session: session, user: user) {
+            try? repository.associateCurrentSession(with: account)
+            await schoolPasskeysViewModel?.refresh()
+        }
     }
 
     func retryMealsCloudLink() async {
@@ -2539,7 +2570,7 @@ private struct SettingsOverviewRow: View {
                 }
             }
             .settingsRowInsets()
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
@@ -2558,30 +2589,20 @@ private struct SettingsOverviewRow: View {
         HStack(spacing: Spacing.md) {
             SettingsIcon(name: destination.hugeiconName)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(destination.title)
-                    .font(.gradely(.body).weight(.medium))
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // What needs the user comes before what's fine.
-                if let statusIconName, let statusAccessibilityLabel {
-                    Label {
-                        Text(statusAccessibilityLabel)
-                    } icon: {
-                        GradelyIcon(statusIconName, size: 13)
-                            .foregroundStyle(statusColor)
+            ViewThatFits(in: .horizontal) {
+                if statusIconName == nil, destination != .connectedServices, let subtitle {
+                    HStack(spacing: Spacing.sm) {
+                        rowTitle.fixedSize()
+                        Spacer(minLength: Spacing.xs)
+                        Text(verbatim: subtitle)
+                            .font(.gradely(.subheadline))
+                            .foregroundStyle(destination == .passkey ? Brand.primary : .secondary)
+                            .fixedSize()
                     }
-                        .font(.gradely(.caption).weight(.semibold))
-                        .foregroundStyle(statusColor)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.gradely(.caption))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 3) {
+                    rowTitle
+                    rowDetail
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2595,36 +2616,32 @@ private struct SettingsOverviewRow: View {
             HStack(alignment: .center, spacing: Spacing.md) {
                 SettingsIcon(name: destination.hugeiconName)
 
-                Text(destination.title)
-                    .font(.gradely(.body).weight(.medium))
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+                rowTitle
 
                 Spacer(minLength: Spacing.sm)
 
                 SettingsDisclosureIcon()
             }
 
-            if let statusIconName, let statusAccessibilityLabel {
-                Label {
-                    Text(statusAccessibilityLabel)
-                } icon: {
-                    GradelyIcon(statusIconName, size: 13)
-                        .foregroundStyle(statusColor)
-                }
-                    .font(.gradely(.caption).weight(.semibold))
-                    .foregroundStyle(statusColor)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, SettingsIcon.frameSize + Spacing.md)
-            }
+            rowDetail.padding(.leading, SettingsIcon.frameSize + Spacing.md)
+        }
+    }
 
-            if let subtitle {
-                Text(subtitle)
-                    .font(.gradely(.caption))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, SettingsIcon.frameSize + Spacing.md)
-            }
+    private var rowTitle: some View {
+        Text(destination.title)
+            .font(.gradely(.body).weight(.medium))
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var rowDetail: some View {
+        if let statusIconName, let statusAccessibilityLabel {
+            SettingsRowStatusLabel(text: statusAccessibilityLabel, iconName: statusIconName, color: statusColor)
+        } else if let subtitle {
+            Text(verbatim: subtitle)
+                .font(.gradely(.footnote))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

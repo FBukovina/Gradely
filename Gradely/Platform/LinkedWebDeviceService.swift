@@ -54,6 +54,15 @@ struct QRPairingPayload: Equatable, Identifiable, Sendable {
 
 // MARK: - Linked Web Device Models
 
+enum WebConnectionKind: String, Codable, Sendable, CaseIterable {
+    case browser, connector, unknown
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
+    }
+}
+
 struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
     let challengeID: String
     let browserName: String
@@ -65,14 +74,16 @@ struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
     var connectorHost: String? = nil
     /// AI connectors only: true when Gradey knows that host's assistant.
     var connectorVerified: Bool? = nil
+    var connectionKind: WebConnectionKind?
 
     var id: String { challengeID }
 
-    var isConnector: Bool { connectorHost != nil }
+    var isConnector: Bool { connectionKind == .connector || connectorHost != nil }
     var isUnverifiedConnector: Bool { isConnector && connectorVerified != true }
 
     enum CodingKeys: String, CodingKey {
         case challengeID = "challengeId"
+        case connectionKind
         case browserName
         case osName
         case deviceLabel
@@ -95,6 +106,9 @@ struct LinkedWebDevice: Codable, Equatable, Identifiable, Sendable {
     let firstLoginAt: Date
     let lastActiveAt: Date
     let expiresAt: Date
+    var connectionKind: WebConnectionKind?
+    var connectorHost: String?
+    var connectorVerified: Bool?
 
     var browserAndDeviceTitle: String {
         let trimmedLabel = deviceLabel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,6 +119,8 @@ struct LinkedWebDevice: Codable, Equatable, Identifiable, Sendable {
     }
 
     var hugeiconName: String {
+        if connectionKind == .connector { return "ai-chat-02" }
+        if connectionKind != .browser { return "link-04" }
         let lowerOS = osName.lowercased()
         if lowerOS.contains("ios") || lowerOS.contains("android") {
             return "smart-phone-01"
@@ -502,6 +518,8 @@ final class LinkedDevicesViewModel {
     struct PendingApproval: Identifiable, Equatable {
         let payload: QRPairingPayload
         let preview: WebPairingChallengePreview
+        let schoolGeneration: UUID?
+        let schoolSummary: String?
         /// The request arrived as a `gradey://pair` link (another app, a
         /// message, the system camera) instead of Gradey's own scanner.
         var openedFromLink = false
@@ -523,6 +541,8 @@ final class LinkedDevicesViewModel {
 
     var devices: [LinkedWebDevice] = []
     var isLoading = false
+    private(set) var listFailed = false
+    @ObservationIgnored private var listRevision = 0
     var isInspectingQR = false
     var isApproving = false
     var revokingDeviceIDs: Set<String> = []
@@ -542,14 +562,19 @@ final class LinkedDevicesViewModel {
     }
 
     func refresh() async {
+        guard !isLoading else { return }
+        let revision = listRevision
         isLoading = true
         defer { isLoading = false }
         do {
-            devices = try await repository.fetchDevices()
+            let result = try await repository.fetchDevices()
+            guard revision == listRevision, !Task.isCancelled else { return }
+            devices = result
+            listFailed = false
         } catch GradeyAuthError.notConfigured, AppError.notLoggedIn {
-            // Leave empty when unconfigured or in guest mode.
+            devices = []
         } catch {
-            errorMessage = userFacingMessage(for: error)
+            if !Task.isCancelled { listFailed = true }
         }
     }
 
@@ -563,15 +588,23 @@ final class LinkedDevicesViewModel {
 
     @discardableResult
     func inspect(_ payload: QRPairingPayload, openedFromLink: Bool = false) async -> Bool {
+        guard !isInspectingQR, pendingApproval == nil else { return false }
         errorMessage = nil
         isInspectingQR = true
         defer { isInspectingQR = false }
 
         do {
             let preview = try await repository.inspectChallenge(payload)
+            let session = try? schoolRepository.currentStoredSession()
+            let summary = [session?.linkedAccountDisplayName, session?.linkedAccountSchoolName]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
             pendingApproval = PendingApproval(
                 payload: payload,
                 preview: preview,
+                schoolGeneration: session == nil ? nil : schoolRepository.sessionGeneration,
+                schoolSummary: summary.isEmpty ? session?.baseURL.host : summary,
                 openedFromLink: openedFromLink
             )
             return true
@@ -603,9 +636,13 @@ final class LinkedDevicesViewModel {
     }
 
     func confirmPendingApproval() async -> Bool {
-        guard let current = pendingApproval else { return false }
+        guard let current = pendingApproval, !isApproving, current.confirmation == nil else { return false }
         guard let schoolSession = try? schoolRepository.currentStoredSession() else {
             errorMessage = LinkedWebDeviceError.missingSchoolSession.errorDescription
+            return false
+        }
+        guard schoolRepository.sessionGeneration == current.schoolGeneration else {
+            errorMessage = AppL10n.string("settings.linkedDevices.error.schoolChanged")
             return false
         }
 
@@ -615,6 +652,11 @@ final class LinkedDevicesViewModel {
 
         do {
             let user = await schoolRepository.loadUser()
+            guard pendingApproval?.id == current.id,
+                  schoolRepository.sessionGeneration == current.schoolGeneration else {
+                errorMessage = AppL10n.string("settings.linkedDevices.error.schoolChanged")
+                return false
+            }
             let approval = try await repository.approveChallenge(
                 current.payload,
                 schoolSession: schoolSession,
@@ -626,6 +668,7 @@ final class LinkedDevicesViewModel {
             } else {
                 pendingApproval = nil
             }
+            listRevision += 1
             devices.removeAll { $0.id == linked.id }
             devices.insert(linked, at: 0)
             return true
@@ -642,6 +685,7 @@ final class LinkedDevicesViewModel {
 
         do {
             try await repository.revokeDevice(id: device.id)
+            listRevision += 1
             devices.removeAll { $0.id == device.id }
         } catch {
             errorMessage = userFacingMessage(for: error)
@@ -655,7 +699,9 @@ final class LinkedDevicesViewModel {
 
         do {
             _ = try await repository.revokeAllDevices()
+            listRevision += 1
             devices.removeAll()
+            listFailed = false
         } catch {
             errorMessage = userFacingMessage(for: error)
         }
@@ -678,6 +724,24 @@ final class LinkedDevicesViewModel {
 final class MockLinkedWebDeviceClient: LinkedWebDeviceClient {
     var devices: [LinkedWebDevice]
 
+    static var sampleDevices: [LinkedWebDevice] {
+        let now = Date()
+        let examples: [(String, String?)] = [("Safari", nil), ("Claude", "claude.ai"), ("ChatGPT", "chatgpt.com")]
+        return examples.map { name, host in
+            LinkedWebDevice(
+                id: name, provider: .bakalari, studentName: "Alex", className: nil,
+                schoolName: PreviewData.linkedSchoolAccount.schoolName,
+                browserName: name, osName: host == nil ? "macOS" : "AI connector",
+                deviceLabel: host.map { name + " (" + $0 + ")" } ?? "Safari · macOS",
+                firstLoginAt: now.addingTimeInterval(-604800),
+                lastActiveAt: now.addingTimeInterval(host == nil ? -1800 : -86400),
+                expiresAt: now.addingTimeInterval(86400),
+                connectionKind: host == nil ? .browser : .connector,
+                connectorHost: host, connectorVerified: host == nil ? nil : true
+            )
+        }
+    }
+
     init(devices: [LinkedWebDevice] = []) {
         self.devices = devices
     }
@@ -687,13 +751,17 @@ final class MockLinkedWebDeviceClient: LinkedWebDeviceClient {
     }
 
     func inspectChallenge(_ payload: QRPairingPayload, gradeySession: GradeyAuthSession) async throws -> WebPairingChallengePreview {
-        WebPairingChallengePreview(
+        let app = devices.first { $0.connectionKind == .connector }
+        return WebPairingChallengePreview(
             challengeID: payload.challengeID,
-            browserName: "Safari",
-            osName: "macOS",
-            deviceLabel: "Safari · macOS",
+            browserName: app?.browserName ?? "Safari",
+            osName: app?.osName ?? "macOS",
+            deviceLabel: app?.deviceLabel ?? "Safari · macOS",
             createdAt: Date(),
-            expiresAt: Date().addingTimeInterval(60)
+            expiresAt: Date().addingTimeInterval(60),
+            connectorHost: app?.connectorHost,
+            connectorVerified: app?.connectorVerified,
+            connectionKind: app?.connectionKind ?? .browser
         )
     }
 
@@ -706,18 +774,22 @@ final class MockLinkedWebDeviceClient: LinkedWebDeviceClient {
         gradeySession: GradeyAuthSession
     ) async throws -> WebPairingApproval {
         let now = Date()
+        let preview = try await inspectChallenge(payload, gradeySession: gradeySession)
         let created = LinkedWebDevice(
             id: payload.challengeID,
             provider: LinkedAccountProvider(schoolProvider: schoolSession.provider),
             studentName: user?.fullName ?? "Student",
             className: user?.userClass?.abbrev,
             schoolName: user?.displaySchoolName,
-            browserName: "Safari",
-            osName: "macOS",
-            deviceLabel: "Safari · macOS",
+            browserName: preview.browserName,
+            osName: preview.osName,
+            deviceLabel: preview.deviceLabel,
             firstLoginAt: now,
             lastActiveAt: now,
-            expiresAt: now.addingTimeInterval(30 * 86_400)
+            expiresAt: now.addingTimeInterval(30 * 86_400),
+            connectionKind: preview.connectionKind,
+            connectorHost: preview.connectorHost,
+            connectorVerified: preview.connectorVerified
         )
         devices.insert(created, at: 0)
         return WebPairingApproval(device: created, confirmationCode: "482915")

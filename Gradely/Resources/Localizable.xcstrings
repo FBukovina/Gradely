@@ -1,6 +1,1282 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "settings.schoolPasskey.webOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč pro web"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "klíč pro web"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web passkey"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "web passkey"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.revoke.browserMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prohlížeč %@ ztratí přístup a odeberou se i klíče, které v něm vznikly."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "prohlížeč %@ ztratí přístup a odeberou se i klíče, které v něm vznikly."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The browser %@ will lose access and any passkeys created in it will be removed."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the browser %@ will lose access and any passkeys created in it will be removed."
+          }
+        }
+      }
+    },
+    "release211.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co je nového"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "co je nového"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What’s new"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "what’s new"
+          }
+        }
+      }
+    },
+    "release211.recap.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recap s hudbou"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recap s hudbou"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recap with music"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recap with music"
+          }
+        }
+      }
+    },
+    "release211.recap.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pusť si své školní momenty s hudbou a ulož si celý Recap jako video."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pusť si své školní momenty s hudbou a ulož si celý recap jako video."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relive your school highlights with a soundtrack and save your Recap as a video."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "relive your school highlights with a soundtrack and save your recap as a video."
+          }
+        }
+      }
+    },
+    "release211.settings.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přehlednější Nastavení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přehlednější nastavení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redesigned Settings"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "redesigned settings"
+          }
+        }
+      }
+    },
+    "release211.settings.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V části Web a aplikace uvidíš připojené prohlížeče a aplikace. Každé propojení můžeš kdykoli zrušit."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v části web a aplikace uvidíš připojené prohlížeče a aplikace. každé propojení můžeš kdykoli zrušit."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Web & Apps, see which browsers and apps can access your school data and disconnect them anytime."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in web & apps, see which browsers and apps can access your school data and disconnect them anytime."
+          }
+        }
+      }
+    },
+    "release211.settings.guest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Školní účty, jídelnu a další propojení najdeš společně v části Škola a služby."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "školní účty, jídelnu a další propojení najdeš společně v části škola a služby."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find your school accounts, meals and other services together under School & Services."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "find your school accounts, meals and other services together under school & services."
+          }
+        }
+      }
+    },
+    "release211.settings.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít Nastavení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "otevřít nastavení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "open settings"
+          }
+        }
+      }
+    },
+    "release211.key.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlas se na webu nebo na novém zařízení pomocí Face ID nebo Touch ID. Klíč si vytvoříš v Nastavení."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlas se na webu nebo na novém zařízení pomocí face id nebo touch id. klíč si vytvoříš v nastavení."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a passkey in Settings and use Face ID or Touch ID to sign in on the web or a new device."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "create a passkey in settings and use face id or touch id to sign in on the web or a new device."
+          }
+        }
+      }
+    },
+    "release211.security.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lepší zabezpečení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lepší zabezpečení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enhanced security"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enhanced security"
+          }
+        }
+      }
+    },
+    "release211.security.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Při připojení prohlížeče teď zadáš i šestimístný kód z Gradey. U aplikací předem uvidíš, kam posíláš data."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "při připojení prohlížeče teď zadáš i šestimístný kód z gradey. u aplikací předem uvidíš, kam posíláš data."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linking a browser now requires a six-digit code from Gradey. Before connecting an app, you’ll see where your data will go."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "linking a browser now requires a six-digit code from gradey. before connecting an app, you’ll see where your data will go."
+          }
+        }
+      }
+    },
+    "settings.group.signIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlášení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlášení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign In"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in"
+          }
+        }
+      }
+    },
+    "settings.group.general" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obecné"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "obecné"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "general"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.setup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nastavit"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nastavit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "set up"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.unverified" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stav klíče se nepodařilo ověřit"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stav klíče se nepodařilo ověřit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t check your passkey"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "couldn’t check your passkey"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.nextStep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ještě jeden krok"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ještě jeden krok"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One more step"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "one more step"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.active" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktivní"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aktivní"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "active"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.keyActive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč je aktivní"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "klíč je aktivní"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passkey is active"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "passkey is active"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.intro" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlas se do Gradey pomocí Face ID nebo Touch ID místo školního hesla."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlas se do Gradey pomocí face id nebo touch id místo školního hesla."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to Gradey with Face ID or Touch ID instead of your school password."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in to Gradey with face id or touch id instead of your school password."
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na webu"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "na webu"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the web"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "on the web"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.webDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I bez skenování QR kódu."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "i bez skenování qr kódu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No need to scan a QR code."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no need to scan a qr code."
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na novém zařízení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "na novém zařízení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On a new device"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "on a new device"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.deviceDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na iPhonu, iPadu i Macu."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "na iphonu, ipadu i macu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On iPhone, iPad and Mac."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "on iphone, ipad and mac."
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.private" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bez sdílení hesla"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bez sdílení hesla"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No password sharing"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no password sharing"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.privateDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo do školy zůstává na zařízení."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "heslo do školy zůstává na zařízení."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your school password stays on your device."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "your school password stays on your device."
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.explain" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak to funguje?"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "jak to funguje?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How does it work?"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "how does it work?"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.schoolHeading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Škola na novém zařízení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "škola na novém zařízení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "School on a New Device"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "school on a new device"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.retry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkontrolovat znovu"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zkontrolovat znovu"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check again"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "check again"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.created" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořeno: %@"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vytvořeno: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created: %@"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "created: %@"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.lastUsed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naposledy použito: %@"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "naposledy použito: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last used: %@"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "last used: %@"
+          }
+        }
+      }
+    },
+    "settings.schoolPasskey.preparing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlášení do školy ještě není připravené. Zkus to znovu za chvíli."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlášení do školy ještě není připravené. zkus to znovu za chvíli."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your school sign-in isn’t ready yet. Check again in a moment."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "your school sign-in isn’t ready yet. check again in a moment."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připojené aplikace"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "připojené aplikace"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected Apps"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connected apps"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.connections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Propojení"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "propojení"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connections"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.listFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Propojení se nepodařilo načíst."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "propojení se nepodařilo načíst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load your connections."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "couldn’t load your connections."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.hide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrýt podrobnosti"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skrýt podrobnosti"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide details"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hide details"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.details" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit podrobnosti"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zobrazit podrobnosti"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show details"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "show details"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.disconnect.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odpojit od Gradey?"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "odpojit od Gradey?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect from Gradey?"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disconnect from Gradey?"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.disconnect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odpojit"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "odpojit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "disconnect"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.confirm.application" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Propojit %@ s Gradey?"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "propojit %@ s Gradey?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect %@ to Gradey?"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "connect %@ to Gradey?"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.confirm.browserTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlásit %@?"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "přihlásit %@?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to %@?"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sign in to %@?"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.confirm.connection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Povolit přístup pro %@?"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "povolit přístup pro %@?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow access for %@?"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "allow access for %@?"
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.confirm.appNote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikace získá přístup ke školním údajům. Potvrď jen propojení, které jsi zahájil. Heslo do školy nesdílíš."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aplikace získá přístup ke školním údajům. potvrď jen propojení, které jsi zahájil. heslo do školy nesdílíš."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app will have access to your school data. Only approve connections you started. Your school password isn’t shared."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this app will have access to your school data. only approve connections you started. your school password isn’t shared."
+          }
+        }
+      }
+    },
+    "settings.linkedDevices.error.schoolChanged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Školní účet se změnil. Zruš žádost a začni znovu."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "školní účet se změnil. zruš žádost a začni znovu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your school account changed. Cancel this request and start again."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "your school account changed. cancel this request and start again."
+          }
+        }
+      }
+    },
     "recap.top5.kicker" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1050,25 +2326,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vytvořený v prohlížeči"
+            "value" : "Funguje na webu. Odpojením původního prohlížeče se odebere. Pro přihlášení do aplikace si vytvoř klíč v Gradey."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "vytvořený v prohlížeči"
+            "value" : "funguje na webu. odpojením původního prohlížeče se odebere. pro přihlášení do aplikace si vytvoř klíč v gradey."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Made in a browser"
+            "value" : "Works on the web until its original browser is disconnected. To sign in to the app, create a passkey in Gradey."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "made in a browser"
+            "value" : "works on the web until its original browser is disconnected. to sign in to the app, create a passkey in gradey."
           }
         }
       }
@@ -1659,25 +2935,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Připraví se, až Gradey otevřeš na zařízení s heslem do školy"
+            "value" : "Otevři Gradey na zařízení, kde máš uložené heslo k této škole. Pak se sem vrať a zkontroluj stav."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "připraví se, až Gradey otevřeš na zařízení s heslem do školy"
+            "value" : "otevři Gradey na zařízení, kde máš uložené heslo k této škole. pak se sem vrať a zkontroluj stav."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gets ready when you open Gradey on a device with your school password"
+            "value" : "Open Gradey on the device with the password for this school. Then come back and check again."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "gets ready when you open Gradey on a device with your school password"
+            "value" : "open Gradey on the device with the password for this school. then come back and check again."
           }
         }
       }
@@ -1688,25 +2964,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odebrat"
+            "value" : "Odebrat přístupový klíč"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "odebrat"
+            "value" : "odebrat přístupový klíč"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove"
+            "value" : "Remove passkey"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "remove"
+            "value" : "remove passkey"
           }
         }
       }
@@ -1746,25 +3022,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Klíč tě pak už nepřihlásí na webu ani na novém zařízení. Když nezůstane žádný klíč, Gradey smaže i přihlášení do školy, které pro nová zařízení držel."
+            "value" : "Klíč vytvořený %@ už nepůjde použít. Pokud je poslední, Gradey smaže i připravená přihlášení do školy."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "klíč tě pak už nepřihlásí na webu ani na novém zařízení. když nezůstane žádný klíč, Gradey smaže i přihlášení do školy, které pro nová zařízení držel"
+            "value" : "klíč vytvořený %@ už nepůjde použít. pokud je poslední, gradey smaže i připravená přihlášení do školy."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It stops signing you in on the web and on new devices. Once no passkey is left, Gradey also deletes the school sign-in it kept for new devices."
+            "value" : "The passkey created on %@ will stop working. If it’s the last one, Gradey will also delete prepared school sign-ins."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "it stops signing you in on the web and on new devices. once no passkey is left, Gradey also deletes the school sign-in it kept for new devices"
+            "value" : "the passkey created on %@ will stop working. if it’s the last one, gradey will also delete prepared school sign-ins."
           }
         }
       }
@@ -31248,25 +32524,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propojené služby"
+            "value" : "Škola a služby"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojený služby"
+            "value" : "škola a služby"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connected services"
+            "value" : "School & Services"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "connected services"
+            "value" : "school & services"
           }
         }
       }
@@ -32172,25 +33448,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zapnuto · Klid do %@"
+            "value" : "Klid do %@"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zapnuto · klid do %@"
+            "value" : "klid do %@"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On · Quiet until %@"
+            "value" : "Quiet until %@"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "on · quiet until %@"
+            "value" : "quiet until %@"
           }
         }
       }
@@ -39943,25 +41219,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linked Devices"
+            "value" : "Web & Apps"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propojená zařízení"
+            "value" : "Web a aplikace"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "linked devices"
+            "value" : "web & apps"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojená zařízení"
+            "value" : "web a aplikace"
           }
         }
       }
@@ -39972,25 +41248,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linked Devices"
+            "value" : "Web & Apps"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propojená zařízení"
+            "value" : "Web a aplikace"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "linked devices"
+            "value" : "web & apps"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojená zařízení"
+            "value" : "web a aplikace"
           }
         }
       }
@@ -40030,25 +41306,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open gradey.openside.tech in your computer's browser and scan the QR code to sign in without typing your school password."
+            "value" : "Open gradey.openside.tech on your computer and scan the QR code shown there."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Na počítači otevři v prohlížeči gradey.openside.tech a naskenuj QR kód. Přihlásíš se bez zadávání školního hesla."
+            "value" : "Na počítači otevři gradey.openside.tech a naskenuj kód, který se tam zobrazí."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "open gradey.openside.tech in your computer's browser and scan the qr code to sign in without typing your school password."
+            "value" : "open Gradey.openside.tech on your computer and scan the qr code shown there."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "na počítači otevři v prohlížeči gradey.openside.tech a naskenuj qr kód. přihlásíš se bez zadávání školního hesla."
+            "value" : "na počítači otevři Gradey.openside.tech a naskenuj kód, který se tam zobrazí."
           }
         }
       }
@@ -40059,25 +41335,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link a Device"
+            "value" : "Scan QR Code"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propojit zařízení"
+            "value" : "Naskenovat QR kód"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "link a device"
+            "value" : "scan qr code"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojit zařízení"
+            "value" : "naskenovat qr kód"
           }
         }
       }
@@ -40088,25 +41364,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To link a new web browser, open Gradey on your iPhone and go to Settings → Linked Devices → Link a Device."
+            "value" : "On iPhone or iPad, open Gradey → Settings → Web & Apps → Scan QR Code. On older versions, use Linked Devices → Link a Device."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pro propojení nového webového prohlížeče otevři Gradey na iPhonu a přejdi do Nastavení → Propojená zařízení → Propojit zařízení."
+            "value" : "Na iPhonu nebo iPadu otevři Gradey → Nastavení → Web a aplikace → Naskenovat QR kód. Ve starší verzi zvol Propojená zařízení → Propojit zařízení."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "to link a new web browser, open Gradey on your iphone and go to settings → linked devices → link a device."
+            "value" : "on iphone or ipad, open Gradey → settings → web & apps → scan qr code. on older versions, use linked devices → link a device."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "pro propojení nového webového prohlížeče otevři Gradey na iphonu a přejdi do nastavení → propojená zařízení → propojit zařízení."
+            "value" : "na iphonu nebo ipadu otevři Gradey → nastavení → web a aplikace → naskenovat qr kód. ve starší verzi zvol propojená zařízení → propojit zařízení."
           }
         }
       }
@@ -40117,25 +41393,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Web sessions"
+            "value" : "Browsers"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Webové relace"
+            "value" : "Prohlížeče"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "web sessions"
+            "value" : "browsers"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "webové relace"
+            "value" : "prohlížeče"
           }
         }
       }
@@ -40146,25 +41422,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No linked browsers"
+            "value" : "No connections"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Žádné propojené prohlížeče"
+            "value" : "Žádná propojení"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "no linked browsers"
+            "value" : "no connections"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "žádné propojené prohlížeče"
+            "value" : "žádná propojení"
           }
         }
       }
@@ -40175,25 +41451,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Browsers signed in to Gradey for Web will appear here."
+            "value" : "Browsers and apps with access to Gradey will appear here."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zde se zobrazí prohlížeče přihlášené do Gradey pro web."
+            "value" : "Tady uvidíš prohlížeče a aplikace s přístupem ke Gradey."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "browsers signed in to Gradey for web will appear here."
+            "value" : "browsers and apps with access to Gradey will appear here."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zde se zobrazí prohlížeče přihlášené do Gradey pro web."
+            "value" : "tady uvidíš prohlížeče a aplikace s přístupem ke Gradey."
           }
         }
       }
@@ -40233,25 +41509,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last active"
+            "value" : "Last used"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Naposledy aktivní"
+            "value" : "Naposledy"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "last active"
+            "value" : "last used"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "naposledy aktivní"
+            "value" : "naposledy"
           }
         }
       }
@@ -40378,25 +41654,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log out of all web sessions"
+            "value" : "Disconnect all"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odhlásit ze všech webových relací"
+            "value" : "Odpojit vše"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "log out of all web sessions"
+            "value" : "disconnect all"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "odhlásit ze všech webových relací"
+            "value" : "odpojit vše"
           }
         }
       }
@@ -40407,25 +41683,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log out of all web sessions?"
+            "value" : "Disconnect all browsers and apps?"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odhlásit ze všech webových relací?"
+            "value" : "Odpojit všechny prohlížeče a aplikace?"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "log out of all web sessions?"
+            "value" : "disconnect all browsers and apps?"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "odhlásit ze všech webových relací?"
+            "value" : "odpojit všechny prohlížeče a aplikace?"
           }
         }
       }
@@ -40436,25 +41712,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log out all browsers"
+            "value" : "Disconnect all"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odhlásit všechny prohlížeče"
+            "value" : "Odpojit vše"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "log out all browsers"
+            "value" : "disconnect all"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "odhlásit všechny prohlížeče"
+            "value" : "odpojit vše"
           }
         }
       }
@@ -40462,28 +41738,28 @@
     "settings.linkedDevices.revokeAll.message" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every linked Gradey for Web browser will be signed out immediately."
-          }
-        },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Všechny propojené prohlížeče v Gradey pro web budou okamžitě odhlášeny."
-          }
-        },
-        "en-CO" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "every linked Gradey for web browser will be signed out immediately."
+            "value" : "Odhlásí se všechny prohlížeče a odpojí se aplikace. Klíče vytvořené v prohlížečích se odeberou. Klíče z aplikace Gradey zůstanou aktivní."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "všechny propojené prohlížeče v Gradey pro web budou okamžitě odhlášeny."
+            "value" : "odhlásí se všechny prohlížeče a odpojí se aplikace. klíče vytvořené v prohlížečích se odeberou. klíče z aplikace gradey zůstanou aktivní."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All browsers will sign out and apps will disconnect. Passkeys created in browsers will be removed. Those created in the Gradey app will stay active."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "all browsers will sign out and apps will disconnect. passkeys created in browsers will be removed. those created in the gradey app will stay active."
           }
         }
       }
@@ -40494,25 +41770,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in with Gradey ID to link Gradey for Web browsers and manage active sessions."
+            "value" : "Sign in to Gradey ID to connect a browser or app."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Přihlas se pomocí Gradey ID, abys mohl propojit prohlížeče s Gradey pro web a spravovat aktivní relace."
+            "value" : "Pro připojení webu nebo aplikace se přihlas ke Gradey ID."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sign in with Gradey ID to link Gradey for web browsers and manage active sessions."
+            "value" : "sign in to Gradey ID to connect a browser or app."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "přihlas se pomocí Gradey ID, abys mohl propojit prohlížeče s Gradey pro web a spravovat aktivní relace."
+            "value" : "pro připojení webu nebo aplikace se přihlas ke Gradey ID."
           }
         }
       }
@@ -40523,25 +41799,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link Browser"
+            "value" : "Confirm Access"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propojit prohlížeč"
+            "value" : "Potvrzení přístupu"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "link browser"
+            "value" : "confirm access"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojit prohlížeč"
+            "value" : "potvrzení přístupu"
           }
         }
       }
@@ -40639,25 +41915,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only approve if you opened Gradey for Web yourself. Your school password stays on this iPhone."
+            "value" : "Only approve a sign-in you started. Your school password stays on your device."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Potvrď pouze tehdy, pokud jsi Gradey pro web otevřel sám. Školní heslo zůstává pouze v tomto iPhonu."
+            "value" : "Potvrď jen přihlášení, které jsi zahájil. Heslo do školy zůstane na zařízení."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "only approve if you opened Gradey for web yourself. your school password stays on this iphone."
+            "value" : "only approve a sign-in you started. your school password stays on your device."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "potvrď pouze tehdy, pokud jsi Gradey pro web otevřel sám. školní heslo zůstává pouze v tomto iphonu."
+            "value" : "potvrď jen přihlášení, které jsi zahájil. heslo do školy zůstane na zařízení."
           }
         }
       }
@@ -40813,25 +42089,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Type it on the Gradey for Web page that showed the QR code. The browser signs in once the code matches."
+            "value" : "Only enter the code on the page where you started this connection. Access begins once the code is verified."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opiš ho na stránce Gradey pro web, která ukázala QR kód. Prohlížeč se přihlásí, až bude kód sedět."
+            "value" : "Kód opiš jen na stránce, kde jsi propojení zahájil. Přístup se aktivuje po ověření kódu."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "type it on the Gradey for web page that showed the qr code. the browser signs in once the code matches."
+            "value" : "only enter the code on the page where you started this connection. access begins once the code is verified."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "opiš ho na stránce Gradey pro web, která ukázala qr kód. prohlížeč se přihlásí, až bude kód sedět."
+            "value" : "kód opiš jen na stránce, kde jsi propojení zahájil. přístup se aktivuje po ověření kódu."
           }
         }
       }
@@ -40900,25 +42176,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link Device"
+            "value" : "Allow access"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propojit zařízení"
+            "value" : "Povolit přístup"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "link device"
+            "value" : "allow access"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "propojit zařízení"
+            "value" : "povolit přístup"
           }
         }
       }
@@ -41074,25 +42350,25 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in to your school account on this device before linking a browser."
+            "value" : "Sign in to your school on this device first."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Před propojením prohlížeče se na tomto zařízení přihlas ke školnímu účtu."
+            "value" : "Nejdřív se na tomto zařízení přihlas ke školnímu účtu."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sign in to your school account on this device before linking a browser."
+            "value" : "sign in to your school on this device first."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "před propojením prohlížeče se na tomto zařízení přihlas ke školnímu účtu."
+            "value" : "nejdřív se na tomto zařízení přihlas ke školnímu účtu."
           }
         }
       }
@@ -41106,13 +42382,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld active browser"
+                  "value" : "%lld connection"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld active browsers"
+                  "value" : "%lld connections"
                 }
               }
             }
@@ -41124,25 +42400,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivní prohlížeč"
+                  "value" : "%lld propojení"
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivní prohlížeče"
+                  "value" : "%lld propojení"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivního prohlížeče"
+                  "value" : "%lld propojení"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivních prohlížečů"
+                  "value" : "%lld propojení"
                 }
               }
             }
@@ -41154,13 +42430,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld active browser"
+                  "value" : "%lld connection"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld active browsers"
+                  "value" : "%lld connections"
                 }
               }
             }
@@ -41172,25 +42448,25 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivní prohlížeč"
+                  "value" : "%lld propojení"
                 }
               },
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivní prohlížeče"
+                  "value" : "%lld propojení"
                 }
               },
               "many" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivního prohlížeče"
+                  "value" : "%lld propojení"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld aktivních prohlížečů"
+                  "value" : "%lld propojení"
                 }
               }
             }

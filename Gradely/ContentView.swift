@@ -51,6 +51,11 @@ struct ContentView: View {
     @State private var plannerTarget: PlannerNavigationTarget?
     @State private var isVavruskaPresented = false
     @State private var recapPeriod: RecapPeriod?
+    @AppStorage(ReleaseHighlights.seenKey) private var hasSeenHighlights = false
+    @State private var isShowingHighlights = false
+    @State private var pendingHighlightsURL: URL?
+    @State private var openSettingsAfterHighlights = false
+    @State private var finishedBootstrap = false
     @State private var isAccountHubPresented = false
     @State private var pendingWebPairingPayload: QRPairingPayload?
     /// The Settings page to open with, e.g. Gradey Club from an invite link.
@@ -154,6 +159,9 @@ struct ContentView: View {
                 hasLegacySchoolSession: hasLegacySchoolSession,
                 progressStore: progressStore
             )
+        if ReleaseHighlights.enabled {
+            ReleaseHighlights.prepare(atInstall: resolvedJourney == .newUser, defaults: defaults)
+        }
         _onboardingJourney = State(initialValue: resolvedJourney)
         _appViewModel = State(initialValue: AppViewModel(
             repository: environment.repository,
@@ -343,19 +351,53 @@ struct ContentView: View {
                 authClient: gradeyAuthClient
             )
             await appViewModel.bootstrap()
+            #if DEBUG && os(iOS)
+            if ProcessInfo.processInfo.arguments.contains("-uiTestingMockAPI"),
+               let page = UserDefaults.standard.string(forKey: "uiTestingSettings") {
+                if page == "pairing",
+                   let url = URL(string: "gradey://pair?v=1&c=00000000-0000-4000-8000-000000000001&t=mock-pairing-request-for-ui-tests") {
+                    receiveURL(url)
+                } else {
+                    pendingSettingsDestination = SettingsDestination(rawValue: page)
+                    isAccountHubPresented = true
+                }
+            }
+            #endif
             await consumeNotificationRoute()
             await reconcilePlannerReminders()
             vavruska.reloadFromStorage()
             await vavruska.reconcileNotifications()
             resumeOnboardingIfSessionIsIncomplete()
+            finishedBootstrap = true
             await PushRegistrationService.shared.refreshRegistrationIfAuthorized()
             await preloadGradeyAIIfNeeded()
         }
         .task { await SeasonalAppIcon.apply() }
+        .task(id: canPresentHighlights) {
+            guard canPresentHighlights else { return }
+            // Let launch URLs, policy dismissal and pending notification routes win.
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard canPresentHighlights else { return }
+            isShowingHighlights = true
+        }
+        .sheet(isPresented: $isShowingHighlights, onDismiss: highlightsDismissed) {
+            ReleaseHighlightsView(
+                isGuest: appViewModel.isGuestMode,
+                passkeys: schoolPasskeyRepository,
+                supportsPasskeys: (try? repository.currentStoredSession())?.provider == .bakalari
+            ) {
+                openSettingsAfterHighlights = true
+                isShowingHighlights = false
+            }
+            .onAppear { hasSeenHighlights = true }
+        }
         .modifier(GradeyClubLifecycle(
             accountID: appViewModel.gradeyAccount?.id,
             isAccountHubPresented: isAccountHubPresented,
-            onAccountHubClosed: { pendingSettingsDestination = nil }
+            onAccountHubClosed: {
+                pendingSettingsDestination = nil
+                pendingWebPairingPayload = nil
+            }
         ))
         .gradeyClubCelebrations(isActive: canShowClubCelebration)
         .onChange(of: christmasOverride) { refreshChristmasSeason() }
@@ -395,6 +437,7 @@ struct ContentView: View {
                     await plannerNotificationScheduler.cancelAll()
                     await vavruska.cancelNotifications()
                 }
+                isShowingHighlights = false
                 isGradeyAIPresented = false
                 plannerTarget = nil
                 isVavruskaPresented = false
@@ -613,11 +656,42 @@ struct ContentView: View {
             },
             initialDestination: pendingSettingsDestination
         )
+        .id(appViewModel.gradeyAccount?.id)
+    }
+
+    private var canPresentHighlights: Bool {
+        finishedBootstrap && ReleaseHighlights.enabled && !hasSeenHighlights
+            && scenePhase == .active && canShowClubCelebration
+            && selectedTab == .today && notificationRouter.pendingURL == nil
+            && plannerTarget == nil && !isVavruskaPresented && !isNewPlannerItemPresented
+            && pendingWebPairingPayload == nil && siriRouteError == nil
+    }
+
+    private func highlightsDismissed() {
+        defer { openSettingsAfterHighlights = false }
+        if let url = pendingHighlightsURL {
+            pendingHighlightsURL = nil
+            receiveURL(url)
+        } else if let url = notificationRouter.pendingURL {
+            Task { await handleOpenURL(url) }
+        } else if openSettingsAfterHighlights, canHandleSchoolRoutes {
+            #if os(iOS)
+            isAccountHubPresented = true
+            #else
+            openSettings()
+            #endif
+        }
     }
 
     private func receiveURL(_ url: URL) {
+        if isShowingHighlights, QRPairingPayload(url: url) != nil || GradeyClub.isClubURL(url) {
+            pendingHighlightsURL = url
+            isShowingHighlights = false
+            return
+        }
         if let pairing = QRPairingPayload(url: url) {
             #if os(iOS)
+            pendingSettingsDestination = .linkedDevices
             pendingWebPairingPayload = pairing
             isAccountHubPresented = true
             #elseif os(macOS)
@@ -658,6 +732,10 @@ struct ContentView: View {
         let requestID = UUID()
         schoolRouteRequestID = requestID
         notificationRouter.pendingURL = url
+        if isShowingHighlights {
+            isShowingHighlights = false
+            return
+        }
         if isGradeyAIPresented {
             waitingForAIDismissal = true
             isGradeyAIPresented = false
@@ -720,7 +798,7 @@ struct ContentView: View {
     /// Club celebrations wait for the main screen: not over setup, a policy
     /// update, Settings (where the Club page shows its own), Recap or AI.
     private var canShowClubCelebration: Bool {
-        canHandleSchoolRoutes && !isAccountHubPresented && recapPeriod == nil
+        canHandleSchoolRoutes && !isAccountHubPresented && recapPeriod == nil && !isShowingHighlights
             && !GradeyClubStore.shared.isClubPageVisible
     }
 

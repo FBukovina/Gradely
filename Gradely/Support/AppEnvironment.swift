@@ -297,6 +297,7 @@ import Foundation
                     username: DemoAccount.username,
                     password: DemoAccount.password
                 )
+                if arguments.contains("-uiTestingSchoolWithoutPassword") { session.bakalari = nil }
                 session.linkedAccountID = account.id
                 session.linkedAccountDisplayName = account.displayName
                 session.linkedAccountSchoolName = account.schoolName
@@ -418,6 +419,12 @@ import Foundation
             supportTipProvider: MockSupportTipService(),
             gradeyAuthClient: gradeyAuthClient,
             linkedAccountRepository: linkedAccountRepository,
+            linkedWebDeviceRepository: LinkedWebDeviceRepository(
+                client: MockLinkedWebDeviceClient(
+                    devices: arguments.contains("-uiTestingLinkedDevices") ? MockLinkedWebDeviceClient.sampleDevices : []
+                ),
+                authClient: gradeyAuthClient
+            ),
             schoolPasskeyRepository: schoolPasskeyRepository,
             historyRepository: GradeyHistoryRepository(
                 client: MockGradeyHistoryClient(response: PreviewData.gradeHistoryResponse),

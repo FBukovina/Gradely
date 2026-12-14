@@ -254,6 +254,7 @@ async function connect(
   });
   const preview = (await inspect.json()) as Record<string, any>;
   expect(preview).toMatchObject({
+    connectionKind: "connector",
     browserName: assistant.name,
     osName: verified ? "AI connector" : "Unverified AI connector",
     deviceLabel: `${assistant.name} (${assistant.host})`,
@@ -281,7 +282,11 @@ async function connect(
     }),
   });
   expect(approve.status).toBe(200);
-  const { confirmationCode } = await approve.json();
+  const { confirmationCode, device } = await approve.json();
+  const identity = { connectionKind: "connector", connectorHost: assistant.host, connectorVerified: verified };
+  expect(device).toMatchObject(identity);
+  const list = await h.app.request(ORIGIN + "/api/mobile/devices", { headers: mobile });
+  expect((await list.json()).devices).toContainEqual(expect.objectContaining({ id: device.id, ...identity }));
 
   return h.app.request(`${ORIGIN}/api/oauth/connect/complete`, {
     method: "POST",

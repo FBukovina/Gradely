@@ -250,20 +250,24 @@ export interface QRChallengeStatusResponse {
   requiresCode?: boolean;
 }
 
-export interface MobileChallengePreview {
+export interface MobileChallengePreview extends ConnectionDetails {
   challengeId: string;
   browserName: string;
   osName: string;
   deviceLabel: string;
   createdAt: string;
   expiresAt: string;
+}
+
+interface ConnectionDetails {
+  connectionKind?: "browser" | "connector" | "unknown";
   /** AI connectors only: the host the authorization code goes to. */
   connectorHost?: string;
   /** AI connectors only: true when that host belongs to an assistant Gradey knows. */
   connectorVerified?: boolean;
 }
 
-export interface LinkedWebDevice {
+export interface LinkedWebDevice extends ConnectionDetails {
   id: string;
   provider: SchoolProvider;
   studentName: string;

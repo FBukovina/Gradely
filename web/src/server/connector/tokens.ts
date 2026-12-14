@@ -458,26 +458,27 @@ export interface ConnectorIdentity {
  */
 export function connectorIdentity(clientName: string, redirectUri: string): ConnectorIdentity {
   const host = redirectHost(redirectUri);
-  const known = KNOWN_ASSISTANT_HOSTS[host];
+  const known = Object.hasOwn(KNOWN_ASSISTANT_HOSTS, host) ? KNOWN_ASSISTANT_HOSTS[host] : undefined;
   if (known) return { name: known, host, verified: true };
   const name = impersonatesKnownAssistant(clientName) ? UNVERIFIED_CONNECTOR_NAME : clientName;
   return { name, host, verified: false };
 }
 
-/**
- * The redirect host and verification of a connector challenge, for the
- * phone's approval sheet. Null for ordinary browser challenges.
- */
-export function connectorChallengeDetails(challenge: {
+/** Same fields for challenge previews, approvals and already linked devices. */
+export function connectionDetails(challenge: {
   userAgentFamily: string;
   osName: string;
   deviceLabel: string;
-}): { connectorHost: string; connectorVerified: boolean } | null {
-  if (challenge.userAgentFamily !== CONNECTOR_USER_AGENT_FAMILY) return null;
+}) {
+  if (challenge.userAgentFamily !== CONNECTOR_USER_AGENT_FAMILY) {
+    return { connectionKind: challenge.userAgentFamily && challenge.userAgentFamily !== "unknown:unknown"
+      ? "browser" as const : "unknown" as const };
+  }
   const host = /\(([^()\s]+)\)$/.exec(challenge.deviceLabel)?.[1] ?? "";
   return {
+    connectionKind: "connector" as const,
     connectorHost: host,
-    connectorVerified: challenge.osName === CONNECTOR_OS_NAME && host in KNOWN_ASSISTANT_HOSTS,
+    connectorVerified: challenge.osName === CONNECTOR_OS_NAME && Object.hasOwn(KNOWN_ASSISTANT_HOSTS, host),
   };
 }
 

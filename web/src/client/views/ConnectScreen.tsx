@@ -1,3 +1,4 @@
+import { AssistantLogo } from "../components/AssistantLogo.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { ApiError, webApi } from "../api.ts";
@@ -236,6 +237,7 @@ export function ConnectScreen() {
             </>
           ) : (
             <>
+              {client && <AssistantLogo host={client.host} verified={client.verified} size={38} />}
               <h1 className="connect-heading">{t("connect.heading", { client: clientName })}</h1>
               <p className="connect-subheading">{t("connect.subheading", { client: clientName })}</p>
               <ol className="auth-steps">

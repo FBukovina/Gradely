@@ -1,3 +1,4 @@
+import { connectionDetails } from "../_shared/web-connection.ts";
 import { timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { providerSecretKey, requireUser } from "../_shared/client.ts";
@@ -23,24 +24,6 @@ const CONFIRM_CODE_VERSION = "code-v1";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Mirrors connectorChallengeDetails in web/src/server/connector/tokens.ts:
-// the phone shows where an AI connector's authorization code goes and warns
-// when Gradey doesn't know that host.
-const CONNECTOR_USER_AGENT_FAMILY = "connector:desktop";
-const CONNECTOR_OS_NAME = "AI connector";
-const KNOWN_ASSISTANT_HOSTS = new Set(["claude.ai", "claude.com", "chatgpt.com", "chat.openai.com"]);
-
-function connectorChallengeDetails(
-  challenge: { user_agent_family?: string; os_name?: string; device_label?: string },
-): { connectorHost: string; connectorVerified: boolean } | Record<string, never> {
-  if (challenge.user_agent_family !== CONNECTOR_USER_AGENT_FAMILY) return {};
-  const host = /\(([^()\s]+)\)$/.exec(challenge.device_label ?? "")?.[1] ?? "";
-  return {
-    connectorHost: host,
-    connectorVerified: challenge.os_name === CONNECTOR_OS_NAME && KNOWN_ASSISTANT_HOSTS.has(host),
-  };
-}
-
 Deno.serve(async (req) => {
   const options = handleOptions(req);
   if (options) return options;
@@ -58,7 +41,7 @@ Deno.serve(async (req) => {
       const { data, error } = await supabase
         .from("web_sessions")
         .select(
-          "id,provider,student_name,class_name,school_name,browser_name,os_name,device_label,created_at,last_active_at,expires_at,passkey_until",
+          "id,provider,student_name,class_name,school_name,browser_name,os_name,device_label,user_agent_family,created_at,last_active_at,expires_at,passkey_until",
         )
         .eq("user_id", user.id)
         .is("revoked_at", null)
@@ -76,6 +59,7 @@ Deno.serve(async (req) => {
             className: row.class_name,
             schoolName: row.school_name,
             browserName: row.browser_name,
+            ...connectionDetails(row.user_agent_family, row.os_name, row.device_label),
             // Released app builds show osName under the browser name.
             osName: hasPasskey ? `${row.os_name} · passkey` : row.os_name,
             deviceLabel: row.device_label,
@@ -201,11 +185,11 @@ Deno.serve(async (req) => {
         return json({
           challengeId: updated.id,
           browserName: updated.browser_name,
+          ...connectionDetails(updated.user_agent_family, updated.os_name, updated.device_label),
           osName: updated.os_name,
           deviceLabel: updated.device_label,
           createdAt: updated.created_at,
           expiresAt: updated.expires_at,
-          ...connectorChallengeDetails(updated),
         });
       }
 
@@ -375,6 +359,7 @@ Deno.serve(async (req) => {
             className: sessionRow.class_name,
             schoolName: sessionRow.school_name,
             browserName: sessionRow.browser_name,
+            ...connectionDetails(sessionRow.user_agent_family, sessionRow.os_name, sessionRow.device_label),
             osName: sessionRow.os_name,
             deviceLabel: sessionRow.device_label,
             firstLoginAt: sessionRow.created_at,

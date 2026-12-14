@@ -43,7 +43,7 @@ import {
   sha256Hex,
 } from "./security.ts";
 
-import { connectorChallengeDetails } from "./connector/tokens.ts";
+import { connectionDetails } from "./connector/tokens.ts";
 
 export const QR_CHALLENGE_TTL_MS = 60_000;
 export const MAX_QR_FAILED_ATTEMPTS = 5;
@@ -412,6 +412,7 @@ export function toLinkedWebDevice(s: StoredWebSession, now: Date = new Date()): 
     className: s.className,
     schoolName: s.schoolName,
     browserName: s.browserName,
+    ...connectionDetails(s),
     // The app shows osName under the browser; the suffix tells it this browser
     // can sign back in without the phone. Same as the Supabase gateway.
     osName: passkey ? `${s.osName} · passkey` : s.osName,
@@ -893,7 +894,7 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
       deviceLabel: challenge.deviceLabel,
       createdAt: challenge.createdAt,
       expiresAt: challenge.expiresAt,
-      ...connectorChallengeDetails(challenge),
+      ...connectionDetails(challenge),
     };
   }
 
@@ -2276,7 +2277,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       deviceLabel: updated.deviceLabel,
       createdAt: updated.createdAt,
       expiresAt: updated.expiresAt,
-      ...connectorChallengeDetails(updated),
+      ...connectionDetails(updated),
     };
   }
 

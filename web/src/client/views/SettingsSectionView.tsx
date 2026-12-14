@@ -1,3 +1,4 @@
+import { AssistantLogo } from "../components/AssistantLogo.tsx";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { webApi } from "../api.ts";
 import { translate, type WebLocale } from "../../shared/i18n.ts";
@@ -885,7 +886,10 @@ export function SettingsSectionView({
                         )}
                         <div className="settings-linked-device-row">
                           <div className="settings-linked-device-top">
-                            <SettingsIcon name={devIcon} />
+                            {dev.connectionKind === "connector" ? (
+                              <AssistantLogo host={dev.connectorHost} verified={dev.connectorVerified} size={22}
+                                fallback={<SettingsIcon name="ai-chat-02" />} />
+                            ) : <SettingsIcon name={devIcon} />}
                             <div className="settings-nav-copy">
                               <div className="settings-device-title-line">
                                 <span className="settings-row-title settings-semibold">
@@ -898,7 +902,7 @@ export function SettingsSectionView({
                                 )}
                               </div>
                               <span className="settings-nav-subtitle" style={{ whiteSpace: "normal" }}>
-                                {[dev.osName, dev.schoolName || dev.studentName]
+                                {[dev.connectorHost || dev.osName, dev.schoolName || dev.studentName]
                                   .filter(Boolean)
                                   .join(" · ")}
                               </span>
@@ -913,7 +917,7 @@ export function SettingsSectionView({
                               {isRevoking ? (
                                 <Icon name="refresh-04" size={13} className="spin" />
                               ) : (
-                                <span>{t("settings.linkedDevices.revoke.button")}</span>
+                                <span>{t(dev.connectionKind === "connector" ? "settings.linkedDevices.disconnect" : "settings.linkedDevices.revoke.button")}</span>
                               )}
                             </button>
                           </div>

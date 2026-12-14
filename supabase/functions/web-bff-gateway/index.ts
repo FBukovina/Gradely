@@ -1,3 +1,4 @@
+import { connectionDetails } from "../_shared/web-connection.ts";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { toLinkedAccount, toNotificationPreferences } from "../_shared/account-settings.ts";
@@ -178,6 +179,7 @@ function toLinkedWebDevice(s: ReturnType<typeof mapSession>, nowMs: number) {
     className: s.className,
     schoolName: s.schoolName,
     browserName: s.browserName,
+    ...connectionDetails(s.userAgentFamily, s.osName, s.deviceLabel),
     // Released app builds show osName under the browser; the suffix tells them
     // this browser can sign back in without the phone.
     osName: passkey ? `${s.osName} · passkey` : s.osName,

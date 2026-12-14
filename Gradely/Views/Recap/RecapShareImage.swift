@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 enum RecapShareImage {
     static let size = CGSize(width: 360, height: 640)
 
-    static func render(_ recap: Recap, slide: RecapSlide, number: Int) -> URL? {
-        let renderer = ImageRenderer(content: RecapCanvas(recap: recap, slide: slide))
+    static func render(_ recap: Recap, slide: RecapSlide, number: Int, look: RecapLook) -> URL? {
+        let renderer = ImageRenderer(content: RecapCanvas(recap: recap, slide: slide, look: look))
         renderer.scale = 3
         renderer.proposedSize = ProposedViewSize(size)
         guard let image = renderer.cgImage else { return nil }
@@ -44,6 +44,7 @@ struct RecapCanvas: View {
 
     let recap: Recap
     let slide: RecapSlide
+    let look: RecapLook
     var segments: Segments?
 
     var body: some View {
@@ -62,7 +63,7 @@ struct RecapCanvas: View {
                         .font(.gradely(.subheadline).weight(.semibold))
                         .opacity(0.75)
                 }
-                .foregroundStyle(RecapPalette.ink)
+                .foregroundStyle(look.ink)
             }
         }
         .padding(.horizontal, Spacing.xl)
@@ -71,6 +72,7 @@ struct RecapCanvas: View {
         .frame(width: RecapShareImage.size.width, height: RecapShareImage.size.height)
         .background(RecapBackground(gradient: RecapPalette.gradient(for: slide, in: recap)))
         .clipped()
+        .environment(\.recapLook, look)
         .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
     }
@@ -78,6 +80,7 @@ struct RecapCanvas: View {
 
 /// One segment per slide, like stories: done ones full, the current one filling.
 struct RecapSegments: View {
+    @Environment(\.recapLook) private var look
     let count: Int
     let index: Int
     let fill: Double
@@ -87,10 +90,10 @@ struct RecapSegments: View {
             ForEach(0..<max(count, 1), id: \.self) { segment in
                 GeometryReader { proxy in
                     Capsule()
-                        .fill(RecapPalette.ink.opacity(0.2))
+                        .fill(look.ink.opacity(0.2))
                         .overlay(alignment: .leading) {
                             Capsule()
-                                .fill(RecapPalette.ink.opacity(0.85))
+                                .fill(look.ink.opacity(0.85))
                                 .frame(width: proxy.size.width * amount(for: segment))
                         }
                 }

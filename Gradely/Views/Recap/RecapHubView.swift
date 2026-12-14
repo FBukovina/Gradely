@@ -28,11 +28,20 @@ private extension View {
     /// place the app fills a surface, so it's set apart from everything else.
     func recapTile(_ period: RecapPeriod, padding: CGFloat = Spacing.lg) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        let look = RecapLook.current
         return self
-            .foregroundStyle(RecapPalette.ink)
+            .foregroundStyle(look.ink)
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RecapPalette.tile(for: period), in: shape)
+            .background {
+                if look.mesh != nil {
+                    RecapBackground(gradient: RecapPalette.cover)
+                        .environment(\.recapLook, look)
+                        .clipShape(shape)
+                } else {
+                    shape.fill(RecapPalette.tile(for: period))
+                }
+            }
             .contentShape(shape)
     }
 }
@@ -69,6 +78,9 @@ struct RecapHubView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.xl) {
+                if GradeyClubStore.shared.isFifty {
+                    CustomRecapPanel(store: store) { openRecap?($0) }
+                }
                 if let latest = store.periods.first {
                     featuredTile(latest)
 
@@ -84,7 +96,7 @@ struct RecapHubView: View {
                             }
                         }
                     }
-                } else {
+                } else if !GradeyClubStore.shared.isFifty {
                     Text(verbatim: AppL10n.string("recap.hub.empty"))
                         .font(.gradely(.subheadline))
                         .foregroundStyle(.secondary)
@@ -131,9 +143,9 @@ struct RecapHubView: View {
                     }
                     GradelyIcon("play", size: 18)
                         .dynamicTypeSize(.large)
-                        .foregroundStyle(RecapPalette.tile(for: period))
+                        .foregroundStyle(RecapLook.current.mesh?.first ?? RecapPalette.tile(for: period))
                         .frame(width: 44, height: 44)
-                        .background(RecapPalette.ink, in: Circle())
+                        .background(RecapLook.current.ink, in: Circle())
                         .accessibilityHidden(true)
                 }
             }
@@ -194,6 +206,11 @@ struct MarksRecapRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marksRecapRow")
+        } else if !PreviewData.hidesRecapEntry, GradeyClubStore.shared.isFifty {
+            NavigationLink(value: MarksRoute.recap) {
+                RecapLogo(size: 20)
+            }
+            .accessibilityIdentifier("marksRecapRow")
         }
     }
 }
@@ -234,7 +251,7 @@ struct TodayRecapRow: View {
                 } label: {
                     GradelyIcon("cancel-01", size: 16)
                         .dynamicTypeSize(.medium)
-                        .foregroundStyle(RecapPalette.ink.opacity(0.7))
+                        .foregroundStyle(RecapLook.current.ink.opacity(0.7))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }

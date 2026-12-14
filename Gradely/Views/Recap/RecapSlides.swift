@@ -11,25 +11,24 @@ enum RecapPalette {
     /// Gradey's own bright teal and green, whatever the season.
     static let mint = Color(.sRGB, red: 0.102, green: 1.0, blue: 0.745)
     static let spring = Color(.sRGB, red: 0.122, green: 0.976, blue: 0.549)
+    /// The two ends of the standard app icon's diagonal gradient.
+    static let iconMint = Color(.sRGB, red: 0.518, green: 1.0, blue: 0.753)
+    static let iconGreen = Color(.sRGB, red: 0.004, green: 0.996, blue: 0.435)
     static let emerald = Color(.sRGB, red: 0.239, green: 0.863, blue: 0.592)
     static let teal = Color(.sRGB, red: 0.235, green: 0.812, blue: 0.812)
-    static let sky = Color(.sRGB, red: 0.486, green: 0.784, blue: 1.0)
-    static let lime = Color(.sRGB, red: 0.776, green: 0.953, blue: 0.420)
-    static let amber = Color(.sRGB, red: 1.0, green: 0.757, blue: 0.271)
-    static let rose = Color(.sRGB, red: 1.0, green: 0.561, blue: 0.639)
-    static let lilac = Color(.sRGB, red: 0.725, green: 0.651, blue: 1.0)
+    static let aqua = Color(.sRGB, red: 0.400, green: 0.965, blue: 0.925)
+    static let cover = RecapGradient(iconMint, mint, iconGreen)
 
-    /// A recap's own colour: its tile in the list and the accent of its
-    /// first slide. Gradey Club members get the Club colours instead.
+    /// The period's tile and the text on its opening and closing bands.
     static func tile(for period: RecapPeriod) -> Color {
         if GradeyClubStore.shared.isMember {
             return clubTile(for: period)
         }
         return switch period.kind {
-        case .month: [teal, lime, rose, amber, lilac][period.number % 5]
+        case .month: [teal, spring, aqua, emerald, iconMint][period.number % 5]
         case .quarter: emerald
-        case .semester: lilac
-        case .calendarYear: amber
+        case .semester: mint
+        case .calendarYear, .custom: iconGreen
         }
     }
 
@@ -39,37 +38,35 @@ enum RecapPalette {
         let others = ClubTheme.allCases.filter { $0 != own }
         switch period.kind {
         case .month: return ([own] + others)[period.number % ClubTheme.allCases.count].recapTile
-        case .quarter, .calendarYear: return own.recapTile
+        case .quarter, .calendarYear, .custom: return own.recapTile
         case .semester: return (others.first ?? own).recapTile
         }
     }
 
-    /// The first and the last slide are Gradey's teal with the recap's own
-    /// colour; every slide between has a blend of its own.
     static func gradient(for slide: RecapSlide, in recap: Recap) -> RecapGradient {
         switch slide {
-        case .intro: RecapGradient(mint, tile(for: recap.period), spring)
-        case .summary: RecapGradient(spring, sky, tile(for: recap.period))
-        case .marks: RecapGradient(sky, lilac, teal)
-        case .average: RecapGradient(band(GradeMath.band(for: recap.average)), teal, mint)
-        case .topSubject: RecapGradient(lilac, rose, amber)
-        case .toughestSubject: RecapGradient(amber, rose, lime)
-        case .moments: RecapGradient(teal, lime, sky)
-        case .absence: RecapGradient(rose, amber, lilac)
-        case .school: RecapGradient(sky, mint, lime)
-        case .timetable: RecapGradient(lime, teal, amber)
-        case .personality: RecapGradient(lilac, sky, rose)
-        case .reportCard: RecapGradient(spring, lime, teal)
-        case .lastYear: RecapGradient(sky, lilac, mint)
+        case .intro: cover
+        case .marks: RecapGradient(teal, aqua, mint)
+        case .average: RecapGradient(band(GradeMath.band(for: recap.average)), iconMint, mint)
+        case .topSubject: RecapGradient(spring, iconGreen, iconMint)
+        case .toughestSubject: RecapGradient(aqua, teal, emerald)
+        case .moments: RecapGradient(mint, iconMint, spring)
+        case .absence: RecapGradient(emerald, mint, teal)
+        case .school: RecapGradient(iconMint, spring, teal)
+        case .timetable: RecapGradient(teal, aqua, spring)
+        case .personality: RecapGradient(mint, teal, iconMint)
+        case .reportCard: RecapGradient(iconGreen, mint, emerald)
+        case .lastYear: RecapGradient(aqua, emerald, iconMint)
+        case .summary: RecapGradient(mint, iconMint, iconGreen)
         }
     }
 
     static func band(_ band: GradeBand) -> Color {
         switch band {
-        case .excellent: lime
-        case .good, .neutral: teal
-        case .average: amber
-        case .poor: rose
+        case .excellent: iconGreen
+        case .good, .neutral: spring
+        case .average: emerald
+        case .poor: teal
         }
     }
 }
@@ -95,6 +92,14 @@ enum RecapText {
             return String(format: RecapText.localized("recap.period.quarter.\(period.number)"), schoolYear(period.year))
         case .semester:
             return ReportCardText.term(ReportCardPeriod(startYear: period.year, semester: period.number))
+        case .custom:
+            let formatter = DateIntervalFormatter()
+            formatter.locale = AppLanguageOverride.locale
+            formatter.timeZone = Homework.timeZone
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            let last = RecapCalendar.calendar.date(byAdding: .day, value: -1, to: period.end) ?? period.start
+            return formatter.string(from: period.start, to: last)
         case .calendarYear:
             return String(format: AppL10n.string("recap.period.year"), String(period.year))
         }
@@ -112,7 +117,7 @@ enum RecapText {
                 .replacingOccurrences(of: schoolYear(period.year), with: "")
                 .trimmingCharacters(in: .whitespaces)
             return keepingOrdinal(short)
-        case .calendarYear:
+        case .calendarYear, .custom:
             return title(period)
         }
     }
@@ -127,6 +132,8 @@ enum RecapText {
             return keepingOrdinal(RecapText.localized("recap.intro.quarter.\(period.number)"))
         case .semester:
             return keepingOrdinal(RecapText.localized("recap.intro.semester.\(period.number)"))
+        case .custom:
+            return AppL10n.string("recap.custom.headline")
         case .calendarYear:
             return String(format: AppL10n.string("recap.intro.year"), String(period.year))
         }
@@ -220,7 +227,7 @@ enum RecapText {
         localized("recap.marks.bestWeekday.\(day.weekday)")
     }
 
-    /// "Jan Novák · 24 hodin".
+    /// "Matematika · 24 hodin".
     static func lessons(_ name: String, _ count: Int) -> String {
         name + " · " + plural("recap.school.lessons", count)
     }
@@ -256,7 +263,8 @@ struct RecapSlideView: View {
     let recap: Recap
     let slide: RecapSlide
 
-    private let ink = RecapPalette.ink
+    @Environment(\.recapLook) private var look
+    private var ink: Color { look.ink }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
@@ -267,12 +275,18 @@ struct RecapSlideView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var tint: Color { RecapPalette.gradient(for: slide, in: recap).lead }
+    private var tint: Color {
+        switch slide {
+        case .intro, .summary: RecapPalette.tile(for: recap.period)
+        default: RecapPalette.gradient(for: slide, in: recap).lead
+        }
+    }
 
     @ViewBuilder
     private var content: some View {
         switch slide {
-        case .intro: intro
+        case .intro:
+            if look.mesh != nil { gradientCover } else { intro }
         case .marks: marks
         case .average: average
         case .topSubject: topSubjects
@@ -289,6 +303,40 @@ struct RecapSlideView: View {
     }
 
     // MARK: Slides
+
+    /// The rewind mark and the title stand alone on the member's gradient.
+    /// No account details or invitation code are included in a shared cover.
+    private var gradientCover: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            RecapLogo(size: 24, showsGradey: true)
+                .accessibilityAddTraits(.isHeader)
+                .recapReveal(0)
+            Spacer(minLength: Spacing.sm)
+            RecapMark()
+                .frame(maxWidth: .infinity, maxHeight: 224)
+                .opacity(0.19)
+                .accessibilityHidden(true)
+                .recapReveal(0.12, distance: 18)
+            Spacer(minLength: Spacing.sm)
+            Text(verbatim: RecapText.headline(recap.period))
+                .font(.gradely(size: 62, weight: .bold, relativeTo: .largeTitle))
+                .lineLimit(3)
+                .minimumScaleFactor(0.45)
+                .layoutPriority(1)
+                .recapReveal(0.26)
+            Rectangle().frame(height: 1).opacity(0.4).recapReveal(0.45, distance: 0)
+            Text(verbatim: RecapText.title(recap.period))
+                .font(.gradely(.title3).weight(.semibold))
+                .recapReveal(0.55)
+            if recap.isOngoing {
+                note(AppL10n.string("recap.intro.ongoing")).recapReveal(0.65)
+            }
+            if recap.springFromReportCard {
+                note(AppL10n.string("recap.intro.springFromReportCard")).recapReveal(0.65)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
 
     private var intro: some View {
         Group {
@@ -554,10 +602,8 @@ struct RecapSlideView: View {
             RecapMarquee(text: RecapText.hours(school.hours) + "   ·   " + RecapText.noun("recap.school.noun", count: school.hours), tint: tint, angle: 4)
                 .recapReveal(0.6, distance: 0)
             VStack(alignment: .leading, spacing: Spacing.md) {
-                if let teacher = school.topTeacher {
-                    factRow(title: AppL10n.string("recap.school.teacher"), value: RecapText.lessons(teacher, school.topTeacherLessons))
-                        .recapReveal(0.9)
-                }
+                factRow(title: AppL10n.string("recap.school.daysWithLessons"), value: school.daysWithLessons.formatted())
+                    .recapReveal(0.9)
                 if let subject = school.topSubject {
                     factRow(title: AppL10n.string("recap.school.subject"), value: RecapText.lessons(subject, school.topSubjectLessons))
                         .recapReveal(1.1)
@@ -691,6 +737,9 @@ struct RecapSlideView: View {
                       alignment: .leading, spacing: Spacing.xl) {
                 ForEach(Array(summaryTiles.enumerated()), id: \.element.id) { offset, tile in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
+                        if look.mesh != nil {
+                            Rectangle().frame(height: 1).opacity(0.35).padding(.bottom, Spacing.xs)
+                        }
                         Text(verbatim: tile.title)
                             .font(.gradely(.subheadline).weight(.semibold))
                             .opacity(0.7)
@@ -702,8 +751,10 @@ struct RecapSlideView: View {
                     .recapReveal(0.35 + Double(offset) * 0.12)
                 }
             }
-            RecapMarquee(text: "Gradey Recap   ·   " + RecapText.shortTitle(recap.period), tint: tint, angle: -4)
-                .recapReveal(1.2, distance: 0)
+            if look.mesh == nil {
+                RecapMarquee(text: "Gradey Recap   ·   " + RecapText.shortTitle(recap.period), tint: tint, angle: -4)
+                    .recapReveal(1.2, distance: 0)
+            }
             Spacer(minLength: Spacing.md)
         }
     }

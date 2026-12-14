@@ -1,4 +1,4 @@
-import { receivesClubPush } from "../_shared/club-delivery.ts";
+import { clubLevelCount, receivesClubPush } from "../_shared/club-delivery.ts";
 import { adminClient, providerSecretKey } from "../_shared/client.ts";
 import { errorResponse, handleOptions, json, secretsMatch } from "../_shared/http.ts";
 import { apnsReason, sendAPNSAlert } from "../_shared/apns.ts";
@@ -29,6 +29,7 @@ interface DeviceRow {
   environment: string;
   token_secret_id: string;
   supports_club: boolean;
+  club_level_count: number;
 }
 
 Deno.serve(async (req) => {
@@ -76,7 +77,7 @@ Deno.serve(async (req) => {
 
     const { data: deviceRows, error: deviceError } = await supabase
       .from("device_push_tokens")
-      .select("id,user_id,environment,token_secret_id,supports_club")
+      .select("id,user_id,environment,token_secret_id,supports_club,club_level_count")
       .in("user_id", userIDs)
       .in("platform", ["ios", "macos"])
       .is("invalidated_at", null);
@@ -89,7 +90,11 @@ Deno.serve(async (req) => {
     }
 
     for (const notification of notifications) {
-      const payload = clubPushPayload(notification);
+      const payloads = {
+        3: clubPushPayload(notification),
+        6: clubPushPayload(notification, 6),
+        7: clubPushPayload(notification, 7),
+      };
       const preference = preferences.get(notification.user_id);
       const wanted = clubPushPreference(notification.kind) === "drops"
         ? preference?.drop_notifications === true
@@ -99,7 +104,7 @@ Deno.serve(async (req) => {
       const devices = allDevices.filter((device) => receivesClubPush(device, launched, debug));
 
       let skipReason: string | null = null;
-      if (!payload) skipReason = "unknown_kind";
+      if (!payloads[3]) skipReason = "unknown_kind";
       else if (allDevices.length > 0 && !devices.length) skipReason = "not_launched";
       else if (!wanted) skipReason = "turned_off";
       else if (devices.length === 0) skipReason = "no_devices";
@@ -118,7 +123,7 @@ Deno.serve(async (req) => {
           const response = await sendAPNSAlert({
             token,
             environment: device.environment,
-            payload,
+            payload: payloads[clubLevelCount(device.supports_club, device.club_level_count)],
             apnsID: notification.id,
             collapseID: `gradey-club-${notification.id}`,
           });

@@ -66,6 +66,8 @@ struct GradeyClubStatus: Codable, Equatable, Sendable {
     /// The server's clock when it answered, so a drop's month doesn't
     /// depend on the device's clock.
     var serverTime: Date? = nil
+    /// Never cache a bearer code in the offline Club status.
+    var giftUsed: Bool? = nil
 
     /// Incoming invitations unlock membership but never count as outbound invites.
     var nextRewardDate: Date? {
@@ -100,6 +102,9 @@ enum GradeyClubRedeemError: String, Error, Equatable, Sendable {
     case noProfile = "no_profile"
     case notMember = "not_member"
     case dropClosed = "drop_closed"
+    case invalidGift = "invalid_gift"
+    case giftUsed = "gift_used"
+    case giftLocked = "gift_locked"
 
     var localizedMessage: String {
         switch self {
@@ -111,6 +116,9 @@ enum GradeyClubRedeemError: String, Error, Equatable, Sendable {
         case .schoolAlreadyUsed: AppL10n.string("club.redeem.error.schoolAlreadyUsed")
         case .noProfile: AppL10n.string("gradey.account.error.requestFailed")
         case .notMember: AppL10n.string("club.drop.error.notMember")
+        case .invalidGift: AppL10n.string("club.gift.invalid")
+        case .giftUsed: AppL10n.string("club.gift.used")
+        case .giftLocked: AppL10n.string("club.gift.locked")
         case .dropClosed: AppL10n.string("club.drop.error.closed")
         }
     }
@@ -122,6 +130,8 @@ enum GradeyClubRedeemError: String, Error, Equatable, Sendable {
 }
 
 protocol GradeyClubClient: Sendable {
+    func issueGift(gradeySession: GradeyAuthSession) async throws -> String
+    func claimGift(code: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
     func status(gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
     func redeem(code: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
     func claimDrop(id: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus
@@ -156,6 +166,17 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
         return try await send(body, gradeySession: gradeySession)
     }
 
+    private struct Gift: Decodable { let giftCode: String }
+
+    func issueGift(gradeySession: GradeyAuthSession) async throws -> String {
+        let gift: Gift = try await send(["action": .text("issue_gift")], gradeySession: gradeySession)
+        return gift.giftCode
+    }
+
+    func claimGift(code: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        try await send(["action": "claim_gift", "code": code], gradeySession: gradeySession)
+    }
+
     private func send(_ body: [String: String], gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
         try await send(body.mapValues(ClubRequestValue.text), gradeySession: gradeySession)
     }
@@ -175,7 +196,7 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
         }
     }
 
-    private func send(_ body: [String: ClubRequestValue], gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+    private func send<Response: Decodable>(_ body: [String: ClubRequestValue], gradeySession: GradeyAuthSession) async throws -> Response {
         guard let configuration else { throw GradeyAuthError.notConfigured }
         var request = URLRequest(url: configuration.url.appending(path: "functions/v1/club-referrals"))
         request.httpMethod = "POST"
@@ -197,7 +218,7 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw GradeyAuthError.server(AppL10n.string("gradey.account.error.requestFailed"))
         }
-        return try Self.decoder.decode(GradeyClubStatus.self, from: data)
+        return try Self.decoder.decode(Response.self, from: data)
     }
 
     private struct Refusal: Decodable {
@@ -234,6 +255,26 @@ struct SupabaseGradeyClubClient: GradeyClubClient {
 final class MockGradeyClubClient: GradeyClubClient, @unchecked Sendable {
     private let lock = NSLock()
     private var current: GradeyClubStatus
+    private static let demoGift = "G50-1234567890ABCDEF1234567890ABCDEF"
+
+    func issueGift(gradeySession: GradeyAuthSession) async throws -> String {
+        try lock.withLock {
+            guard current.level >= GradeyClub.fiftyLevel else { throw GradeyClubRedeemError.giftLocked }
+            return Self.demoGift
+        }
+    }
+
+    func claimGift(code: String, gradeySession: GradeyAuthSession) async throws -> GradeyClubStatus {
+        try lock.withLock {
+            guard code == Self.demoGift else { throw GradeyClubRedeemError.invalidGift }
+            guard !current.isMember, current.joinedViaInvite == nil else { throw GradeyClubRedeemError.alreadyJoined }
+            current.joinedViaInvite = GradeyClubReferral(status: .qualified, joinedAt: .now, rewardsAt: .now)
+            current.member = GradeyClubMember(number: 129, since: .now, founding: false)
+            current.canRedeem = false
+            current.redeemUntil = nil
+            return current
+        }
+    }
 
     init(qualifiedInvites: Int? = nil, pendingInvites: Int? = nil, now: Date = .now) {
         let arguments = UserDefaults.standard

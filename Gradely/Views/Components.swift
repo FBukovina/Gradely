@@ -587,6 +587,8 @@ struct PlainSectionTitle: View {
 
 /// Full-width gradient CTA used for the primary action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
+    var showsGlow = true
+
     @Environment(\.isEnabled) private var isEnabled
 
     #if os(macOS)
@@ -608,7 +610,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.vertical, verticalPadding)
             .background(Brand.gradient, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .shadow(
-                color: Brand.primary.opacity(isEnabled ? glowOpacity : 0),
+                color: Brand.primary.opacity(isEnabled && showsGlow ? glowOpacity : 0),
                 radius: 16,
                 x: 0,
                 y: 8

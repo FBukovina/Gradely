@@ -42,9 +42,9 @@ enum RecapBuilder {
 
         let subjects = subjectStats(numeric, semesters: semesters, from: period.start, to: end)
         let average = mean(subjects.map(\.average))
-        // Outside a month a subject needs three marks to rank, so a single
+        // Outside monthly and custom recaps a subject needs three marks to rank, so a single
         // lucky 1 in a rarely marked subject doesn't top a whole semester.
-        let minimumMarks = period.kind == .month ? 2 : 3
+        let minimumMarks = period.kind == .month || period.kind == .custom ? 2 : 3
         let ranked = subjects.filter { $0.markCount >= minimumMarks }.sorted {
             $0.average != $1.average ? $0.average < $1.average : $0.markCount > $1.markCount
         }
@@ -188,7 +188,7 @@ enum RecapBuilder {
                 : ReportCardPeriod(startYear: period.year, semester: 1)
             return input.reportCards.first { $0.matches(previous) }?.average
                 .map { RecapComparison(basis: .previousReportCard, average: $0) }
-        case .calendarYear:
+        case .calendarYear, .custom:
             return nil
         }
     }
@@ -381,20 +381,18 @@ enum RecapBuilder {
     /// Lessons that took place, minus the ones missed, as hours of school.
     private static func school(_ weeks: [TimetableWeek], from start: Date, to end: Date, absentLessons: Int) -> RecapSchool? {
         let calendar = RecapCalendar.calendar
-        var seenDays: Set<String> = []
+        var daysWithLessons: Set<String> = []
         var minutes = 0, lessons = 0
-        var byTeacher: [String: Int] = [:], bySubject: [String: Int] = [:]
+        var bySubject: [String: Int] = [:]
         var longest: (date: Date, count: Int)?
         for week in weeks {
             for day in week.days where day.dayType == .workDay {
-                guard let date = day.date, date >= start, date < end, seenDays.insert(day.id).inserted else { continue }
+                guard let date = day.date, date >= start, date < end else { continue }
                 let held = day.lessons.filter { $0.subjectName != nil && !$0.isCanceled }
+                guard !held.isEmpty, daysWithLessons.insert(day.id).inserted else { continue }
                 for lesson in held {
                     lessons += 1
                     minutes += lessonMinutes(lesson.hour)
-                    if let teacher = lesson.teacherName?.trimmingCharacters(in: .whitespaces), !teacher.isEmpty {
-                        byTeacher[teacher, default: 0] += 1
-                    }
                     if let subject = lesson.subjectName?.trimmingCharacters(in: .whitespaces), !subject.isEmpty {
                         bySubject[subject, default: 0] += 1
                     }
@@ -406,15 +404,12 @@ enum RecapBuilder {
         }
         guard lessons > 0 else { return nil }
         let missed = min(absentLessons, lessons) * minutes / lessons
-        let mostOf: ([String: Int]) -> (String, Int)? = { counts in
-            counts.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }.map { ($0.key, $0.value) }
-        }
-        let teacher = mostOf(byTeacher), subject = mostOf(bySubject)
+        let subject = bySubject.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }
         return RecapSchool(
             hours: Int((Double(minutes - missed) / 60).rounded()),
-            topTeacher: teacher?.0, topTeacherLessons: teacher?.1 ?? 0,
+            daysWithLessons: daysWithLessons.count,
             longestDay: longest?.date, longestDayLessons: longest?.count ?? 0,
-            topSubject: subject?.0, topSubjectLessons: subject?.1 ?? 0
+            topSubject: subject?.key, topSubjectLessons: subject?.value ?? 0
         )
     }
 

@@ -1,130 +1,303 @@
+import CoreTransferable
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A 1080 × 1920 PNG for an Instagram story: the member card, the invite
-/// code and a QR code of the invite link. No name and no school, like the
-/// Recap images.
-enum GradeyClubShareImage {
-    static let size = CGSize(width: 360, height: 640)
+enum ClubStoryStyle: Hashable {
+    case gradient(ClubAppIcon)
+    case obsidian
 
-    @MainActor
-    static func render(_ model: GradeyClubCardModel) -> URL? {
-        let renderer = ImageRenderer(content: GradeyClubStoryCanvas(model: model))
+    var title: String {
+        switch self {
+        case .gradient(let icon): icon.localizedTitle
+        case .obsidian: AppL10n.string("club.design.obsidian")
+        }
+    }
+
+    var look: RecapLook {
+        switch self {
+        case .gradient(let icon): RecapLook.gradient(for: icon)
+        case .obsidian: RecapLook(dark: true)
+        }
+    }
+
+    @ViewBuilder var swatch: some View {
+        switch self {
+        case .gradient:
+            RecapBackground(gradient: RecapPalette.cover)
+                .environment(\.recapLook, look)
+        case .obsidian:
+            ClubObsidian(placement: .swatch)
+        }
+    }
+}
+
+/// A snapshot of the public invitation. No school, name, or member number.
+struct GradeyClubInvitation: Equatable {
+    let code: String
+    let url: URL
+    let level: Int
+    private(set) var style: ClubStoryStyle
+
+    var availableStyles: [ClubStoryStyle] {
+        guard level > 0 else { return [] }
+        var options = ClubAppIcon.gradients.map(ClubStoryStyle.gradient)
+        if level >= ClubCardDesign.obsidian.requiredLevel { options.insert(.obsidian, at: 0) }
+        return options
+    }
+
+    mutating func select(_ choice: ClubStoryStyle) {
+        guard availableStyles.contains(choice) else { return }
+        style = choice
+    }
+
+    init?(model: GradeyClubCardModel, icon: ClubAppIcon?) {
+        guard let code = model.code, let url = model.inviteURL else { return nil }
+        self.code = code
+        self.url = url
+        self.level = model.isMember ? model.level : 0
+        if model.design == .obsidian, level >= ClubCardDesign.obsidian.requiredLevel {
+            style = .obsidian
+        } else if let icon, icon.isGradient, model.isMember {
+            style = .gradient(icon)
+        } else if !model.isMember {
+            style = .gradient(.tide)
+        } else {
+            switch model.colour {
+            case .midnight: style = .gradient(.aurora)
+            case .violet: style = .gradient(.dusk)
+            case .pink: style = .gradient(.sorbet)
+            case .gold: style = .gradient(.onyx)
+            }
+        }
+    }
+}
+
+/// Share exactly the PNG shown in the preview, without writing the code to a
+/// shared temporary filename that a later export could overwrite.
+struct GradeyClubShareImage: Transferable {
+    let png: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { $0.png }
+            .suggestedFileName("Gradey Club.png")
+    }
+
+    @MainActor static func render(_ invite: GradeyClubInvitation) -> CGImage? {
+        let renderer = ImageRenderer(content: GradeyClubStoryCanvas(invite: invite))
         renderer.scale = 3
-        renderer.proposedSize = ProposedViewSize(size)
-        guard let image = renderer.cgImage else { return nil }
+        renderer.proposedSize = ProposedViewSize(width: 360, height: 640)
+        return renderer.cgImage
+    }
 
-        let folder = FileManager.default.temporaryDirectory
-            .appending(path: "Gradey Club", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: "Gradey Club.png")
-        try? FileManager.default.removeItem(at: url)
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+    init?(_ image: CGImage) {
+        let bytes = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 1, nil) else {
             return nil
         }
         CGImageDestinationAddImage(destination, image, nil)
-        return CGImageDestinationFinalize(destination) ? url : nil
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        png = bytes as Data
     }
 }
 
 private struct GradeyClubStoryCanvas: View {
-    let model: GradeyClubCardModel
+    let invite: GradeyClubInvitation
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GradeyClubWordmark(size: 20)
-                .padding(.top, 52)
-
-            Spacer(minLength: 24)
-
-            Text("club.story.headline")
-                .font(.gradely(size: 34, weight: .bold))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 20)
-
-            GradeyClubCard(model: model, canFlip: false)
-                .overlay {
-                    // The card sits on the same colour, so it gets an edge.
-                    RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .strokeBorder(RecapPalette.ink.opacity(0.85), lineWidth: 2)
-                }
-
-            Spacer(minLength: 24)
-
-            HStack(alignment: .center, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("club.story.code")
-                        .font(.gradely(size: 14, weight: .semibold))
-                        .opacity(0.75)
-                    Text(verbatim: model.code ?? "")
-                        .font(.gradely(size: 36, weight: .bold))
-                        .kerning(4)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text("club.story.how")
-                        .font(.gradely(size: 13, weight: .medium))
-                        .opacity(0.75)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                if let url = model.inviteURL {
-                    GradeyClubQRCode(text: url.absoluteString)
-                        .frame(width: 104, height: 104)
+        let look = invite.style.look
+        VStack(spacing: 0) {
+            HStack {
+                GradeyClubWordmark(size: 19)
+                Spacer()
+                if invite.level > 0 {
+                    Text(verbatim: GradeyClub.levelName(invite.level).uppercased())
+                        .font(.gradely(size: 13, weight: .bold))
+                        .kerning(1.6)
                 }
             }
-            .padding(.bottom, 44)
+            .padding(.horizontal, 28)
+            .padding(.top, 76)
+
+            Spacer()
+
+            Text("club.story.code")
+                .font(.gradely(size: 14, weight: .semibold))
+                .textCase(.uppercase)
+                .kerning(2)
+            Text(verbatim: invite.code)
+                .font(.gradely(size: 65, weight: .bold))
+                .kerning(2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 16)
+
+            GradeyClubQRCode(text: invite.url.absoluteString)
+                .foregroundStyle(.black)
+                .frame(width: 96, height: 96)
+                .padding(16)
+                .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.top, 18)
+            Text("club.story.how")
+                .font(.gradely(size: 14, weight: .medium))
+                .multilineTextAlignment(.center)
+                .lineSpacing(2)
+                .frame(width: 270)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 16)
+                .padding(.bottom, 92)
         }
-        .padding(.horizontal, 28)
-        .frame(width: GradeyClubShareImage.size.width, height: GradeyClubShareImage.size.height)
-        .foregroundStyle(RecapPalette.ink)
-        .background(storyColour)
+        .frame(width: 360, height: 640)
+        .foregroundStyle(look.ink)
+        .background {
+            if invite.style == .obsidian {
+                ClubObsidian(placement: .story)
+            } else {
+                RecapBackground(gradient: RecapPalette.cover)
+                    .environment(\.recapLook, look)
+                    .overlay(alignment: .top) {
+                        StoryRibbon(ink: look.ink)
+                            .frame(height: 165)
+                            .padding(.top, 111)
+                    }
+            }
+        }
+        .clipped()
         .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
     }
+}
 
-    /// The card keeps the member's colour; the story is the next one along,
-    /// so the card stands out.
-    private var storyColour: Color {
-        let all = ClubTheme.allCases
-        let index = all.firstIndex(of: model.colour) ?? 0
-        return all[(index + 1) % all.count].recapTile
+/// A single continuous sweep between the wordmark and the code.
+private struct StoryRibbon: View {
+    let ink: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let shading = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [ink.opacity(0.13), ink.opacity(0.65), ink.opacity(0.13)]),
+                startPoint: .zero, endPoint: CGPoint(x: w, y: h)
+            )
+            for i in 0..<38 {
+                let t = CGFloat(i) / 37
+                var path = Path()
+                path.move(to: CGPoint(x: -2, y: h * (0.32 + t * 0.57)))
+                path.addCurve(to: CGPoint(x: w + 2, y: h * (0.08 + t * 0.66)),
+                              control1: CGPoint(x: w * 0.54, y: h * (1.51 - t * 1.94)),
+                              control2: CGPoint(x: w * 0.46, y: h * (-0.55 + t * 2.08)))
+                context.stroke(path, with: shading, lineWidth: 0.72)
+            }
+        }
     }
 }
 
-/// Shares the story image, rendered when the button is tapped.
 struct GradeyClubStoryShareButton: View {
     let model: GradeyClubCardModel
-
-    @State private var imageURL: URL?
+    let icon: ClubAppIcon?
+    @State private var showingPreview = false
 
     var body: some View {
-        Group {
-            if let imageURL {
-                ShareLink(item: imageURL) {
-                    label
+        if let invite = GradeyClubInvitation(model: model, icon: icon) {
+            Button { showingPreview = true } label: {
+                GradelyLabel("club.invite.story", systemImage: "instagram")
+                    .font(.gradely(.subheadline).weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(Brand.primary)
+            .accessibilityIdentifier("gradeyClubStoryButton")
+            .sheet(isPresented: $showingPreview) {
+                ClubInvitationPreview(invite: invite)
+            }
+        }
+    }
+}
+
+private struct ClubInvitationPreview: View {
+    let invite: GradeyClubInvitation
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection: ClubStoryStyle?
+    @State private var rendered: (invite: GradeyClubInvitation, image: Image, file: GradeyClubShareImage)?
+    @State private var failed = false
+
+    private var current: GradeyClubInvitation {
+        var result = invite
+        if let selection { result.select(selection) }
+        return result
+    }
+
+    private func swatches(_ snapshot: GradeyClubInvitation) -> some View {
+        HStack(spacing: 2) {
+            ForEach(snapshot.availableStyles, id: \.self) { style in
+                let active = snapshot.style == style
+                Button { selection = style } label: {
+                    style.swatch
+                        .frame(width: 32, height: 32)
+                        .clipShape(Circle())
+                        .overlay {
+                            if active { Circle().strokeBorder(Color.primary, lineWidth: 2).padding(-4) }
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-            } else {
-                Button {
-                    imageURL = GradeyClubShareImage.render(model)
-                } label: {
-                    label
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: style.title))
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+    }
+
+    var body: some View {
+        let snapshot = current
+        NavigationStack {
+            VStack(spacing: 16) {
+                if let rendered, rendered.invite == snapshot {
+                    rendered.image
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .accessibilityLabel(Text(verbatim: "Gradey Club · " + snapshot.code + " · " + snapshot.style.title))
+                } else if failed {
+                    Text("club.story.failed")
+                } else {
+                    ProgressView()
+                }
+                if invite.level > 0 {
+                    ViewThatFits(in: .horizontal) {
+                        swatches(snapshot).fixedSize(horizontal: true, vertical: false)
+                        ScrollView(.horizontal, showsIndicators: false) { swatches(snapshot) }
+                            .frame(height: 48)
+                    }
+                }
+            }
+            .padding(16)
+            .navigationTitle("club.invite.story")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(Text("club.story.close"))
+                }
+                if let rendered, rendered.invite == snapshot {
+                    ToolbarItem(placement: .confirmationAction) {
+                        ShareLink(item: rendered.file, preview: SharePreview("Gradey Club", image: rendered.image)) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel(Text("club.invite.story"))
+                        .accessibilityIdentifier("gradeyClubSharePNG")
+                    }
                 }
             }
         }
-        .buttonStyle(.bordered)
-        .tint(Brand.primary)
-        .onChange(of: model) { imageURL = nil }
-        .task(id: model) {
-            imageURL = GradeyClubShareImage.render(model)
+        .task(id: snapshot) {
+            failed = false
+            guard let cg = GradeyClubShareImage.render(snapshot), let file = GradeyClubShareImage(cg) else {
+                failed = true
+                return
+            }
+            rendered = (snapshot, Image(decorative: cg, scale: 3), file)
         }
-        .accessibilityIdentifier("gradeyClubStoryButton")
-    }
-
-    private var label: some View {
-        GradelyLabel("club.invite.story", systemImage: "instagram")
-            .font(.gradely(.subheadline).weight(.semibold))
-            .frame(maxWidth: .infinity)
     }
 }

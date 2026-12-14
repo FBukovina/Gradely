@@ -128,14 +128,171 @@ private struct CardFlip<Front: View, Back: View>: View, Animatable {
 
 /// Only the decoration changes. The card number and perks come from the server.
 enum ClubCardDesign: String, CaseIterable {
-    case orbit, ribbon, prism
+    case orbit, ribbon, prism, halo, eclipse, spectrum, obsidian
+
+    var requiredLevel: Int {
+        switch self {
+        case .orbit, .ribbon, .prism: 0
+        case .halo: 4
+        case .eclipse: 5
+        case .spectrum: 6
+        case .obsidian: GradeyClub.fiftyLevel
+        }
+    }
+
+    static func reward(at level: Int) -> Self? {
+        allCases.first { $0.requiredLevel > 0 && $0.requiredLevel == level }
+    }
+
+    var isDark: Bool { self == .eclipse || self == .spectrum || self == .obsidian }
+    var ink: Color { isDark ? .white : RecapPalette.ink }
+
+    var accent: Color {
+        switch self {
+        case .halo: .gradelyAdaptive(light: Color(red: 0, green: 0.45, blue: 0.47), dark: .mint)
+        case .eclipse: .gradelyAdaptive(light: .indigo, dark: Color(red: 0.71, green: 0.76, blue: 1))
+        case .spectrum: .gradelyAdaptive(light: .purple, dark: Color(red: 1, green: 0.57, blue: 0.92))
+        case .obsidian: .gradelyAdaptive(light: .indigo, dark: Color(red: 0.64, green: 0.90, blue: 1))
+        default: Brand.primary
+        }
+    }
 
     var title: LocalizedStringKey {
         switch self {
         case .orbit: "club.design.orbit"
         case .ribbon: "club.design.ribbon"
         case .prism: "club.design.prism"
+        case .halo: "club.design.halo"
+        case .eclipse: "club.design.eclipse"
+        case .spectrum: "club.design.spectrum"
+        case .obsidian: "club.design.obsidian"
         }
+    }
+}
+
+/// A shared foil stamp for the card, invitation and small previews. The
+/// right-hand placement on the card leaves the member number unobstructed.
+struct ClubObsidian: View {
+    enum Placement { case card, story, swatch }
+    let placement: Placement
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width
+            let h = proxy.size.height
+            let width = w * (placement == .card ? 0.41 : placement == .story ? 0.54 : 0.69)
+            let center = UnitPoint(x: placement == .card ? 0.75 : 0.5,
+                                   y: placement == .story ? 0.293 : placement == .card ? 0.535 : 0.5)
+            RadialGradient(colors: [
+                Color(red: 0.19, green: 0.18, blue: 0.255),
+                Color(red: 0.077, green: 0.077, blue: 0.106),
+                Color(red: 0.018, green: 0.018, blue: 0.027)
+            ], center: center, startRadius: 0, endRadius: w * 0.66)
+            FiftyStamp()
+                .fill(Self.foil, style: FillStyle(eoFill: true))
+                .overlay(FiftyStamp().stroke(.white.opacity(0.52), lineWidth: width * 0.003))
+                .frame(width: width, height: width / 1.5)
+                .position(x: w * center.x, y: h * center.y)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private static let foil = LinearGradient(
+        colors: [
+            .white, Color(red: 0.58, green: 0.97, blue: 1), Color(red: 0.59, green: 0.62, blue: 0.98),
+            Color(red: 0.96, green: 0.79, blue: 1), .white, Color(red: 1, green: 0.86, blue: 0.65),
+            Color(red: 0.53, green: 0.95, blue: 0.89), Color(red: 0.52, green: 0.61, blue: 0.95), .white
+        ],
+        startPoint: UnitPoint(x: 0.16, y: 0), endPoint: UnitPoint(x: 0.86, y: 1)
+    )
+}
+
+private struct FiftyStamp: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 7, y: 2))
+        path.addLine(to: CGPoint(x: 66, y: 2))
+        path.addLine(to: CGPoint(x: 66, y: 21))
+        path.addLine(to: CGPoint(x: 24, y: 21))
+        path.addLine(to: CGPoint(x: 22, y: 39))
+        path.addCurve(to: CGPoint(x: 71, y: 66),
+                      control1: CGPoint(x: 43, y: 23), control2: CGPoint(x: 71, y: 38))
+        path.addCurve(to: CGPoint(x: 36, y: 100),
+                      control1: CGPoint(x: 71, y: 87), control2: CGPoint(x: 56, y: 100))
+        path.addCurve(to: CGPoint(x: 0, y: 71),
+                      control1: CGPoint(x: 16, y: 100), control2: CGPoint(x: 2, y: 90))
+        path.addLine(to: CGPoint(x: 22, y: 71))
+        path.addCurve(to: CGPoint(x: 49, y: 66),
+                      control1: CGPoint(x: 25, y: 86), control2: CGPoint(x: 49, y: 85))
+        path.addCurve(to: CGPoint(x: 22, y: 60),
+                      control1: CGPoint(x: 49, y: 48), control2: CGPoint(x: 28, y: 46))
+        path.addLine(to: CGPoint(x: 1, y: 56))
+        path.closeSubpath()
+        path.addRoundedRect(in: CGRect(x: 75, y: 0, width: 75, height: 100), cornerSize: CGSize(width: 37.5, height: 37.5))
+        path.addRoundedRect(in: CGRect(x: 98, y: 20, width: 29, height: 60), cornerSize: CGSize(width: 14.5, height: 14.5))
+        return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 150, y: rect.height / 100))
+    }
+}
+
+
+/// The same artwork is used for the locked preview, the card and its celebration.
+struct ClubRewardPrint: View {
+    let design: ClubCardDesign
+
+    var body: some View {
+        if design == .obsidian {
+            ClubObsidian(placement: .card)
+        } else {
+            artwork
+        }
+    }
+
+    private var artwork: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let bounds = Path(CGRect(origin: .zero, size: size))
+            let center = CGPoint(x: w * 0.79, y: h * 0.56)
+            let night = Color(red: 0.045, green: 0.048, blue: 0.11)
+            switch design {
+            case .halo:
+                let pearl = Gradient(colors: [
+                    Color(red: 0.64, green: 1, blue: 0.88), .white,
+                    Color(red: 0.66, green: 0.88, blue: 1),
+                    Color(red: 0.91, green: 0.77, blue: 1), .white
+                ])
+                context.fill(bounds, with: .linearGradient(pearl, startPoint: .zero, endPoint: CGPoint(x: w, y: h)))
+                for i in 0..<18 {
+                    let r = h * (0.25 + 0.029 * CGFloat(i))
+                    let ring = Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2*r, height: 2*r))
+                    context.stroke(ring, with: .linearGradient(pearl, startPoint: CGPoint(x: center.x-r, y: center.y-r),
+                                                                endPoint: CGPoint(x: center.x+r, y: center.y+r)),
+                                   lineWidth: h * 0.022)
+                }
+            case .eclipse:
+                let glow = Gradient(colors: [.white, .white, .indigo, night])
+                context.fill(bounds, with: .radialGradient(glow, center: center,
+                                                          startRadius: h * 0.285, endRadius: h * 0.58))
+                let radius = h * 0.318
+                let disc = CGRect(x: center.x-radius, y: center.y-radius, width: 2*radius, height: 2*radius)
+                context.fill(Path(ellipseIn: disc), with: .color(night))
+            case .spectrum:
+                context.fill(bounds, with: .color(night))
+                let spectrum = Gradient(colors: [.mint, .cyan, .indigo, .purple, .pink, .orange, .yellow])
+                for i in 0..<48 {
+                    let t = CGFloat(i) / 47
+                    var curve = Path()
+                    curve.move(to: CGPoint(x: w * (0.48 + 0.42*t), y: h * 1.12))
+                    curve.addCurve(to: CGPoint(x: w * (1.07 - 0.42*t), y: -h * 0.12),
+                                   control1: CGPoint(x: w * (0.52 + 0.57*t), y: h * (0.22 + 0.7*t)),
+                                   control2: CGPoint(x: w * (1.15 - 0.69*t), y: h * (0.88 - t)))
+                    context.stroke(curve, with: .linearGradient(spectrum, startPoint: CGPoint(x: w*0.42, y: h),
+                                                              endPoint: CGPoint(x: w, y: 0)), lineWidth: h * 0.007)
+                }
+            default: break
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -143,8 +300,16 @@ private struct ClubPrint: View {
     let model: GradeyClubCardModel
 
     var body: some View {
+        if model.design.requiredLevel > 0 {
+            ClubRewardPrint(design: model.design)
+        } else {
+            standardPrint
+        }
+    }
+
+    private var standardPrint: some View {
         let base = model.isMember ? model.colour.recapTile : Color(red: 0.39, green: 1, blue: 0.79)
-        ZStack {
+        return ZStack {
             LinearGradient(colors: [base, base.opacity(0.58), base], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .background(.white)
             Canvas { context, size in
@@ -179,6 +344,7 @@ private struct ClubPrint: View {
                         wedge.closeSubpath()
                         context.fill(wedge, with: .color(n.isMultiple(of: 2) ? .white.opacity(0.4) : RecapPalette.ink.opacity(0.055)))
                     }
+                case .halo, .eclipse, .spectrum, .obsidian: break
                 }
             }
         }
@@ -189,6 +355,7 @@ private struct ClubPrint: View {
 /// The tile both faces sit on.
 private struct ClubCardSurface<Content: View>: View {
     let model: GradeyClubCardModel
+    var isBack = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -196,8 +363,20 @@ private struct ClubCardSurface<Content: View>: View {
         content
             .padding(Spacing.lg)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(RecapPalette.ink)
-            .background { ClubPrint(model: model) }
+            .foregroundStyle(model.design.ink)
+            .background {
+                ClubPrint(model: model)
+                    .overlay {
+                        if isBack && model.design.isDark {
+                            // Keep the QR instructions legible over the luminous part of the print.
+                            LinearGradient(colors: [.clear, .black.opacity(0.82), .black.opacity(0.84)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        } else if model.design == .spectrum {
+                            LinearGradient(colors: [.clear, .black.opacity(0.65)],
+                                           startPoint: UnitPoint(x: 0.38, y: 0.66), endPoint: .bottomLeading)
+                        }
+                    }
+            }
             .clipShape(shape)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -216,10 +395,10 @@ private struct GradeyClubCardFront: View {
                         Text(verbatim: GradeyClub.levelName(model.level).uppercased())
                             .font(.gradely(size: 12, weight: .bold))
                             .kerning(1.2)
-                            .foregroundStyle(model.colour.recapTile)
+                            .foregroundStyle(badgeInk)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
-                            .background(RecapPalette.ink, in: Capsule())
+                            .background(model.design.ink, in: Capsule())
                     } else {
                         Text("club.invite.codeLabel")
                             .font(.gradely(.caption).weight(.bold))
@@ -236,7 +415,7 @@ private struct GradeyClubCardFront: View {
                     .kerning(1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundStyle(RecapPalette.ink)
+                    .foregroundStyle(model.design.ink)
                     .accessibilityLabel(Text(verbatim: numberAccessibility))
 
                 Spacer(minLength: Spacing.sm)
@@ -279,6 +458,12 @@ private struct GradeyClubCardFront: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 
+    private var badgeInk: Color {
+        if model.design.isDark { return RecapPalette.ink }
+        if model.design == .halo { return .white }
+        return model.colour.recapTile
+    }
+
     private var numberText: String {
         guard model.isMember else { return model.code ?? "Gradey" }
         return model.number.map(GradeyClub.memberNumber) ?? GradeyClub.levelName(model.level)
@@ -318,7 +503,7 @@ private struct GradeyClubCardBack: View {
     let model: GradeyClubCardModel
 
     var body: some View {
-        ClubCardSurface(model: model) {
+        ClubCardSurface(model: model, isBack: true) {
             HStack(alignment: .center, spacing: Spacing.lg) {
                 if let url = model.inviteURL {
                     GradeyClubQRCode(text: url.absoluteString)

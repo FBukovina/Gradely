@@ -8,6 +8,7 @@ enum RecapKind: String, Hashable, CaseIterable {
     case quarter
     case semester
     case calendarYear
+    case custom
 
     /// The Today row shows the biggest recap when two are out at once.
     var priority: Int {
@@ -16,6 +17,7 @@ enum RecapKind: String, Hashable, CaseIterable {
         case .semester: 2
         case .quarter: 1
         case .month: 0
+        case .custom: -1
         }
     }
 }
@@ -32,17 +34,32 @@ struct RecapPeriod: Identifiable, Hashable {
     /// The day after the last one.
     let end: Date
 
-    var id: String { "\(kind.rawValue)-\(year)-\(number)" }
+    var id: String {
+        if kind == .custom {
+            return "custom-\(Int(start.timeIntervalSince1970))-\(Int(end.timeIntervalSince1970))"
+        }
+        return "\(kind.rawValue)-\(year)-\(number)"
+    }
+
+    /// The picker includes both school days. Use local midnights across DST.
+    static func custom(from first: Date, through last: Date) -> RecapPeriod {
+        let calendar = RecapCalendar.calendar
+        let start = calendar.startOfDay(for: min(first, last))
+        let through = calendar.startOfDay(for: max(first, last))
+        let end = calendar.date(byAdding: .day, value: 1, to: through) ?? through
+        return RecapPeriod(kind: .custom, number: 0, year: ReportCardPeriod(containing: start).startYear,
+                           start: start, end: end)
+    }
 
     /// The school year this period is listed under in the Recap list.
     var schoolYearStart: Int {
         switch kind {
         case .month: number >= 9 ? year : year - 1
-        case .quarter, .semester, .calendarYear: year
+        case .quarter, .semester, .calendarYear, .custom: year
         }
     }
 
-    func isOngoing(at now: Date) -> Bool { now < end }
+    func isOngoing(at now: Date) -> Bool { kind != .custom && now < end }
 
     static func month(_ month: Int, of year: Int) -> RecapPeriod {
         let start = RecapCalendar.date(year, month, 1)
@@ -77,7 +94,7 @@ struct RecapPeriod: Identifiable, Hashable {
         while day < end {
             let period = ReportCardPeriod(containing: day)
             if !periods.contains(period) { periods.append(period) }
-            day = RecapCalendar.calendar.date(byAdding: .month, value: 1, to: day) ?? end
+            day = RecapCalendar.calendar.dateInterval(of: .month, for: day)?.end ?? end
         }
         return periods
     }
@@ -101,6 +118,8 @@ enum RecapCalendar {
     static func window(for period: RecapPeriod) -> Window {
         let y = period.year
         switch period.kind {
+        case .custom:
+            return Window(listedFrom: period.end, todayUntil: period.end)
         case .month:
             return Window(listedFrom: period.end, todayUntil: adding(days: 7, to: period.end))
         case .quarter:
@@ -264,8 +283,7 @@ struct RecapWeekday: Equatable {
 /// Time spent in lessons, from the timetable minus absence.
 struct RecapSchool: Equatable {
     let hours: Int
-    let topTeacher: String?
-    let topTeacherLessons: Int
+    let daysWithLessons: Int
     let longestDay: Date?
     let longestDayLessons: Int
     let topSubject: String?

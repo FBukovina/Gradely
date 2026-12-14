@@ -1,3 +1,4 @@
+import { clubLevelCount } from "../_shared/club-delivery.ts";
 import { errorResponse, handleOptions, json } from "../_shared/http.ts";
 import {
   adminClient,
@@ -83,6 +84,7 @@ Deno.serve(async (req) => {
           platform: body.platform,
           environment: body.environment,
           supports_club: supportsClub,
+          club_level_count: clubLevelCount(supportsClub, body.clubLevelCount),
           last_seen_at: new Date().toISOString(),
           invalidated_at: null,
         })
@@ -116,6 +118,7 @@ Deno.serve(async (req) => {
         platform: body.platform,
         environment: body.environment,
         supports_club: supportsClub,
+        club_level_count: clubLevelCount(supportsClub, body.clubLevelCount),
         token_hash: tokenHash,
         token_secret_id: tokenSecretID,
         last_seen_at: new Date().toISOString(),

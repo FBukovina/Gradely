@@ -37,65 +37,6 @@ struct AssistantMarks: View {
     }
 }
 
-private struct AssistantSetup: View {
-    private let address = "https://gradey.openside.tech/mcp"
-    @State private var expanded = false
-    @State private var copied = false
-
-    var body: some View {
-        SettingsSurface {
-            DisclosureGroup(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: Spacing.md) {
-                    Text("mcp.setup.tools")
-                    Text("mcp.setup.steps")
-                    Text(verbatim: address)
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                        .foregroundStyle(Color.gradelyLabel)
-                    Button {
-                        #if os(iOS)
-                        UIPasteboard.general.string = address
-                        #elseif os(macOS)
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(address, forType: .string)
-                        #endif
-                        copied = true
-                    } label: {
-                        GradelyLabel(copied ? "club.invite.copied" : "mcp.setup.copy",
-                                     systemImage: copied ? "checkmark" : "copy-01")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("copyMCPAddress")
-                    Text("mcp.setup.privacy").font(.gradely(.footnote))
-                }
-                .task(id: copied) {
-                    guard copied else { return }
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                    copied = false
-                }
-                .padding(.top, Spacing.sm)
-                .font(.gradely(.subheadline))
-                .foregroundStyle(Color.gradelyLabel.opacity(0.82))
-                .fixedSize(horizontal: false, vertical: true)
-            } label: {
-                HStack(spacing: Spacing.md) {
-                    AssistantMarks()
-                    Text(verbatim: "ChatGPT & Claude")
-                        .font(.gradely(.headline))
-                }
-            }
-            .tint(Brand.primary)
-            .accessibilityIdentifier("assistantSetup")
-            #if DEBUG
-            .onAppear {
-                if ProcessInfo.processInfo.arguments.contains("-uiTestingMCPGuide") { expanded = true }
-            }
-            #endif
-        }
-    }
-}
-
 struct LinkedDevicesSettingsDetail: View {
     @Bindable var viewModel: LinkedDevicesViewModel
     let isGuestMode: Bool
@@ -105,6 +46,7 @@ struct LinkedDevicesSettingsDetail: View {
 
     @Environment(\.locale) private var locale
     @State private var isScannerPresented = false
+    @State private var selectedAssistant: AssistantLogo?
     @State private var devicePendingRevoke: LinkedWebDevice?
     @State private var isRevokeAllConfirmationPresented = false
     @State private var expandedIDs: Set<String> = []
@@ -116,7 +58,7 @@ struct LinkedDevicesSettingsDetail: View {
             } else {
                 heroActionSection
                 if GradeyClub.isLaunched, hasSchoolSession {
-                    AssistantSetup()
+                    AssistantSetup(model: viewModel, selected: $selectedAssistant) { isScannerPresented = true }
                 }
                 activeSessionsSection
             }
@@ -244,28 +186,30 @@ struct LinkedDevicesSettingsDetail: View {
                 .font(.gradelyDisplay(size: 30))
                 .accessibilityAddTraits(.isHeader)
             #if os(iOS)
-            if hasSchoolSession {
-                Text("settings.linkedDevices.instructions")
-                    .font(.gradely(.body))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button {
-                isScannerPresented = true
-            } label: {
-                HStack(spacing: Spacing.sm) {
-                    if viewModel.isInspectingQR {
-                        ProgressView()
-                            .tint(Brand.onAccent)
-                    } else {
-                        GradelyIcon("qr-code-scan", size: 18)
-                    }
-                    Text("settings.linkedDevices.linkAction")
+            if selectedAssistant == nil || !hasSchoolSession {
+                if hasSchoolSession {
+                    Text("settings.linkedDevices.instructions")
+                        .font(.gradely(.body))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Button {
+                    isScannerPresented = true
+                } label: {
+                    HStack(spacing: Spacing.sm) {
+                        if viewModel.isInspectingQR {
+                            ProgressView()
+                                .tint(Brand.onAccent)
+                        } else {
+                            GradelyIcon("qr-code-scan", size: 18)
+                        }
+                        Text("settings.linkedDevices.linkAction")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!hasSchoolSession || viewModel.isInspectingQR)
+                .accessibilityIdentifier("linkWebDeviceButton")
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(!hasSchoolSession || viewModel.isInspectingQR)
-            .accessibilityIdentifier("linkWebDeviceButton")
             #else
             Label {
                 Text("settings.linkedDevices.macHint")

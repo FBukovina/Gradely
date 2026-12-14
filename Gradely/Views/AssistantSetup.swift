@@ -1,0 +1,201 @@
+import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+extension AssistantLogo {
+    var name: String { self == .chatGPT ? "ChatGPT" : "Claude" }
+
+    var settingsURL: URL {
+        switch self {
+        case .chatGPT: URL(string: "https://chatgpt.com/plugins")!
+        case .claude: URL(string: "https://claude.ai/customize/connectors")!
+        }
+    }
+
+    /// This is a grant in Gradey. Only the assistant can confirm that the
+    /// browser returned to it and completed the OAuth exchange.
+    func hasApproval(in devices: [LinkedWebDevice], now: Date) -> Bool {
+        devices.contains { device in
+            device.connectionKind == .connector && device.expiresAt > now
+                && AssistantLogo(host: device.connectorHost, verified: device.connectorVerified) == self
+        }
+    }
+}
+
+struct AssistantSetup: View {
+    let model: LinkedDevicesViewModel
+    @Binding var selected: AssistantLogo?
+    let scan: () -> Void
+    static let address = "https://gradey.openside.tech/mcp"
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            DetailSectionHeader(title: "mcp.guide.title")
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: Spacing.sm))
+                : AnyLayout(HStackLayout(spacing: Spacing.sm))
+            layout {
+                choice(.chatGPT)
+                choice(.claude)
+            }
+            if let assistant = selected {
+                instructions(assistant)
+                Text("mcp.setup.privacy")
+                    .font(.gradely(.footnote))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("mcp.guide.intro")
+                    .font(.gradely(.subheadline))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Brand.primary)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("assistantSetup")
+        #if DEBUG
+        .onAppear {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-uiTestingMockAPI"), args.contains("-uiTestingMCPGuide") {
+                selected = args.contains("-uiTestingClaudeGuide") ? .claude : .chatGPT
+            }
+        }
+        #endif
+    }
+
+    private func choice(_ assistant: AssistantLogo) -> some View {
+        let active = selected == assistant
+        let approved = !model.listFailed && assistant.hasApproval(in: model.devices, now: .now)
+        return Button {
+            selected = active ? nil : assistant
+        } label: {
+            HStack(spacing: Spacing.sm) {
+                assistant.image(size: 23)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: assistant.name)
+                        .font(.gradely(.headline))
+                    Text(approved ? "mcp.guide.approved" : "mcp.guide.setup")
+                        .font(.gradely(.caption))
+                        .foregroundStyle(approved ? Brand.primary : Color.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: active ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+            .background(active ? Brand.primary.opacity(0.10) : Color.gradelyTertiaryFill,
+                        in: RoundedRectangle(cornerRadius: 16))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(Brand.primary.opacity(active ? 0.6 : 0), lineWidth: 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("mcpChoice-\(assistant.name)")
+    }
+
+    private func instructions(_ assistant: AssistantLogo) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.lg) {
+            step(1, assistant == .chatGPT ? "mcp.guide.chatGPT.start" : "mcp.guide.claude.start") {
+                Link(destination: assistant.settingsURL) {
+                    Label(assistant == .chatGPT ? "mcp.guide.chatGPT.open" : "mcp.guide.claude.open",
+                          systemImage: "arrow.up.right")
+                        .font(.gradely(.subheadline).weight(.semibold))
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("mcpOpenSettings")
+            }
+            step(2, assistant == .chatGPT ? "mcp.guide.chatGPT.auth" : "mcp.guide.claude.auth") {
+                MCPAddressButton()
+                    .padding(.horizontal, Spacing.sm)
+                    .background(Color.gradelyTertiaryFill, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityIdentifier("copyMCPAddress")
+            }
+            step(3, assistant == .chatGPT ? "mcp.guide.chatGPT.approve" : "mcp.guide.claude.approve") {
+                #if os(iOS)
+                Button(action: scan) {
+                    GradelyLabel("settings.linkedDevices.linkAction", systemImage: "qr-code-scan")
+                        .padding(.horizontal, Spacing.sm)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(PrimaryButtonStyle(showsGlow: false))
+                .disabled(model.isInspectingQR || model.pendingApproval != nil)
+                .accessibilityIdentifier("mcpScanQR")
+                #endif
+            }
+        }
+        .padding(.top, Spacing.xs)
+        .id(assistant)
+    }
+
+    private func step<Body: View>(_ number: Int, _ text: LocalizedStringKey,
+                                  @ViewBuilder body: () -> Body) -> some View {
+        HStack(alignment: .top, spacing: Spacing.md) {
+            Text(verbatim: String(number))
+                .font(.gradely(.subheadline).weight(.bold))
+                .foregroundStyle(Brand.primary)
+                .frame(minWidth: 26, minHeight: 26)
+                .background(Brand.primary.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text(text)
+                    .font(.gradely(.subheadline))
+                    .fixedSize(horizontal: false, vertical: true)
+                body()
+            }
+        }
+    }
+}
+
+private struct MCPAddressButton: View {
+    private let value = AssistantSetup.address
+    @State private var copies = 0
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            #if os(iOS)
+            UIPasteboard.general.string = value
+            #elseif os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+            #endif
+            copies += 1
+            copied = true
+        } label: {
+            HStack(spacing: Spacing.sm) {
+                Text(verbatim: value)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .foregroundStyle(Brand.primary)
+                    .frame(width: 24)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(copied ? "club.invite.copied" : "mcp.setup.copy"))
+        .accessibilityValue(Text(verbatim: value))
+        .sensoryFeedback(.success, trigger: copies)
+        .task(id: copies) {
+            guard copied else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copied = false
+        }
+    }
+}

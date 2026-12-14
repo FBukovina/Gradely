@@ -14,7 +14,9 @@ nonisolated enum GradeyClub {
 
     /// Qualified invites needed for each level. A friend who joined through
     /// someone's invite is a member too, at level 1.
-    static let levelThresholds = [1, 3, 5]
+    // Also used by public.club_level in the Club rewards migration.
+    static let fiftyLevel = 7
+    static let levelThresholds = [1, 3, 5, 8, 12, 20, 50]
 
     /// A code read aloud or typed from a screenshot: letters and digits only,
     /// without I, O, 0 or 1. Matches `club_referral_codes.code`.
@@ -91,7 +93,7 @@ nonisolated enum GradeyClub {
         return max(levelThresholds[level] - qualifiedInvites, 1)
     }
 
-    /// Člen, Parta, Legenda: what a level is called on the card.
+    /// The localized title shown on cards and invitations.
     @MainActor static func levelName(_ level: Int) -> String {
         let key = "club.level.\(min(max(level, 1), levelThresholds.count)).name"
         return AppL10n.string(String.LocalizationValue(key))
@@ -128,7 +130,7 @@ enum ClubDropArt: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Every app icon Club gives out: the level colours, the founding
+/// Every app icon Club gives out: the level colours, gradients, founding
 /// member's foil one and the monthly drops. Raw values of the level colours
 /// match `ClubTheme`, so a pick saved by an older build still loads.
 enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -136,6 +138,7 @@ enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
     case violet
     case pink
     case gold
+    case tide, sorbet, matcha, dusk, aurora, onyx
     case founding
     case frost
     case hearts
@@ -145,6 +148,11 @@ enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
     case summer
 
     var id: String { rawValue }
+
+    /// Permanent member icons. Independent of accent colours and monthly drops.
+    static let gradients: [Self] = [.tide, .sorbet, .matcha, .dusk, .aurora, .onyx]
+
+    var isGradient: Bool { Self.gradients.contains(self) }
 
     /// The level colour this icon belongs to, if it's one of those.
     var theme: ClubTheme? { ClubTheme(rawValue: rawValue) }
@@ -156,9 +164,9 @@ enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
     var backdrop: ClubTheme {
         if let theme { return theme }
         switch self {
-        case .frost, .graduation: return .midnight
-        case .hearts: return .pink
-        case .spring, .glitch: return .violet
+        case .frost, .graduation, .tide, .onyx, .matcha: return .midnight
+        case .hearts, .sorbet: return .pink
+        case .spring, .glitch, .dusk, .aurora: return .violet
         default: return .gold
         }
     }

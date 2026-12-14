@@ -561,6 +561,7 @@ final class MockDevicePushTokenClient: DevicePushTokenClient {
 private struct RegisterDeviceRequest: Encodable {
     // Scope notification delivery to the installation, including after a downgrade.
     let supportsClub = GradeyClub.isLaunched
+    let clubLevelCount = GradeyClub.isLaunched ? GradeyClub.levelThresholds.count : 0
     let token: String
     let platform: String
     let environment: String

@@ -43,7 +43,11 @@ struct GradeyClubCelebrationView: View {
 
     var body: some View {
         ZStack {
-            colour.recapTile.ignoresSafeArea()
+            if let newPrint {
+                newPrint.accent.opacity(0.22).background(.white).ignoresSafeArea()
+            } else {
+                colour.recapTile.ignoresSafeArea()
+            }
 
             ClubConfetti(isRunning: !reduceMotion)
                 .ignoresSafeArea()
@@ -75,7 +79,20 @@ struct GradeyClubCelebrationView: View {
                 Spacer(minLength: Spacing.lg)
 
                 VStack(spacing: Spacing.sm) {
-                    if let icon = newIcon, store.isUnlocked(icon), store.activeIcon != icon {
+                    if let design = newPrint, store.cardDesign != design {
+                        Button {
+                            store.selectCardDesign(design)
+                            dismiss()
+                        } label: {
+                            Text("club.celebration.usePrint")
+                                .font(.gradely(.headline).weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(RecapPalette.ink, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("gradeyClubCelebrationUsePrint")
+                    } else if let icon = newIcon, store.isUnlocked(icon), store.activeIcon != icon {
                         Button {
                             store.selectIcon(icon)
                             dismiss()
@@ -141,6 +158,7 @@ struct GradeyClubCelebrationView: View {
         if case .level(let level) = celebration.kind {
             model.isMember = true
             model.level = level
+            if let newPrint { model.design = newPrint }
             model.colour = store.activeAccent ?? ClubTheme.forLevel(level)
         }
         return model
@@ -153,12 +171,17 @@ struct GradeyClubCelebrationView: View {
         }
     }
 
+    private var newPrint: ClubCardDesign? {
+        guard case .level(let level) = celebration.kind, store.level >= level else { return nil }
+        return ClubCardDesign.reward(at: level)
+    }
+
     /// The icon the button puts up: the one this level brought.
     private var newIcon: ClubAppIcon? {
         switch celebration.kind {
         case .level(let level):
             if level <= 1 { return store.isFounding ? .founding : .midnight }
-            return level == 2 ? .violet : .gold
+            return level == 2 ? .violet : level == 3 ? .gold : nil
         case .icon(let icon):
             return icon
         }
@@ -167,7 +190,7 @@ struct GradeyClubCelebrationView: View {
     private var title: String {
         switch celebration.kind {
         case .level(let level):
-            let key = "club.celebration.level\(min(max(level, 1), 3)).title"
+            let key = "club.celebration.level\(min(max(level, 1), GradeyClub.levelThresholds.count)).title"
             return AppL10n.string(String.LocalizationValue(key))
         case .icon:
             return AppL10n.string("club.celebration.icon.title")
@@ -180,7 +203,7 @@ struct GradeyClubCelebrationView: View {
             if level <= 1, store.isFounding {
                 return AppL10n.string("club.celebration.level1.founding")
             }
-            let key = "club.celebration.level\(min(max(level, 1), 3)).message"
+            let key = "club.celebration.level\(min(max(level, 1), GradeyClub.levelThresholds.count)).message"
             return AppL10n.string(String.LocalizationValue(key))
         case .icon(let icon):
             return String(

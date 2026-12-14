@@ -20,7 +20,7 @@ enum RecapVideo {
     }
 
     /// Reports progress from 0 to 1 and returns the finished file.
-    static func export(_ recap: Recap, progress: @MainActor (Double) -> Void) async throws -> URL {
+    static func export(_ recap: Recap, look: RecapLook, progress: @MainActor (Double) -> Void) async throws -> URL {
         let folder = RecapExportFolder.url(for: recap.period)
         let silent = folder.appending(path: "video-only.mp4")
         // "1. pololetí 2026/27" would open a folder.
@@ -62,6 +62,7 @@ enum RecapVideo {
                     let canvas = RecapCanvas(
                         recap: recap,
                         slide: slide,
+                        look: look,
                         segments: .init(index: index, count: slides.count, fill: slideTime / duration(of: slide))
                     )
                     .environment(\.recapSlideTime, slideTime)
@@ -175,7 +176,7 @@ final class RecapMusic {
         case .month: "recap-month-\(period.number)"
         case .quarter: "recap-quarter"
         case .semester: "recap-semester"
-        case .calendarYear: "recap-year"
+        case .calendarYear, .custom: "recap-year"
         }
     }
 

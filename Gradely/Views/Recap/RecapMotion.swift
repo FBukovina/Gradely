@@ -9,6 +9,7 @@ extension EnvironmentValues {
     /// Seconds on a clock that keeps running across slides, for the moving
     /// background and the text bands. Zero holds them still.
     @Entry var recapClock: Double = 0
+    @Entry var recapLook = RecapLook()
 }
 
 /// Every Recap animation is a function of time instead of a SwiftUI
@@ -53,6 +54,71 @@ extension View {
 
 // MARK: - Background
 
+/// A snapshot for one story or export. Only an unlocked gradient replaces
+/// the usual slide palette. No name, member number or invite is in this value.
+nonisolated struct RecapLook: Equatable, Sendable {
+    private struct Palette: Decodable {
+        let dark: Bool
+        let corners: [String]
+    }
+
+    var mesh: [Color]? = nil
+    var dark = false
+
+    @MainActor static var current: Self {
+        let club = GradeyClubStore.shared
+        if let theme = club.activeCustomTheme, theme.includeRecap {
+            // Use one fixed, bright mesh with dark ink in both appearances
+            // so that the story, its PNG and all video frames match.
+            let a = theme.first.adjusted(forDarkMode: true)
+            let b = theme.last.adjusted(forDarkMode: true)
+            return Self(mesh: RecapGradient(a, a.mix(with: b, by: 0.5), b).mesh)
+        }
+        return gradient(for: club.activeIcon)
+    }
+
+    @MainActor static func gradient(for icon: ClubAppIcon?) -> Self {
+        guard let icon, icon.isGradient else { return Self() }
+        return looks[icon.rawValue] ?? Self()
+    }
+
+    @MainActor var ink: Color { dark ? .white : RecapPalette.ink }
+    @MainActor var paper: Color { dark ? RecapPalette.ink : .white }
+
+    /// The generator uses the same four corners for the app icon. Adjust only
+    /// the colours that would make the story text hard to read.
+    private static let looks: [String: Self] = {
+        guard let url = Bundle.main.url(forResource: "ClubGradients", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let palettes = try? JSONDecoder().decode([String: Palette].self, from: data)
+        else { return [:] }
+        return palettes.compactMapValues { palette in
+            let corners = palette.corners.compactMap { UInt32($0, radix: 16) }
+            guard corners.count == 4 else { return nil }
+            let rgb = corners.map { value in
+                SIMD3<Double>(Double(value >> 16), Double((value >> 8) & 255), Double(value & 255)) / 255
+            }
+            // Interpolate first so even the centre of a blend stays legible.
+            func sample(_ x: Double, _ y: Double) -> Color {
+                let top = rgb[0] + (rgb[1] - rgb[0]) * x
+                let bottom = rgb[2] + (rgb[3] - rgb[2]) * x
+                let point = top + (bottom - top) * y
+                let end = SIMD3<Double>(repeating: palette.dark ? 0 : 1)
+                var c = point
+                for step in 1...20 {
+                    let luma = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+                    if palette.dark ? luma <= 0.32 : luma >= 0.68 { break }
+                    c = point + (end - point) * (Double(step) / 20)
+                }
+                return Color(.sRGB, red: c.x, green: c.y, blue: c.z)
+            }
+            let positions = [0.0, 0.5, 1.0]
+            let colors = positions.flatMap { y in positions.map { x in sample(x, y) } }
+            return Self(mesh: colors, dark: palette.dark)
+        }
+    }()
+}
+
 /// Three colours a slide's mesh gradient blends.
 struct RecapGradient: Equatable {
     let lead: Color
@@ -76,6 +142,7 @@ struct RecapGradient: Equatable {
 /// ink, wherever the blend lands.
 struct RecapBackground: View {
     let gradient: RecapGradient
+    @Environment(\.recapLook) private var look
     @Environment(\.recapClock) private var clock
 
     var body: some View {
@@ -90,7 +157,7 @@ struct RecapBackground: View {
                 [1, 0.5 + 0.12 * sin(time * 0.38)],
                 [0, 1], [0.5 + 0.14 * cos(time * 0.42), 1], [1, 1]
             ],
-            colors: gradient.mesh
+            colors: look.mesh ?? gradient.mesh
         )
     }
 }
@@ -173,6 +240,7 @@ enum RecapGridFit {
 
 /// Every mark of the period as a tile, popping in one after another.
 struct RecapMarkWall: View {
+    @Environment(\.recapLook) private var look
     let chips: [RecapMarkChip]
     var delay: Double = 0.5
     @Environment(\.recapSlideTime) private var time
@@ -181,7 +249,7 @@ struct RecapMarkWall: View {
         Canvas { context, size in
             let layout = RecapGridFit.layout(count: chips.count, in: size, maxSide: 60)
             guard layout.side > 0 else { return }
-            let ink = RecapPalette.ink
+            let ink = look.ink
             let top = layout.top(count: chips.count, in: size)
             // The whole wall is in place about two seconds in, however many marks.
             let stagger = min(0.05, 1.6 / Double(max(chips.count, 1)))
@@ -199,10 +267,10 @@ struct RecapMarkWall: View {
                 switch chip.bucket {
                 case 1:
                     context.fill(shape, with: .color(ink))
-                    text = .white
+                    text = look.paper
                 case 2:
                     context.fill(shape, with: .color(ink.opacity(0.62)))
-                    text = .white
+                    text = look.paper
                 case 3:
                     context.fill(shape, with: .color(ink.opacity(0.26)))
                 case 4:
@@ -227,6 +295,7 @@ struct RecapMarkWall: View {
 
 /// One dot per school day, filled where there was absence.
 struct RecapDayDots: View {
+    @Environment(\.recapLook) private var look
     let days: [Date]
     let absent: Set<Date>
     var delay: Double = 0.6
@@ -236,7 +305,7 @@ struct RecapDayDots: View {
         Canvas { context, size in
             let layout = RecapGridFit.layout(count: days.count, in: size, columns: days.count <= 31 ? 5 : nil, maxSide: 30)
             guard layout.side > 0 else { return }
-            let ink = RecapPalette.ink
+            let ink = look.ink
             let stagger = min(0.04, 1.4 / Double(max(days.count, 1)))
             for (index, day) in days.enumerated() {
                 let progress = RecapMotion.progress(time, delay: delay + Double(index) * stagger, duration: 0.3)
@@ -256,6 +325,7 @@ struct RecapDayDots: View {
 /// Every lesson of the period as a tile: plain when it was held, dark for a
 /// substitution, crossed out when it was canceled.
 struct RecapLessonGrid: View {
+    @Environment(\.recapLook) private var look
     let lessons: [RecapTimetable.Lesson]
     var delay: Double = 0.5
     @Environment(\.recapSlideTime) private var time
@@ -264,7 +334,7 @@ struct RecapLessonGrid: View {
         Canvas { context, size in
             let layout = RecapGridFit.layout(count: lessons.count, in: size, maxSide: 34)
             guard layout.side > 0 else { return }
-            let ink = RecapPalette.ink
+            let ink = look.ink
             let top = layout.top(count: lessons.count, in: size)
             let stagger = min(0.03, 1.6 / Double(max(lessons.count, 1)))
             for (index, lesson) in lessons.enumerated() {
@@ -298,6 +368,7 @@ struct RecapLessonGrid: View {
 /// The average week by week, drawn left to right. Lower is better, so
 /// better weeks sit higher.
 struct RecapTrendChart: View {
+    @Environment(\.recapLook) private var look
     let points: [RecapTrendPoint]
     var delay: Double = 0.9
     @Environment(\.recapSlideTime) private var time
@@ -305,7 +376,7 @@ struct RecapTrendChart: View {
     var body: some View {
         Canvas { context, size in
             guard points.count >= 2 else { return }
-            let ink = RecapPalette.ink
+            let ink = look.ink
             let values = points.map(\.average)
             let low = values.min() ?? 1, high = values.max() ?? 5
             let middle = (low + high) / 2, span = max(high - low, 0.4) * 1.15

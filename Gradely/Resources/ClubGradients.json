@@ -1,0 +1,8 @@
+{
+  "tide": {"dark": false, "corners": ["83FFF5", "48B7FF", "0CA9FF", "2439FD"]},
+  "sorbet": {"dark": false, "corners": ["FFF0A1", "FFAA67", "FF6684", "FA1566"]},
+  "matcha": {"dark": false, "corners": ["F2FF96", "CBFA40", "74E769", "009977"]},
+  "dusk": {"dark": false, "corners": ["FFBA99", "F773BA", "8F5DFB", "4221C7"]},
+  "aurora": {"dark": true, "corners": ["16125A", "1474B4", "833AFF", "22FFD4"]},
+  "onyx": {"dark": true, "corners": ["939AA4", "373841", "252831", "050508"]}
+}

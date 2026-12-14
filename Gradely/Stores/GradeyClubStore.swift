@@ -46,10 +46,18 @@ final class GradeyClubStore {
     /// a linked school account.
     private(set) var pendingCode: String?
     private(set) var selectedAccent: ClubTheme?
-    private(set) var cardDesign: ClubCardDesign
+    private(set) var customTheme: ClubCustomTheme?
+    private(set) var isIssuingGift = false
+    private var savedCardDesign: ClubCardDesign
+
+    // A previous account or a debug override may have unlocked another print.
+    var cardDesign: ClubCardDesign {
+        savedCardDesign.requiredLevel <= level ? savedCardDesign : .orbit
+    }
 
     func selectCardDesign(_ design: ClubCardDesign) {
-        cardDesign = design
+        guard design.requiredLevel <= level else { return }
+        savedCardDesign = design
         defaults.set(design.rawValue, forKey: "club.card.design")
     }
     private(set) var selectedIcon: ClubAppIcon?
@@ -79,8 +87,11 @@ final class GradeyClubStore {
         serverLevel = defaults.integer(forKey: Self.levelKey)
         debugLevelOverride = defaults.object(forKey: Self.debugLevelKey) as? Int
         pendingCode = defaults.string(forKey: Self.pendingCodeKey)
+        if let data = defaults.data(forKey: "club.customTheme") {
+            customTheme = try? JSONDecoder().decode(ClubCustomTheme.self, from: data)
+        }
         selectedAccent = defaults.string(forKey: Self.accentKey).flatMap(ClubTheme.init(rawValue:))
-        cardDesign = defaults.string(forKey: "club.card.design").flatMap(ClubCardDesign.init(rawValue:)) ?? .orbit
+        savedCardDesign = defaults.string(forKey: "club.card.design").flatMap(ClubCardDesign.init(rawValue:)) ?? .orbit
         selectedIcon = defaults.string(forKey: Self.iconKey).flatMap(ClubAppIcon.init(rawValue:))
         debugFoundingOverride = defaults.object(forKey: Self.debugFoundingKey) as? Bool
         debugAllDrops = defaults.bool(forKey: Self.debugAllDropsKey)
@@ -110,6 +121,14 @@ final class GradeyClubStore {
     }
 
     var isMember: Bool { level > 0 }
+    var isFifty: Bool { level >= GradeyClub.fiftyLevel }
+    var activeCustomTheme: ClubCustomTheme? { isFifty ? customTheme : nil }
+
+    func selectCustomTheme(_ theme: ClubCustomTheme) {
+        guard isFifty else { return }
+        customTheme = theme
+        defaults.set(try? JSONEncoder().encode(theme), forKey: "club.customTheme")
+    }
 
     /// The accent colour in use: the member's pick, if it's unlocked.
     var activeAccent: ClubTheme? {
@@ -125,11 +144,12 @@ final class GradeyClubStore {
         level >= theme.requiredLevel
     }
 
-    /// Level colours by level, the foil one for founding members, and a
-    /// monthly icon once it's collected.
+    /// Gradients come with membership. The other sets use level, founding
+    /// status or a monthly claim.
     func isUnlocked(_ icon: ClubAppIcon) -> Bool {
         if let theme = icon.theme { return isUnlocked(theme) }
         guard isMember else { return false }
+        if icon.isGradient { return true }
         if icon == .founding { return isFounding }
         if let art = icon.drop { return isCollected(art) }
         return false
@@ -255,6 +275,8 @@ final class GradeyClubStore {
 
     func selectAccent(_ theme: ClubTheme?) {
         guard theme.map(isUnlocked) ?? true else { return }
+        customTheme = nil
+        defaults.removeObject(forKey: "club.customTheme")
         selectedAccent = theme
         defaults.set(theme?.rawValue, forKey: Self.accentKey)
     }
@@ -354,6 +376,49 @@ final class GradeyClubStore {
         } catch {
             loadErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// Only the actual server level can unlock a transferable reward.
+    func issueGift() async throws -> String {
+        guard isFifty, serverLevel >= GradeyClub.fiftyLevel, !isIssuingGift,
+              let account = currentAccountID, let client, let authClient else {
+            throw GradeyClubRedeemError.giftLocked
+        }
+        isIssuingGift = true
+        defer { isIssuingGift = false }
+        let session = try await authClient.validSession()
+        guard session.account.id == account else { throw CancellationError() }
+        do {
+            let code = try await client.issueGift(gradeySession: session)
+            guard account == currentAccountID, isFifty else { throw CancellationError() }
+            return code
+        } catch GradeyClubRedeemError.giftUsed {
+            await refresh(force: true)
+            throw GradeyClubRedeemError.giftUsed
+        }
+    }
+
+    func claimGift(_ rawCode: String) async throws {
+        guard !isRedeeming, let account = currentAccountID, let client, let authClient else {
+            throw GradeyClubRedeemError.noProfile
+        }
+        // Share sheets can attach the explanatory message to the code.
+        let text = rawCode.uppercased()
+        guard let range = text.range(of: "(?<![A-Z0-9])G50-[0-9A-F]{32}(?![A-Z0-9])", options: .regularExpression) else {
+            throw GradeyClubRedeemError.invalidGift
+        }
+        let code = String(text[range])
+        isRedeeming = true
+        defer { isRedeeming = false }
+        let session = try await authClient.validSession()
+        guard session.account.id == account else { throw CancellationError() }
+        let updated = try await client.claimGift(code: code, gradeySession: session)
+        guard account == currentAccountID else { throw CancellationError() }
+        forgetPendingCode()
+        redeemErrorMessage = nil
+        lastRefresh = .now
+        apply(updated)
+        save(updated, for: account)
     }
 
     /// Joins the Club through a friend's code. True when it went through.

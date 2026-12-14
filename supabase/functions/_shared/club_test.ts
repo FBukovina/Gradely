@@ -1,8 +1,9 @@
-import { receivesClubPush } from "./club-delivery.ts";
+import { clubLevelCount, receivesClubPush } from "./club-delivery.ts";
 import {
   clubDebugAllowed,
   clubErrorCode,
   clubErrorStatus,
+  clubGiftCode,
   clubPushPayload,
   clubPushPreference,
   defaultInviteBaseURL,
@@ -142,7 +143,7 @@ Deno.test("club pushes use the app's own strings and open Club", () => {
     const payload = clubPushPayload({ id: "n", user_id: "u", kind, level, drop_id: null });
     return payload ? [payload.aps.alert["title-loc-key"], payload.aps.alert["loc-key"]] : null;
   };
-  assertEquals(keys("level", 9), ["club.push.level3.title", "club.push.level3.body"]);
+  assertEquals(keys("level", 9), ["club.push.friendJoined.title", "club.push.friendJoined.top"]);
   assertEquals(keys("level", null), ["club.push.level1.title", "club.push.level1.body"]);
   assertEquals(keys("invite_redeemed"), ["club.push.inviteRedeemed.title", "club.push.inviteRedeemed.body"]);
   assertEquals(keys("friend_joined", 2), ["club.push.friendJoined.title", "club.push.friendJoined.body"]);
@@ -176,4 +177,54 @@ Deno.test("Club beta pushes only reach eligible installations on the same accoun
   assertEquals(receivesClubPush(debug, false, true), true);
   assertEquals(receivesClubPush(debug, false, false), false);
   assertEquals(receivesClubPush(store, true, false), true);
+});
+
+Deno.test("extended Club levels use per-device keys and survive a downgrade", () => {
+  assertEquals(clubLevelCount(true, 6), 6);
+  assertEquals(clubLevelCount(false, 6), 3);
+  assertEquals(clubLevelCount(true, undefined), 3);
+  assertEquals(clubLevelCount(true, 100), 3);
+  for (const level of [4, 5, 6]) {
+    const row = { id: "n", user_id: "u", kind: "level", level, drop_id: null };
+    assertEquals(clubPushPayload(row, 6)?.aps.alert, {
+      "title-loc-key": "club.push.level" + level + ".title",
+      "loc-key": "club.push.level" + level + ".body",
+    });
+    assertEquals(clubPushPayload(row, 3)?.aps.alert["loc-key"], "club.push.friendJoined.top");
+  }
+  for (const level of [3, 4, 5, 6]) {
+    const row = { id: "n", user_id: "u", kind: "friend_joined", level, drop_id: null };
+    assertEquals(clubPushPayload(row, 6)?.aps.alert["loc-key"],
+      level === 6 ? "club.push.friendJoined.top" : "club.push.friendJoined.body");
+  }
+});
+
+Deno.test("FIFTY pushes only use keys supported by this installation", () => {
+  const row = { id: "n", user_id: "u", kind: "level", level: 7, drop_id: null };
+  assertEquals(clubLevelCount(true, 7), 7);
+  assertEquals(clubLevelCount(false, 7), 3);
+  assertEquals(clubPushPayload(row, 7)?.aps.alert, {
+    "title-loc-key": "club.push.level7.title",
+    "loc-key": "club.push.level7.body",
+  });
+  for (const count of [3, 6] as const) {
+    assertEquals(clubPushPayload(row, count)?.aps.alert["loc-key"], "club.push.friendJoined.top");
+  }
+  const friend = { ...row, kind: "friend_joined" };
+  assertEquals(clubPushPayload({ ...friend, level: 6 }, 7)?.aps.alert["loc-key"], "club.push.friendJoined.body");
+  assertEquals(clubPushPayload(friend, 7)?.aps.alert["loc-key"], "club.push.friendJoined.top");
+});
+
+Deno.test("FIFTY gifts are distinct from invite codes and absent from status", () => {
+  const code = "G50-1234567890ABCDEF1234567890ABCDEF";
+  assertEquals(clubGiftCode(" " + code.toLowerCase() + "\n"), code);
+  for (const bad of [null, 50, {}, "K7MPQ2", code.slice(1), code + "0", code.replace("A", "Z")]) {
+    assertEquals(clubGiftCode(bad), null);
+  }
+  for (const error of ["invalid_gift", "gift_used", "gift_locked"] as const) {
+    assertEquals(clubErrorCode({ message: "club:" + error }), error);
+    assertEquals(clubErrorStatus(error), 409);
+  }
+  const status = toClubStatus({ qualified_invites: 50, gift_code: code }, defaultInviteBaseURL);
+  assertEquals(JSON.stringify(status).includes(code), false);
 });

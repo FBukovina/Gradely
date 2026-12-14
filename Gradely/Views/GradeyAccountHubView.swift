@@ -973,6 +973,7 @@ private extension GradeyAccountHubView {
         case .club:
             GradeyClubSettingsDetail(
                 store: clubStore,
+                recapStore: recapStore,
                 isGuestMode: isGuestMode,
                 onLeaveGuestMode: {
                     dismiss()

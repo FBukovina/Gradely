@@ -43,7 +43,7 @@ final class RecapStore {
     }
 
     func hide(_ period: RecapPeriod) {
-        guard hiddenIDs.insert(period.id).inserted else { return }
+        guard period.kind != .custom, hiddenIDs.insert(period.id).inserted else { return }
         defaults.set(hiddenIDs.sorted(), forKey: Self.hiddenKey)
     }
 
@@ -54,7 +54,7 @@ final class RecapStore {
         let reportCards = reportCards ?? cachedReportCards()
         self.reportCards = reportCards
         let recap = RecapBuilder.build(period, input: input(reportCards: reportCards))
-        summaries[period.id] = recap
+        if period.kind != .custom { summaries[period.id] = recap }
         return recap
     }
 
@@ -73,7 +73,7 @@ final class RecapStore {
     /// Everything, including the period's timetable weeks and the subjects
     /// behind each day of absence.
     func recap(for period: RecapPeriod) async -> Recap {
-        let reportCards = await loadReportCards()
+        let reportCards = period.kind == .custom ? [] : await loadReportCards()
         var input = input(reportCards: reportCards)
         let schoolYearStart = RecapCalendar.date(ReportCardPeriod(containing: now()).startYear, 9, 1)
         let tomorrow = RecapCalendar.calendar.date(byAdding: .day, value: 1, to: RecapCalendar.calendar.startOfDay(for: now())) ?? now()

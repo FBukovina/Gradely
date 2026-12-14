@@ -317,13 +317,13 @@ enum Brand {
     /// Christmas red (#D4213D light, #FF5A6E dark) — both in the asset catalog.
     /// A Gradey Club member's accent colour wins over both.
     static var primary: Color {
-        GradeyClubStore.shared.activeAccent?.primary ?? defaultPrimary
+        GradeyClubStore.shared.activeCustomTheme?.primary ?? GradeyClubStore.shared.activeAccent?.primary ?? defaultPrimary
     }
 
     /// Emerald brand secondary (#1DA565 light, #1FF98C dark), or deep
     /// crimson (#9E1030 light, #E8344E dark) — both in the asset catalog.
     static var secondary: Color {
-        GradeyClubStore.shared.activeAccent?.secondary ?? defaultSecondary
+        GradeyClubStore.shared.activeCustomTheme?.secondary ?? GradeyClubStore.shared.activeAccent?.secondary ?? defaultSecondary
     }
 
     /// The look without a Club accent: teal, or red at Christmas. The Club
@@ -340,6 +340,7 @@ enum Brand {
     /// teal. Christmas red is too dark for dark ink in light mode, so there
     /// it's white, and a dark red ink in dark mode.
     static var onAccent: Color {
+        if GradeyClubStore.shared.activeCustomTheme != nil { return .gradelyAdaptive(light: .white, dark: .black) }
         if let club = GradeyClubStore.shared.activeAccent { return club.onAccent }
         return ChristmasSeason.isActive ? christmasOnAccent : standardOnAccent
     }

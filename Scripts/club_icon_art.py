@@ -1,4 +1,4 @@
-"""Art for the Gradey Club founding icon and the monthly drop icons.
+"""Art for Gradey Club gradients, the founding icon and monthly drops.
 
 Imported by make-club-icons.py. Each drawing starts from the standard green
 paper (its outline and A+ cut out of the background), puts it on a new
@@ -10,6 +10,7 @@ Needs Pillow and NumPy.
 
 import colorsys
 import importlib.util
+import json
 import math
 import random
 from pathlib import Path
@@ -193,6 +194,32 @@ def compose(background, *layers):
     for layer in layers:
         canvas.alpha_composite(layer)
     return canvas.convert("RGB")
+
+
+# MARK: Permanent gradients
+
+# Top left, top right, bottom left, bottom right. The two sides of the
+# paper stay distinct even at Home Screen size.
+# Recap reads the same palette. Keep the four corners in this order.
+GRADIENTS = {
+    name.capitalize(): ["#" + value for value in spec["corners"]]
+    for name, spec in json.loads((ASSETS.parent / "Resources" / "ClubGradients.json").read_text()).items()
+}
+
+
+def gradient_icon(corners):
+    """A four-corner colour field with a little breathing room for the mark."""
+    from PIL import ImageColor
+
+    tl, tr, bl, br = (np.array(ImageColor.getrgb(c), dtype=np.float32) for c in corners)
+    t = np.linspace(0, 1, S, dtype=np.float32)
+    t = t * t * (3 - 2 * t)
+    x, y = t[None, :, None], t[:, None, None]
+    top = tl + (tr - tl) * x
+    bottom = bl + (br - bl) * x
+    field = top + (bottom - top) * y
+    paper = placed_paper(scale=0.82, dx=-15, dy=-89)
+    return compose(Image.fromarray(field.round().astype(np.uint8)), paper)
 
 
 # MARK: Icons

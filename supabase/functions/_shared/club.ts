@@ -1,3 +1,5 @@
+import type { ClubLevelCount } from "./club-delivery.ts";
+
 /** Gradey Club referral helpers shared by the `club-referrals` function. */
 
 export const clubErrorCodes = [
@@ -10,9 +12,18 @@ export const clubErrorCodes = [
   "no_profile",
   "not_member",
   "drop_closed",
+  "invalid_gift",
+  "gift_used",
+  "gift_locked",
 ] as const;
 
 export type ClubErrorCode = typeof clubErrorCodes[number];
+
+export function clubGiftCode(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 64) return null;
+  const code = raw.trim().toUpperCase();
+  return /^G50-[0-9A-F]{32}$/.test(code) ? code : null;
+}
 
 /** Where invite links point until the Club page gets a custom domain. */
 export const defaultInviteBaseURL = "https://gradey-9628e.web.app/i/";
@@ -139,8 +150,8 @@ export interface ClubNotificationRow {
  * is set to. Tapping it opens Gradey Club. Null for a kind this build of the
  * sender doesn't know.
  */
-export function clubPushPayload(notification: ClubNotificationRow) {
-  const keys = clubPushKeys(notification);
+export function clubPushPayload(notification: ClubNotificationRow, maxLevel: ClubLevelCount = 3) {
+  const keys = clubPushKeys(notification, maxLevel);
   if (!keys) return null;
   return {
     aps: {
@@ -152,16 +163,21 @@ export function clubPushPayload(notification: ClubNotificationRow) {
   };
 }
 
-function clubPushKeys(notification: ClubNotificationRow) {
+function clubPushKeys(notification: ClubNotificationRow, maxLevel: ClubLevelCount) {
   switch (notification.kind) {
     case "invite_redeemed":
       return { title: "club.push.inviteRedeemed.title", body: "club.push.inviteRedeemed.body" };
     case "level": {
-      const level = Math.min(Math.max(notification.level ?? 1, 1), 3);
+      const level = Math.max(notification.level ?? 1, 1);
+      // Older builds are already at their maximum. Do not replay the Gold
+      // unlock or send keys missing from their string catalogs.
+      if (level > maxLevel) {
+        return { title: "club.push.friendJoined.title", body: "club.push.friendJoined.top" };
+      }
       return { title: `club.push.level${level}.title`, body: `club.push.level${level}.body` };
     }
     case "friend_joined":
-      return (notification.level ?? 0) >= 3
+      return (notification.level ?? 0) >= maxLevel
         ? { title: "club.push.friendJoined.title", body: "club.push.friendJoined.top" }
         : { title: "club.push.friendJoined.title", body: "club.push.friendJoined.body" };
     case "drop":

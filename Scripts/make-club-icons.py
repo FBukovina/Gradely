@@ -21,6 +21,7 @@ GradeyClub.swift and ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES.
 
 Needs Pillow and NumPy. Run from anywhere:
   python3 Scripts/make-club-icons.py                 # everything
+  python3 Scripts/make-club-icons.py --only gradients  # permanent gradients
   python3 Scripts/make-club-icons.py --only drawn    # just the drawn ones
   python3 Scripts/make-club-icons.py --only Frost    # one icon
 """
@@ -138,7 +139,7 @@ def write_icon(icons, name: str, art: Image.Image) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--only", help="'colours', 'drawn', or comma-separated icon names")
+    parser.add_argument("--only", help="'colours', 'gradients', 'drawn', or comma-separated icon names")
     only = parser.parse_args().only
     wanted = None if only is None else set(only.split(","))
 
@@ -165,8 +166,12 @@ def main() -> None:
             invite_images(painted["Gold"])
             print("Wrote club-invite/public images")
 
-    drawn = [(slug, make) for slug, _, make in club_icon_art().DRAFTS]
-    for slug, make in drawn:
+    art_module = club_icon_art()
+    for name, corners in art_module.GRADIENTS.items():
+        if wants(name, "gradients"):
+            write_icon(icons, name, art_module.gradient_icon(corners))
+
+    for slug, _, make in art_module.DRAFTS:
         name = slug[0].upper() + slug[1:]
         if wants(name, "drawn"):
             write_icon(icons, name, make())

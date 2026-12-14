@@ -262,8 +262,7 @@ struct GradeyDebugPanel: View {
         .accessibilityIdentifier("debugChristmasSection")
     }
 
-    /// Club levels to try on this device. Values are `GradeyClub` levels:
-    /// 1, 2 and 3 unlock at 1, 3 and 5 friends.
+    /// Club levels to try on this device. Keep the picker in sync with the real ladder.
     private func clubSection(_ store: GradeyClubStore) -> some View {
         let level = Binding<Int>(
             get: { store.debugLevelOverride ?? -1 },
@@ -284,9 +283,10 @@ struct GradeyDebugPanel: View {
                     Picker(selection: level) {
                         Text(verbatim: "Server (\(store.serverLevel))").tag(-1)
                         Text(verbatim: "Not a member").tag(0)
-                        Text(verbatim: "1 · 1 friend").tag(1)
-                        Text(verbatim: "2 · 3 friends").tag(2)
-                        Text(verbatim: "3 · 5 friends").tag(3)
+                        ForEach(GradeyClub.levelThresholds.indices, id: \.self) { i in
+                            Text(verbatim: "\(i + 1) · \(GradeyClub.levelName(i + 1)) (\(GradeyClub.levelThresholds[i]))")
+                                .tag(i + 1)
+                        }
                     } label: {
                         Text(verbatim: "Gradey Club level")
                     }

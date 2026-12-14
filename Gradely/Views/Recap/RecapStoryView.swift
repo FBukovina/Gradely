@@ -63,6 +63,8 @@ struct RecapStoryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @AppStorage("gradey.recap.musicMuted") private var musicMuted = false
+    // Freeze the palette across playback, PNGs and every frame of the movie.
+    @State private var look = RecapLook.current
     @State private var recap: Recap?
     /// False while only the quick summary is shown; the video waits for the rest.
     @State private var isComplete = false
@@ -121,6 +123,7 @@ struct RecapStoryView: View {
         }
         .overlay(alignment: .bottom) { footer }
         .overlay { videoPanel }
+        .environment(\.recapLook, look)
         .environment(\.colorScheme, .light)
         #if os(iOS)
         .statusBarHidden()
@@ -132,7 +135,11 @@ struct RecapStoryView: View {
         .onKeyPress(.leftArrow) { previous(); return .handled }
         .onKeyPress(.space) { togglePause(); return .handled }
         .sensoryFeedback(.selection, trigger: index)
+        .onChange(of: GradeyClubStore.shared.isFifty) { _, unlocked in
+            if period.kind == .custom && !unlocked { dismiss() }
+        }
         .task {
+            guard period.kind != .custom || GradeyClubStore.shared.isFifty else { dismiss(); return }
             isFocused = true
             // Seen once it's opened, even if it's closed before it finishes loading.
             store.hide(period)
@@ -156,7 +163,7 @@ struct RecapStoryView: View {
             // the slide has settled and is skipped for slides tapped past.
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled, let recap, let slide else { return }
-            shareURL = RecapShareImage.render(recap, slide: slide, number: index + 1)
+            shareURL = RecapShareImage.render(recap, slide: slide, number: index + 1, look: look)
             shareIndex = index
         }
         .onDisappear {
@@ -176,7 +183,7 @@ struct RecapStoryView: View {
                 .transition(.opacity)
                 .ignoresSafeArea()
         } else {
-            RecapBackground(gradient: RecapGradient(RecapPalette.mint, RecapPalette.tile(for: period), RecapPalette.spring))
+            RecapBackground(gradient: RecapPalette.cover)
                 .ignoresSafeArea()
         }
     }
@@ -185,10 +192,10 @@ struct RecapStoryView: View {
         VStack(spacing: Spacing.lg) {
             ProgressView()
                 .controlSize(.large)
-                .tint(RecapPalette.ink)
+                .tint(look.ink)
             Text(verbatim: AppL10n.string("recap.loading"))
                 .font(.gradely(.title3).weight(.semibold))
-                .foregroundStyle(RecapPalette.ink)
+                .foregroundStyle(look.ink)
         }
     }
 
@@ -232,7 +239,7 @@ struct RecapStoryView: View {
                 if slide != .intro && slide != .summary {
                     Text(verbatim: RecapText.title(period))
                         .font(.gradely(.subheadline).weight(.semibold))
-                        .foregroundStyle(RecapPalette.ink.opacity(0.75))
+                        .foregroundStyle(look.ink.opacity(0.75))
                 }
                 Spacer()
                 if hasMusic {
@@ -253,7 +260,7 @@ struct RecapStoryView: View {
                 .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("recapCloseButton")
             }
-            .foregroundStyle(RecapPalette.ink)
+            .foregroundStyle(look.ink)
         }
         .padding(.horizontal, Spacing.lg)
         .padding(.top, Spacing.md)
@@ -299,7 +306,7 @@ struct RecapStoryView: View {
             }
         }
         .buttonStyle(.bordered)
-        .tint(RecapPalette.ink)
+        .tint(look.ink)
         .padding(.horizontal, Spacing.lg)
         .padding(.bottom, Spacing.lg)
         .frame(maxWidth: 560)
@@ -316,12 +323,12 @@ struct RecapStoryView: View {
         .padding(.vertical, Spacing.md)
         .background {
             if filled {
-                Capsule().fill(RecapPalette.ink)
+                Capsule().fill(look.ink)
             } else {
-                Capsule().strokeBorder(RecapPalette.ink, lineWidth: 2)
+                Capsule().strokeBorder(look.ink, lineWidth: 2)
             }
         }
-        .foregroundStyle(filled ? Color.white : RecapPalette.ink)
+        .foregroundStyle(filled ? look.paper : look.ink)
         .contentShape(Capsule())
     }
 
@@ -341,7 +348,7 @@ struct RecapStoryView: View {
                         Text(verbatim: AppL10n.string("recap.video.exporting"))
                             .font(.gradely(.title3).weight(.bold))
                         ProgressView(value: progress)
-                            .tint(RecapPalette.mint)
+                            .tint(look.dark ? .white : (look.mesh?.first ?? RecapPalette.mint))
                         HStack {
                             Text(verbatim: (progress).formatted(.percent.precision(.fractionLength(0))))
                                 .font(.gradely(.subheadline).weight(.semibold).monospacedDigit())
@@ -363,7 +370,7 @@ struct RecapStoryView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, Spacing.md)
-                            .background(Capsule().fill(RecapPalette.mint))
+                            .background(Capsule().fill(look.dark ? .white : (look.mesh?.first ?? RecapPalette.mint)))
                             .foregroundStyle(RecapPalette.ink)
                         }
                         .buttonStyle(.plain)
@@ -400,7 +407,7 @@ struct RecapStoryView: View {
         withAnimation(.easeInOut(duration: 0.2)) { video = .exporting(0) }
         videoTask = Task {
             do {
-                let url = try await RecapVideo.export(recap) { value in video = .exporting(value) }
+                let url = try await RecapVideo.export(recap, look: look) { value in video = .exporting(value) }
                 video = .ready(url)
             } catch is CancellationError {
                 finishVideo()

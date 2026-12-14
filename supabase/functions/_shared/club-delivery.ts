@@ -7,3 +7,11 @@ export function receivesClubPush(
 ) {
   return launched || device.supports_club === true || (debug && device.environment === "sandbox");
 }
+
+export type ClubLevelCount = 3 | 6 | 7;
+
+// Never use a client-supplied number as a localization key or membership.
+export function clubLevelCount(supportsClub: boolean, reported: unknown): ClubLevelCount {
+  if (!supportsClub) return 3;
+  return reported === 6 || reported === 7 ? reported : 3;
+}

@@ -234,12 +234,22 @@ export function ConnectScreen() {
               <p className="connect-subheading">
                 {phase === "notAvailable" ? t("connect.notAvailable.body") : t("connect.expired.body")}
               </p>
+              <a className="plain-brand-link assistant-help" href="/assistants">
+                {t("assistants.guide")}
+                <Icon name="arrow-right-01" size={15} />
+              </a>
             </>
           ) : (
             <>
               {client && <AssistantLogo host={client.host} verified={client.verified} size={38} />}
               <h1 className="connect-heading">{t("connect.heading", { client: clientName })}</h1>
               <p className="connect-subheading">{t("connect.subheading", { client: clientName })}</p>
+              {client?.verified && (
+                <div className="assistant-origin">
+                  <Icon name="security-check" size={16} />
+                  <span>{t("assistants.checkHost", { host: client.host })}</span>
+                </div>
+              )}
               <ol className="auth-steps">
                 <li className="auth-step">
                   <span className="auth-step-num">1</span>

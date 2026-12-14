@@ -13,6 +13,7 @@ import {
 } from "../shared/schoolMath.ts";
 import type { SchoolOverviewResponse, TimetableKind, WebSessionSummary } from "../shared/types.ts";
 import { EmptyState, GradeyWordmark, Icon } from "./components/Primitives.tsx";
+import { LandingScreen } from "./views/LandingScreen.tsx";
 import { QRLoginScreen, type ThemeMode } from "./views/QRLoginScreen.tsx";
 import { TodaySectionView } from "./views/TodaySectionView.tsx";
 import { MarksSectionView } from "./views/MarksSectionView.tsx";
@@ -179,6 +180,12 @@ export function App() {
     [],
   );
 
+  useEffect(() => {
+    if (authPhase === "signedIn" || window.location.pathname !== "/" || reauthNotice) {
+      document.title = translate(locale, "app.webSubtitle", {}, false);
+    }
+  }, [authPhase, locale, reauthNotice]);
+
   // Initial session check on page load
   useEffect(() => {
     let cancelled = false;
@@ -274,6 +281,10 @@ export function App() {
   }
 
   if (authPhase === "signedOut" || !session) {
+    // Don't start a QR challenge for someone browsing the product page.
+    if (window.location.pathname === "/" && !reauthNotice) {
+      return <LandingScreen locale={locale} onChangeLocale={setLocale} />;
+    }
     return (
       <QRLoginScreen
         locale={locale}
@@ -330,6 +341,8 @@ export function App() {
                 type="button"
                 className="sidebar-item"
                 data-active={activeNav === item.id}
+                aria-label={item.label}
+                aria-current={activeNav === item.id ? "page" : undefined}
                 onClick={() => {
                   if (item.id === "settings") {
                     setSettingsNavRequest((prev) => ({
@@ -341,7 +354,8 @@ export function App() {
                 }}
               >
                 <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
+                <span className={item.id === "homework" ? "nav-full" : undefined}>{item.label}</span>
+                {item.id === "homework" && <span className="nav-compact">{t("nav.shortHomework")}</span>}
               </button>
             ))}
           </nav>

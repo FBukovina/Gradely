@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./styles/gradey.css";
 import { App } from "./client/App.tsx";
 import { ConnectScreen } from "./client/views/ConnectScreen.tsx";
+import { AssistantsScreen } from "./client/views/AssistantsScreen.tsx";
 import { ChangelogScreen } from "./client/views/ChangelogScreen.tsx";
 
 interface BoundaryState {
@@ -66,6 +67,8 @@ createRoot(rootEl).render(
         <ConnectScreen />
       ) : /^\/changelog\/?$/.test(window.location.pathname) ? (
         <ChangelogScreen />
+      ) : /^\/assistants\/?$/.test(window.location.pathname) ? (
+        <AssistantsScreen />
       ) : (
         <App />
       )}

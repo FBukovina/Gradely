@@ -1,0 +1,201 @@
+.landing {
+  --mint: #55f4bd;
+  --subtle: #aec4c1;
+  --line: #e2fff521;
+  color: #f5fffb;
+  background: #041212;
+  isolation: isolate;
+  overflow: clip;
+  min-height: 100svh;
+}
+.landing a { color: inherit; text-decoration: none; }
+.landing button { cursor: pointer; border: 0; background: none; padding: 0; }
+.landing a:focus-visible, .landing button:focus-visible { outline: 3px solid #90ffdf; outline-offset: 4px; }
+.landing .gradey-wordmark { background-color: currentColor; }
+.land-width { width: min(1130px, 87%); margin-inline: auto; }
+.land-head, .land-head nav, .land-head-actions, .land-login, .land-brand, .land-downloads,
+.land-cta, .land-web, .land-assistants, .land-bottom { display: flex; align-items: center; }
+.land-head { position: relative; z-index: 1; justify-content: space-between; min-height: 94px; }
+.land-head nav { gap: clamp(20px, 3vw, 46px); font-size: 15px; color: #d3e2e0; font-weight: 500; }
+.land-head-actions { gap: 16px; }
+.land-lang { width: 42px; height: 44px; font-size: 14px; font-weight: 600; color: var(--subtle); }
+.land-login {
+  border-radius: 100px;
+  padding: 0 20px;
+  gap: 10px;
+  height: 46px;
+  background: #d2fff30e;
+  border: 1px solid #ddfff436;
+  font-size: 15px;
+  font-weight: 600;
+}
+.land-head nav a:hover, .land-lang:hover, .land-bottom a:hover { color: var(--mint); }
+.land-hero { position: relative; isolation: isolate; }
+.land-hero::before, .land-waves {
+  pointer-events: none;
+  position: absolute;
+  width: 100%;
+  z-index: -1;
+}
+.land-hero::before {
+  content: "";
+  inset: -100px 0 0;
+  background:
+    radial-gradient(ellipse 29% 42% at 75% 48%, #14cf9580, transparent),
+    radial-gradient(ellipse 43% 64% at 73% 41%, #006b56cc, transparent),
+    radial-gradient(ellipse 39% 57% at 93% 30%, #0340549e, transparent),
+    radial-gradient(ellipse 54% 76% at 23% 2%, #073a3266, transparent);
+}
+.land-waves { height: 100%; inset: 0; }
+.land-hero-grid {
+  display: grid;
+  grid-template-columns: 55% 45%;
+  align-items: center;
+  min-height: clamp(660px, calc(100svh - 94px), 830px);
+  padding-block: 36px 75px;
+}
+.land-copy h1, .landing h2 { margin: 0; text-wrap: balance; }
+.land-copy h1 { font-size: clamp(68px, 7.3vw, 104px); line-height: 1.01; letter-spacing: -.062em; word-spacing: .03em; }
+:lang(en).landing .land-copy h1 { font-size: clamp(51px, 6vw, 88px); }
+.land-copy h1 span {
+  color: var(--mint);
+  background: linear-gradient(110deg, #7dffbe 4%, #20edbe 50%, #46dcea);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.land-copy p, .land-ai p { color: var(--subtle); font-size: clamp(17px, 1.48vw, 21px); line-height: 1.55; text-wrap: pretty; }
+.land-copy p { margin: 26px 0 32px; max-width: min(93%, 475px); }
+.land-downloads { gap: 12px; }
+.land-cta {
+  min-height: 57px;
+  border-radius: 18px;
+  padding-inline: 25px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  gap: 10px;
+}
+.landing .land-cta { color: #05251f; background: var(--mint); }
+.landing .land-secondary { color: #f1fff9; background: #dcfff508; border: 1px solid #dcfff535; }
+.land-secondary > span:last-child { color: var(--subtle); font-size: 11px; font-weight: 500; letter-spacing: .04em; }
+.landing .land-cta:hover { background: #8dffd4; }
+.landing .land-secondary:hover, .land-login:hover { background: #dbfff21c; }
+.landing .land-web { color: var(--mint); width: fit-content; gap: 9px; font-size: 16px; min-height: 44px; margin-top: 17px; font-weight: 600; }
+.land-web:hover { text-decoration: underline; text-underline-offset: .26em; }
+.land-device { display: grid; place-items: center; perspective: 1300px; }
+.land-phone {
+  position: relative;
+  width: min(100%, 306px);
+  padding: 8px;
+  background: #030807;
+  border: 2px solid #82918e;
+  border-radius: 16% / 7.5%;
+  box-shadow: inset 0 0 0 2px #344541, 0 0 0 1px #11211f, 0 24px 75px -20px #000b, 0 4px 12px #0005;
+  overflow: hidden;
+}
+.land-phone::after {
+  content: "";
+  display: block;
+  background: #000;
+  width: 27%;
+  height: 3.8%;
+  border-radius: 99px;
+  position: absolute;
+  left: 36.5%;
+  top: 2.8%;
+}
+.land-phone img { display: block; width: 100%; height: auto; border-radius: 14% / 6.5%; }
+.land-device .land-phone {
+  width: clamp(260px, min(25vw, 34svh), 324px);
+  transform: rotateY(-11deg) rotateX(5deg) rotateZ(6deg);
+  box-shadow: inset 0 0 0 2px #344541, -4px 2px 0 #53605f, -7px 4px 0 #192825,
+    -24px 50px 52px -18px #0009, -5px 8px 18px #0005;
+}
+.landing h2 { font-size: clamp(38px, 4vw, 61px); line-height: 1.07; letter-spacing: -.055em; }
+.land-tour, .land-ai, .land-bottom { border-top: 1px solid var(--line); }
+.land-tour {
+  display: grid;
+  grid-template-columns: 46% 45%;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 94px;
+}
+.land-feature {
+  grid-area: 1 / 1;
+  height: clamp(395px, 40vw, 510px);
+  border-radius: 42px;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  padding-top: 54px;
+  align-items: flex-start;
+  background: linear-gradient(127deg, #123f3f, #248a73 45%, #70e9af);
+}
+.land-feature .land-phone { width: min(75%, 321px); }
+.land-switcher { margin-top: 30px; }
+.land-switcher button {
+  width: 100%;
+  display: grid;
+  text-align: left;
+  grid-template-columns: auto 1fr auto;
+  gap: 18px;
+  font-size: 22px;
+  font-weight: 600;
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding-block: 21px;
+}
+.land-switcher button:hover, .land-switcher button[aria-pressed=true] { color: var(--mint); }
+.land-switcher small { display: block; font-size: 17px; font-weight: 400; color: var(--subtle); line-height: 1.5; margin-top: 8px; }
+.land-switcher .hgi-icon { margin-top: 4px; }
+.land-ai { padding: 86px 0; display: grid; justify-items: center; text-align: center; }
+.land-ai p { max-width: 630px; margin: 21px 0 0; }
+.land-assistants { gap: 14px; margin-bottom: 27px; }
+.land-assistants > span:last-child { color: var(--mint); font-weight: 600; font-size: 15px; border-left: 1px solid var(--line); padding-left: 16px; }
+.land-bottom { padding-block: 34px 40px; gap: 26px; flex-wrap: wrap; font-size: 14px; color: var(--subtle); }
+.land-bottom .gradey-wordmark { margin-right: auto; color: #fff; }
+@media (max-width: 900px) {
+  .land-width { width: 92%; }
+  .land-head nav { gap: 14px; font-size: 14px; }
+  .land-head-actions { gap: 4px; }
+  .land-login { padding-inline: 15px; }
+  .land-cta { padding-inline: 19px; }
+  .land-tour { padding-block: 56px; grid-template-columns: 45% 48%; }
+}
+@media (max-width: 760px) {
+  .land-width { width: min(90%, 520px); }
+  .land-head { flex-wrap: wrap; padding-top: 14px; }
+  .land-brand { width: 102px; }
+  .land-login { font-size: 14px; gap: 6px; height: 44px; }
+  .land-head nav { order: 3; width: 100%; justify-content: space-between; margin-top: 6px; }
+  .land-head nav a { display: flex; align-items: center; min-height: 42px; }
+  .land-hero-grid { display: flex; flex-direction: column; padding: 37px 0 60px; gap: 36px; }
+  .land-copy { text-align: center; width: 100%; }
+  .land-copy h1 { font-size: clamp(49px, 14.6vw, 80px); }
+  :lang(en).landing .land-copy h1 { font-size: min(12.6vw, 70px); }
+  .land-copy p { font-size: 17px; max-width: 420px; margin: 20px auto 23px; }
+  .land-downloads { justify-content: center; gap: 8px; }
+  .land-cta { min-height: 52px; border-radius: 16px; gap: 7px; padding-inline: 17px; font-size: 16px; }
+  .land-copy .land-web { margin: 9px auto 0; font-size: 15px; }
+  .land-hero::before {
+    background: radial-gradient(ellipse 74% 30% at 55% 64%, #068566, transparent),
+      radial-gradient(ellipse 115% 45% at 34% 54%, #054c50, transparent),
+      radial-gradient(ellipse 100% 40% at 50% 0, #082f29, transparent);
+  }
+  .land-device .land-phone { width: min(66vw, 275px); transform: rotateY(-6deg) rotateZ(4deg); }
+  .land-waves { top: 32%; height: 54%; width: 170%; left: -42%; }
+  .land-tour { display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding-block: 44px; }
+  .land-tour h2 { text-align: center; }
+  .land-switcher { margin-top: 24px; }
+  .land-switcher button { font-size: 19px; padding-block: 15px; gap: 12px; }
+  .land-switcher small { font-size: 16px; }
+  .land-feature { height: min(95vw, 440px); border-radius: 27px; padding-top: 34px; }
+  .land-ai { padding-block: 57px; }
+  .land-bottom { flex-direction: column; align-items: flex-start; gap: 18px; }
+}
+@media (max-width: 380px) {
+  .land-brand { width: 85px; }
+  .land-cta { padding-inline: 12px; font-size: 15px; }
+  .land-secondary > span:last-child { display: none; }
+  .land-head nav { font-size: 13px; }
+}

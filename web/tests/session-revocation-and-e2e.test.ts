@@ -712,7 +712,7 @@ describe("Gradey for Web — End-to-End QR Pairing, Independent School Proxy & S
         ),
       ).toBe("otevři Gradey pro web a přihlas se přes Gradey ID a Bakaláři.");
       expect(translate("cs", "settings.dest.linkedDevices", undefined, true)).toBe(
-        "propojená zařízení",
+        "web a aplikace",
       );
 
       // Gradey ID Account Hub & Profile endpoints over authenticated session + CSRF

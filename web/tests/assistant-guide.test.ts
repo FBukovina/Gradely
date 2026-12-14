@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { assistants, hasApproval, MCP_ADDRESS, verifiedAssistant } from "../src/client/components/assistants.ts";
+import { RELEASES, releaseAnchor } from "../src/client/changelog.ts";
+import { translate } from "../src/shared/i18n.ts";
+
+describe("Assistant setup", () => {
+  const grant = {
+    connectionKind: "connector" as const,
+    connectorHost: "chatgpt.com",
+    connectorVerified: true,
+    expiresAt: "2026-12-15T00:00:00Z",
+  };
+  const now = Date.parse("2026-12-14T00:00:00Z");
+  const [chatGPT, claude] = assistants;
+
+  it("uses the public MCP URL and only known provider pages", () => {
+    expect(MCP_ADDRESS).toBe("https://gradey.openside.tech/mcp");
+    expect(chatGPT.settings).toBe("https://chatgpt.com/plugins");
+    expect(claude.settings).toBe("https://claude.ai/customize/connectors");
+  });
+
+  it("matches a verified redirect host without trusting the display name", () => {
+    for (const assistant of assistants) {
+      for (const host of assistant.hosts) {
+        expect(verifiedAssistant(host, true)).toEqual(assistant);
+        expect(verifiedAssistant(host, false)).toBeUndefined();
+        expect(verifiedAssistant(host)).toBeUndefined();
+        expect(verifiedAssistant(host + ".example.org", true)).toBeUndefined();
+      }
+    }
+  });
+
+  it("restricts approvals to the right assistant and unexpired connector grants", () => {
+    expect(hasApproval(chatGPT, [grant], now)).toBe(true);
+    expect(hasApproval(claude, [grant], now)).toBe(false);
+    expect(hasApproval(chatGPT, [grant], Date.parse(grant.expiresAt))).toBe(false);
+    expect(hasApproval(chatGPT, [{ ...grant, expiresAt: "?" }], now)).toBe(false);
+    expect(hasApproval(chatGPT, [{ ...grant, connectionKind: "browser" }], now)).toBe(false);
+    expect(hasApproval(chatGPT, [{ ...grant, connectorVerified: false }], now)).toBe(false);
+  });
+
+  it("keeps app release history distinct from the web beta announcement", () => {
+    const entry = RELEASES.find((release) => releaseAnchor(release) === "web-2026-12-14");
+    expect(entry?.kind).toBe("web");
+    expect(entry?.version).toBeUndefined();
+    expect(entry?.assistantGuide).toBe(true);
+    for (const locale of ["en", "cs"] as const) {
+      expect(translate(locale, "assistants.requirement")).toContain("2.11");
+      expect(translate(locale, "connect.notAvailable.body")).toContain("2.11");
+      expect(translate(locale, "connect.step1")).not.toMatch(/older versions|starší verzi/);
+      expect(translate(locale, "login.step2")).toMatch(/older versions|starší verzi/);
+    }
+  });
+});

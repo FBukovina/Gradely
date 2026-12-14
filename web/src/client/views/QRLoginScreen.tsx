@@ -39,6 +39,7 @@ export function QRLoginScreen({
   reauthNotice,
 }: QRLoginScreenProps) {
   const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [appLink, setAppLink] = useState<string | null>(null);
   const [qrSvg, setQrSvg] = useState<string | null>(null);
   const [expiresAtMs, setExpiresAtMs] = useState<number | null>(null);
   const [ttlSeconds, setTtlSeconds] = useState<number>(60);
@@ -85,6 +86,7 @@ export function QRLoginScreen({
 
         const expMs = Date.parse(created.expiresAt);
         setChallengeId(created.challengeId);
+        setAppLink(created.qrPayload.startsWith("gradey://pair?") ? created.qrPayload : null);
         setQrSvg(svg);
         setExpiresAtMs(expMs);
         setTtlSeconds(created.ttlSeconds || 60);
@@ -247,9 +249,9 @@ export function QRLoginScreen({
     <div className="aurora-canvas auth-shell">
       {isChristmas && <SnowfallOverlay />}
       <header className="auth-topbar">
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+        <a className="changelog-home" href="/" aria-label="Gradey">
           <GradeyWordmark width={118} height={32} />
-        </div>
+        </a>
 
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           <div className="segmented-control" role="group" aria-label="Language">
@@ -339,6 +341,12 @@ export function QRLoginScreen({
             </div>
           )}
 
+          {appLink && (status === "pending" || status === "scanned") && (
+            <a className="plain-brand-link login-app-link" href={appLink} data-testid="login-open-app">
+              <Icon name="smart-phone-01" size={18}/>{t("connect.openInApp")}
+              <Icon name="arrow-right-01" size={15}/>
+            </a>
+          )}
           <ol className="auth-steps">
             <li className="auth-step">
               <span className="auth-step-num">1</span>
@@ -532,15 +540,17 @@ export function QRLoginScreen({
           display: "flex",
           alignItems: "center",
           gap: "7px",
+          flexWrap: "wrap",
           fontSize: "12.5px",
           color: "var(--text-tertiary)",
         }}
       >
         <Icon name="security-lock" size={14} />
         <span>{t("login.securityNote")}</span>
-        <a className="login-footer-link" href="/changelog">
-          {t("changelog.link")}
-        </a>
+        <nav className="login-footer-links">
+          <a className="login-footer-link" href="/assistants">{t("assistants.title")}</a>
+          <a className="login-footer-link" href="/changelog">{t("changelog.link")}</a>
+        </nav>
       </footer>
 
       {gradeyIdModalOpen && (

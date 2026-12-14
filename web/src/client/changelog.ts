@@ -30,6 +30,7 @@ export interface ChangelogRelease {
   platforms: ChangelogPlatform[];
   summary: Localized;
   note?: Localized;
+  assistantGuide?: boolean;
   items: ChangelogItem[];
 }
 
@@ -38,6 +39,43 @@ const IOS: ChangelogPlatform[] = ["iphone", "ipad", "watch"];
 const MAC_ONLY: ChangelogPlatform[] = ["mac"];
 
 export const RELEASES: ChangelogRelease[] = [
+  {
+    kind: "web",
+    date: "2026-12-14",
+    platforms: ["web"],
+    assistantGuide: true,
+    summary: {
+      cs: "Nový web Gradey a průvodce pro ChatGPT a Claude.",
+      en: "A new home for Gradey and setup for ChatGPT and Claude.",
+    },
+    note: {
+      cs: "Propojení asistenta vyžaduje interní betu 2.11 na iPhonu nebo účet s povoleným přístupem. Běžné přihlášení do webu se nemění.",
+      en: "Connecting an assistant requires the internal 2.11 iPhone beta or an account with access. Regular web sign-in is unchanged.",
+    },
+    items: [
+      {
+        title: { cs: "Gradey na mobilu", en: "Gradey on mobile" },
+        body: {
+          cs: "Na úvodní stránce si můžeš prohlédnout aplikaci a stáhnout ji do telefonu. Na iPhonu můžeš při přihlášení otevřít Gradey přímo z webu.",
+          en: "Preview the app and get it on your phone from the homepage. On iPhone, sign in by opening Gradey directly from the web.",
+        },
+      },
+      {
+        title: { cs: "Průvodce pro každého asistenta", en: "Setup for each assistant" },
+        body: {
+          cs: "V Nastavení → Web a aplikace zkopíruješ adresu MCP a otevřeš správné nastavení asistenta. Přístup potvrdíš v Gradey na iPhonu.",
+          en: "In Settings → Web & Apps, copy the MCP address and open your assistant’s settings. Approve access in Gradey on iPhone.",
+        },
+      },
+      {
+        title: { cs: "Přehled přístupů", en: "Manage access" },
+        body: {
+          cs: "Při párování zkontroluj doménu asistenta. Přístup ke známkám, rozvrhu, absenci a úkolům můžeš ve Webu a aplikacích kdykoli zrušit.",
+          en: "Check the assistant’s domain while pairing. Revoke access to marks, timetable, attendance and homework at any time under Web & Apps.",
+        },
+      },
+    ],
+  },
   {
     kind: "web",
     date: "2026-12-10",
@@ -50,8 +88,8 @@ export const RELEASES: ChangelogRelease[] = [
       {
         title: { cs: "Přihlášení přístupovým klíčem", en: "Sign in with a passkey" },
         body: {
-          cs: "Po přihlášení QR kódem si v prohlížeči ulož přístupový klíč a příště se přihlas přes Touch ID, Face ID nebo Windows Hello. Klíč vytvoříš i v Nastavení → Propojená zařízení.",
-          en: "After signing in with the QR code, save a passkey in your browser and next time sign in with Touch ID, Face ID or Windows Hello. You can also create one in Settings → Linked devices.",
+          cs: "Po přihlášení QR kódem si v prohlížeči ulož přístupový klíč a příště se přihlas přes Touch ID, Face ID nebo Windows Hello. Klíč vytvoříš i v Nastavení → Web a aplikace.",
+          en: "After signing in with the QR code, save a passkey in your browser and next time sign in with Touch ID, Face ID or Windows Hello. You can also create one in Settings → Web & Apps.",
         },
       },
       {

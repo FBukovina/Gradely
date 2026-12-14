@@ -1,6 +1,6 @@
 {
   "name": "gradey-web",
-  "version": "2.9.0",
+  "version": "2.11.0",
   "private": true,
   "type": "module",
   "description": "Gradey for Web — desktop-first school client with QR-based authentication",

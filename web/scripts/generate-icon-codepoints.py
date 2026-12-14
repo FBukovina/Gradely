@@ -7,7 +7,7 @@ shaping skips some of the font's ligatures (for example `settings-01` or
 glyphs (`security-lock` -> shield + lock), so ligatures alone aren't reliable.
 
 Only names that appear as string literals in src/ are written, to keep the
-bundle small. Run it after using a new icon (needs fontTools):
+bundle small. Run it after using a new icon (needs fontTools and brotli):
 
     python3 scripts/generate-icon-codepoints.py
 
@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
+from fontTools import subset
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT = ROOT / "public/fonts/hgi-stroke-rounded.ttf"
@@ -70,6 +71,21 @@ def main() -> None:
     ]
     OUT.write_text("\n".join(lines), encoding="utf-8")
     print(f"{OUT.relative_to(ROOT)}: {len(used)} icons")
+
+    # Ship only the icons used in the client. Keep the complete TTF as the
+    # source for the next run and a fallback for ligatures not in the map.
+    fonts = ROOT / "src/styles/fonts"
+    fonts.mkdir(exist_ok=True)
+    symbols = TTFont(FONT, recalcTimestamp=False)
+    slicer = subset.Subsetter()
+    slicer.populate(unicodes=[available[name] for name in used])
+    slicer.subset(symbols)
+    symbols.flavor = "woff2"
+    symbols.save(fonts / "gradey-icons.woff2")
+    for path in FONT.parent.glob("SpaceGrotesk-*.ttf"):
+        family = TTFont(path, recalcTimestamp=False)
+        family.flavor = "woff2"
+        family.save(fonts / path.with_suffix(".woff2").name)
 
 
 if __name__ == "__main__":

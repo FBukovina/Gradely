@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { verifiedAssistant } from "./assistants.ts";
 import claude from "./claude.svg";
 import chatGPT from "./chatgpt.svg";
 
@@ -10,11 +11,11 @@ interface Props {
 }
 
 export function AssistantLogo({ host, verified, size, fallback = null }: Props) {
-  if (!verified) return fallback;
-  if (host === "claude.ai" || host === "claude.com") {
+  const assistant = verifiedAssistant(host, verified);
+  if (assistant?.id === "claude") {
     return <img alt="" src={claude} width={size} height={size} />;
   }
-  if (host === "chatgpt.com" || host === "chat.openai.com") {
+  if (assistant?.id === "chatGPT") {
     return <span aria-hidden="true" style={{
       display: "inline-block", width: size, height: size, backgroundColor: "currentColor",
       mask: `url("${chatGPT}") center / contain no-repeat`,

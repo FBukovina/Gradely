@@ -1,3 +1,5 @@
+import { version as webVersion } from "../../../package.json";
+import { AssistantGuide } from "../components/AssistantGuide.tsx";
 import { AssistantLogo } from "../components/AssistantLogo.tsx";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { webApi } from "../api.ts";
@@ -568,7 +570,7 @@ export function SettingsSectionView({
               <SettingsOverviewRow
                 icon="help-circle"
                 title={t("settings.dest.about")}
-                trailingValue="2.9.0"
+                trailingValue={webVersion}
                 onSelect={() => openPage("about")}
               />
             </div>
@@ -789,6 +791,20 @@ export function SettingsSectionView({
               </div>
 
               <SettingsFootnote icon="smart-phone-01" text={t("settings.session.macHint")} />
+
+              <details className="settings-assistants">
+                <summary>
+                  <span className="assistant-pair" aria-hidden="true">
+                    <AssistantLogo host="chatgpt.com" verified size={22} />
+                    <AssistantLogo host="claude.ai" verified size={22} />
+                  </span>
+                  <span>ChatGPT &amp; Claude</span>
+                  <span className="assistant-beta">{t("assistants.beta")}</span>
+                  <Icon name="arrow-right-01" size={16} />
+                </summary>
+                <p>{t("assistants.requirement")}</p>
+                <AssistantGuide locale={locale} devices={webDevices} />
+              </details>
 
               {canUsePasskey && passkeyStatus?.available && (
                 <section className="settings-section-block" data-testid="passkey-settings">
@@ -1446,7 +1462,7 @@ export function SettingsSectionView({
                   <div className="settings-row-divider settings-row-divider-text" />
                   <SettingsValueRow
                     label={t("settings.about.version")}
-                    value="2.9.0 (web)"
+                    value={webVersion + " (web)"}
                     tabular
                   />
                   <div className="settings-row-divider settings-row-divider-text" />

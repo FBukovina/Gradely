@@ -45,4 +45,28 @@ struct ProviderPageScannerTests {
             try ProviderResponse.firstJSONObject(in: page, containingKey: "dates", budget: 5_000_000)
         }
     }
+
+    @Test func limitsCombinedObjectAndArrayDepthBeforeDecoding() throws {
+        func page(arrays: Int) -> String {
+            #"{"dates":"# + String(repeating: "[", count: arrays) + "0"
+                + String(repeating: "]", count: arrays) + "}"
+        }
+        let allowed = page(arrays: 63)
+        let excessive = page(arrays: 64)
+        #expect(try ProviderResponse.firstJSONObjectData(in: allowed, containingKey: "dates") != nil)
+        #expect(ProviderResponse.jsonObject(from: Data(allowed.utf8)) != nil)
+        #expect(throws: ProviderResponseError.pageTooComplex) {
+            try ProviderResponse.firstJSONObjectData(in: excessive, containingKey: "dates")
+        }
+        #expect(ProviderResponse.jsonObject(from: Data(excessive.utf8)) == nil)
+    }
+
+    @Test func ignoresDelimitersInEscapedText() throws {
+        let value = String(repeating: "[{\"}\\\\", count: 100)
+        let data = try JSONSerialization.data(withJSONObject: ["dates": value])
+        let page = "init(" + String(decoding: data, as: UTF8.self) + ");"
+        let object = try ProviderResponse.firstJSONObject(in: page, containingKey: "dates")
+        #expect(object?["dates"] as? String == value)
+        #expect(ProviderResponse.jsonObject(from: data)?["dates"] as? String == value)
+    }
 }

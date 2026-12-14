@@ -35,7 +35,21 @@ public enum ProviderResponse {
     }
 
     public static func jsonObject(from data: Data) -> [String: Any]? {
-        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard data.count <= maxBytes else { return nil }
+        var state = ScanState()
+        do {
+            for byte in data { try state.consume(byte) }
+        } catch {
+            return nil
+        }
+        return decodeScannedObject(data)
+    }
+
+    private static func decodeScannedObject(_ data: Data) -> [String: Any]? {
+        // The scanner reads UTF-8. Reject raw NULs so Foundation cannot
+        // autodetect another encoding and interpret different delimiters.
+        guard !data.contains(0) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
     private static let openBrace = UInt8(ascii: "{")
@@ -75,7 +89,7 @@ public enum ProviderResponse {
             }
             try spend(end - start + 1, from: &steps)
             let data = Data(bytes[start...end])
-            if let object = jsonObject(from: data), object[key] != nil {
+            if let object = decodeScannedObject(data), object[key] != nil {
                 return (data, object)
             }
             // Not JSON (a script literal, say). Keep scanning inside it.
@@ -98,14 +112,15 @@ public enum ProviderResponse {
         return result
     }
 
-    private static func balancedObjectEnd(in bytes: [UInt8], from start: Int, steps: inout Int) throws -> Int? {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var index = start
-        while index < bytes.count {
-            try spend(1, from: &steps)
-            let byte = bytes[index]
+    // Foundation decodes containers recursively. The page scan budget alone
+    // can't bound stack usage on the first parse, especially on the Watch.
+    private struct ScanState {
+        private(set) var objects = 0
+        private var arrays = 0
+        private var inString = false
+        private var escaped = false
+
+        mutating func consume(_ byte: UInt8) throws {
             if inString {
                 if escaped {
                     escaped = false
@@ -114,15 +129,26 @@ public enum ProviderResponse {
                 } else if byte == quote {
                     inString = false
                 }
-            } else if byte == quote {
-                inString = true
-            } else if byte == openBrace {
-                depth += 1
-            } else if byte == closeBrace {
-                depth -= 1
-                if depth == 0 { return index }
+                return
             }
-            index += 1
+            switch byte {
+            case quote: inString = true
+            case openBrace: objects += 1
+            case closeBrace: objects = max(0, objects - 1)
+            case UInt8(ascii: "["): arrays += 1
+            case UInt8(ascii: "]"): arrays = max(0, arrays - 1)
+            default: return
+            }
+            guard objects + arrays <= 64 else { throw ProviderResponseError.pageTooComplex }
+        }
+    }
+
+    private static func balancedObjectEnd(in bytes: [UInt8], from start: Int, steps: inout Int) throws -> Int? {
+        var state = ScanState()
+        for index in start..<bytes.count {
+            try spend(1, from: &steps)
+            try state.consume(bytes[index])
+            if state.objects == 0 { return index }
         }
         return nil
     }

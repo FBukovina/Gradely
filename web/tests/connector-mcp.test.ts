@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -906,10 +906,11 @@ describe("connector refresh tokens", () => {
 describe("Private ChatGPT sample account", () => {
   const page = ORIGIN + "/api/oauth/reviewer";
   const password = randomBytes(32).toString("base64url");
-  function demo() {
+  function demo(walkthrough?: string) {
     const ledger = new Map<string, string>();
     const h = harness("all", async () => { throw new Error("Review must never call a school"); }, {
       passwordHash: createHash("sha256").update(password).digest("hex"),
+      walkthrough,
       ledger: async (req) => {
         const previous = ledger.get(req.id);
         if (req.action === "active") return !!previous;
@@ -943,11 +944,35 @@ describe("Private ChatGPT sample account", () => {
     const ticket = text.match(/name="ticket" value="([^"]+)"/)![1]!;
     return { client_id, verifier, cookie, ticket, url };
   }
+  it("serves the private walkthrough and byte ranges only with a valid reviewer login", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gradey-video-"));
+    const clip = join(dir, "test.mp4");
+    writeFileSync(clip, "test-video");
+    const h = demo(clip);
+    const url = page + "/walkthrough";
+    try {
+      expect(await (await h.app.request(url)).text()).toContain("Sign in to watch");
+      expect((await h.app.request(url + ".mp4")).status).toBe(401);
+      const signedIn = await form(h, "", { username: "reviewer", password, watch: "1" });
+      expect(signedIn.status).toBe(303);
+      expect(signedIn.headers.get("location")).toBe("/api/oauth/reviewer/walkthrough");
+      const headers = { cookie: signedIn.headers.get("set-cookie")!.split(";")[0]! };
+      expect(await (await h.app.request(url, { headers })).text()).toContain("<video ");
+      const part = await h.app.request(url + ".mp4", { headers: { ...headers, range: "bytes=0-3" } });
+      expect(part.status).toBe(206);
+      expect(part.headers.get("content-type")).toContain("video/mp4");
+      expect(part.headers.get("cache-control")).toContain("no-store");
+      expect(await part.text()).toBe("test");
+      h.advanceMs(901_000);
+      expect((await h.app.request(url + ".mp4", { headers })).status).toBe(401);
+    } finally { h.cleanup(); rmSync(dir, { recursive: true, force: true }); }
+  });
   it("is off without a secret and requires a separate private login and explicit approval", async () => {
     const normal = harness();
     const h = demo();
     try {
       expect((await normal.app.request(page)).status).toBe(404);
+      expect((await h.app.request(page + "/walkthrough")).status).toBe(404);
       expect((await form(h, "", { username: "reviewer", password: "wrong" })).status).toBe(401);
       expect((await form(h, "", { username: "reviewer", password }, "", "https://elsewhere.test")).status).toBe(403);
       const { cookie, ticket, url } = await consent(h);

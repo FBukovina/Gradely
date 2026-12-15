@@ -24,6 +24,12 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(funcDir, { recursive: true });
 cpSync(clientDist, resolve(out, "static"), { recursive: true });
 
+// Keep the private recording inside the server function, never in the CDN files.
+const reviewVideo = process.env.GRADEY_MCP_WALKTHROUGH || resolve(root, ".gradey-data/review-walkthrough.mp4");
+if (process.env.GRADEY_MCP_WALKTHROUGH || existsSync(reviewVideo)) {
+  cpSync(reviewVideo, resolve(funcDir, "review-walkthrough.mp4"));
+}
+
 await build({
   entryPoints: [resolve(root, "src/server/vercel.ts")],
   outfile: resolve(funcDir, "index.mjs"),

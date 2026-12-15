@@ -1,4 +1,7 @@
 import { createHmac } from "node:crypto";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
 import { html } from "hono/html";
 import {
@@ -11,13 +14,16 @@ type LedgerRequest = { action: "active"; id: string } |
   { action: "rotate"; id: string; previous: string | null; next: string };
 export interface ReviewOptions {
   passwordHash: string;
+  walkthrough?: string;
   ledger: (request: LedgerRequest) => Promise<boolean>;
 }
 
 export function reviewConfig(passwordHash: string | undefined, supabase: string, gateway: string): ReviewOptions | undefined {
   if (!passwordHash || !/^[a-f0-9]{64}$/.test(passwordHash) || !supabase || gateway.length < 32) return undefined;
+  const clip = fileURLToPath(new URL("./review-walkthrough.mp4", import.meta.url));
   return {
     passwordHash,
+    walkthrough: existsSync(clip) ? clip : undefined,
     async ledger(request) {
       const response = await fetch(new URL("/functions/v1/mcp-review-grants", supabase), {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
@@ -36,12 +42,13 @@ const LOGIN_SECONDS = 900;
 
 function page(c: Context, heading: string, content: ReturnType<typeof html>) {
   c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
-  c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://chatgpt.com https://chat.openai.com; frame-ancestors 'none'; base-uri 'none'");
+  c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; form-action 'self' https://chatgpt.com https://chat.openai.com; frame-ancestors 'none'; base-uri 'none'");
   return c.html(html`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>Gradey · Plugin review</title>
     <style>
     *{box-sizing:border-box}body{margin:0;display:grid;min-height:100svh;place-items:center;background:radial-gradient(ellipse at top,#113e38,#081614 70%);color:#effaf8;font:16px/1.5 system-ui}
     main{max-width:440px;padding:32px}img{border-radius:13px;vertical-align:middle;margin-right:12px}
+    main:has(video){max-width:960px}video{display:block;width:100%;border-radius:16px}
     header{font-size:21px;font-weight:650}small{color:#92eacb;display:block;margin-top:32px}
     h1{font-size:30px;line-height:1.15;letter-spacing:-.03em;margin:8px 0 16px}
     p{color:#c4d6d1}label{display:block;margin-top:16px}
@@ -72,13 +79,28 @@ export function mountReview(app: Hono, cfg: ReviewOptions, root: string, origins
       && (url.pathname === "/connector_platform_oauth_redirect" || /^\/connector\/oauth\/[\w-]+$/.test(url.pathname))
       && r.scope === CONNECTOR_SCOPE;
   };
-  app.get(PATH, c => page(c, "Sign in to the demo", html`
+  const watch = PATH + "/walkthrough";
+  const signIn = (c: Context, video = false) => page(c, video ? "Sign in to watch the walkthrough" : "Sign in to the demo", html`
     <p>Use your reviewer credentials. This fictional student account has no connection to a school.</p>
     <form method="post" action="${PATH}">
+      ${video ? html`<input type="hidden" name="watch" value="1">` : ""}
       <label>Username<input name="username" required autocomplete="username"></label>
       <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
       <button>Sign in</button>
-    </form>`));
+    </form>`);
+  app.get(PATH, c => signIn(c));
+  if (cfg.walkthrough) {
+    app.get(watch, c => login(c) ? page(c, "Gradey in eight examples", html`
+      <p>Five examples show local MCP results for Alex Demo. The last three explain when ChatGPT should leave the school account untouched.</p>
+      <video controls playsinline preload="metadata" src="${watch}.mp4"></video>
+      <p>You can now connect Gradey in ChatGPT and choose “Allow sample data”.</p>`) : signIn(c, true));
+    app.get(watch + ".mp4", async (c, next) => {
+      if (!login(c)) return c.text("Sign in to watch this video.", 401);
+      c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+      c.header("Cross-Origin-Resource-Policy", "same-origin");
+      await next();
+    }, serveStatic({ path: cfg.walkthrough }));
+  }
   app.post(PATH, async c => {
     if (!verifySameOriginRequest(c.req.raw, origins)) return c.text("Forbidden", 403);
     if (!limiter.allow(clientIpHash(c.req.raw), now().getTime())) return c.text("Try again later.", 429);
@@ -86,12 +108,14 @@ export function mountReview(app: Hono, cfg: ReviewOptions, root: string, origins
     if (form.username !== "reviewer" || typeof form.password !== "string"
       || !safeCompareTokenToHash(form.password, cfg.passwordHash)) {
       c.status(401);
-      return page(c, "Could not sign in", html`<p>Check your reviewer credentials.</p><a href="${PATH}">Try again</a>`);
+      return page(c, "Could not sign in", html`<p>Check your reviewer credentials.</p><a href="${cfg.walkthrough && form.watch === "1" ? watch : PATH}">Try again</a>`);
     }
     const proof = keys.seal("reviewLogin", { nonce: generateOpaqueToken(), exp: now().getTime() + LOGIN_SECONDS * 1000 });
     c.header("Set-Cookie", cookie(proof));
+    if (cfg.walkthrough && form.watch === "1") return c.redirect(watch, 303);
     return page(c, "Demo ready", html`<p>Return to ChatGPT in this browser and connect Gradey within 15 minutes.
       Choose “Allow sample data” to use the fictional account. No phone is needed.</p>
+      ${cfg.walkthrough ? html`<p><a href="${watch}">Watch the walkthrough</a></p>` : ""}
       <form method="post" action="${PATH}/exit"><button class="secondary">Leave demo</button></form>`);
   });
   app.post(PATH + "/exit", c => {

@@ -79,6 +79,12 @@ writeFileSync(
           dest: "/api/index",
         },
         { src: "^/mcp$", dest: "/api/index" },
+        // The plugin directory reads this extensionless proof as plain text.
+        {
+          src: "^/\\.well-known/openai-apps-challenge$",
+          headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+          continue: true,
+        },
         // Lets the Gradey app (iOS and Mac, same bundle id) use passkeys for this domain.
         {
           src: "^/\\.well-known/apple-app-site-association$",

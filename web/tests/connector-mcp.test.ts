@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { createGradeyWebApp } from "../src/server/app.ts";
+import { createProductionApp } from "../src/server/config.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
 import { ConnectorKeys, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
@@ -327,12 +328,31 @@ async function callTool(h: Harness, token: string, name: string, args: Record<st
 }
 
 describe("Gradey as an MCP server for AI assistants", () => {
+  it.each([
+    [undefined, "restricted"], ["false", "restricted"], ["1", "restricted"], ["true", "open"],
+  ] as const)("checks the production rollout flag %s without exposing account IDs", async (flag, expected) => {
+    const { app } = createProductionApp({
+      NODE_ENV: "production",
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_ANON_KEY: "test-key",
+      WEB_BFF_GATEWAY_SECRET: MASTER_KEY,
+      GRADEY_WEB_ALLOWED_ORIGINS: ORIGIN,
+      GRADEY_CONNECTOR_USER_IDS: USER_ID,
+      GRADEY_CONNECTOR_PUBLIC: flag,
+    });
+    const health = await app.request(ORIGIN + "/api/health");
+    expect(await health.json()).toEqual({ ok: true, service: "gradey-web", connectorEnrollment: expected });
+    const anonymous = await app.request(ORIGIN + "/mcp", { method: "POST" });
+    expect(anonymous.status).toBe(401);
+  });
+
   it("publishes OAuth discovery for the MCP resource", async () => {
     const h = harness();
     try {
       const resource = await (await h.app.request(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`)).json();
       expect(resource).toMatchObject({
         resource: `${ORIGIN}/mcp`,
+        resource_documentation: `${ORIGIN}/assistants`,
         authorization_servers: [ORIGIN],
         scopes_supported: ["school:read"],
       });
@@ -387,8 +407,8 @@ describe("Gradey as an MCP server for AI assistants", () => {
     }
   });
 
-  it("connects through the app's QR approval and answers read-only tools until the device is removed", async () => {
-    const h = harness();
+  it.each(["public", "allowlist"])("requires QR approval and ends read access on removal (%s)", async (mode) => {
+    const h = harness(mode === "public" ? "all" : [USER_ID]);
     try {
       const client = await register(h);
       expect(client.client_secret).toBeUndefined();

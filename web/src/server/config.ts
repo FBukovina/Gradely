@@ -84,7 +84,10 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     forceSecureCookies: isProduction ? true : undefined,
     connector: {
       publicOrigin: env.GRADEY_WEB_PUBLIC_ORIGIN || undefined,
-      allowedUserIds: parseConnectorUsers(env.GRADEY_CONNECTOR_USER_IDS),
+      // Keep the private rollout list intact so turning off public enrolment restores it.
+      allowedUserIds: env.GRADEY_CONNECTOR_PUBLIC === "true"
+        ? "all"
+        : parseConnectorUsers(env.GRADEY_CONNECTOR_USER_IDS),
     },
   });
 

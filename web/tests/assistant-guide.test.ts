@@ -39,14 +39,19 @@ describe("Assistant setup", () => {
     expect(hasApproval(chatGPT, [{ ...grant, connectorVerified: false }], now)).toBe(false);
   });
 
-  it("keeps app release history distinct from the web beta announcement", () => {
+  it("describes public enrolment and keeps the iPhone approval requirement", () => {
     const entry = RELEASES.find((release) => releaseAnchor(release) === "web-2026-12-14");
     expect(entry?.kind).toBe("web");
     expect(entry?.version).toBeUndefined();
     expect(entry?.assistantGuide).toBe(true);
     for (const locale of ["en", "cs"] as const) {
-      expect(translate(locale, "assistants.requirement")).toContain("2.11");
-      expect(translate(locale, "connect.notAvailable.body")).toContain("2.11");
+      const requirement = translate(locale, "assistants.requirement");
+      expect(requirement).toMatch(/all Gradey accounts|všechny účty Gradey/);
+      expect(requirement).toContain(locale === "cs" ? "iPhonu" : "iPhone");
+      expect(requirement).toContain("MCP");
+      for (const text of [requirement, translate(locale, "home.ai"), translate(locale, "connect.notAvailable.body"), entry?.note?.[locale]]) {
+        expect(text).not.toMatch(/2\.11|TestFlight|interní bet|internal beta/i);
+      }
       expect(translate(locale, "connect.step1")).not.toMatch(/older versions|starší verzi/);
       expect(translate(locale, "login.step2")).toMatch(/older versions|starší verzi/);
     }

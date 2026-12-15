@@ -129,7 +129,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         scopes_supported: [CONNECTOR_SCOPE],
         bearer_methods_supported: ["header"],
         resource_name: "Gradey",
-        resource_documentation: originFor(c),
+        resource_documentation: `${originFor(c)}/assistants`,
       }),
     );
 

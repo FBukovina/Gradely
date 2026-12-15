@@ -287,7 +287,11 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
 
   // MARK: - Health
 
-  app.get("/api/health", (c) => c.json({ ok: true, service: "gradey-web" }));
+  app.get("/api/health", (c) => c.json({
+    ok: true,
+    service: "gradey-web",
+    connectorEnrollment: options.connector?.allowedUserIds === "all" ? "open" : "restricted",
+  }));
 
   mountConnectorRoutes(app, {
     ...options.connector,

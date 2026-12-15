@@ -92,7 +92,8 @@ sequenceDiagram
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional | Enables direct `SupabaseWebDeviceStore` when `WEB_BFF_GATEWAY_SECRET` is omitted. |
 | `GRADEY_WEB_ALLOWED_ORIGINS` | Recommended | Comma-separated allowed browser origins (production: `https://gradey.openside.tech`). |
 | `PORT` | Optional | HTTP listening port (defaults to `8787`). |
-| `GRADEY_CONNECTOR_USER_IDS` | Optional | Gradey user ids (comma-separated) that may connect an AI assistant over MCP, or `*` for everyone. Unset means nobody can finish connecting. |
+| `GRADEY_CONNECTOR_PUBLIC` | Optional | Set to exactly `true` to let all accounts connect after individual approval. Otherwise the list and eligible TestFlight sessions apply. |
+| `GRADEY_CONNECTOR_USER_IDS` | Optional | Comma-separated Gradey user IDs for restricted rollout. The legacy wildcard `*` also enables all accounts. |
 | `GRADEY_WEB_PUBLIC_ORIGIN` | Optional | Public origin used as the OAuth issuer and MCP resource; defaults to the first `GRADEY_WEB_ALLOWED_ORIGINS` entry. |
 
 ### iOS / macOS App (`Config/Secrets.xcconfig`)
@@ -172,7 +173,8 @@ ChatGPT, Claude and other MCP clients can read the student's school data through
 - **Tokens hold the session, sealed**: The authorization code (2 min, single use per instance, PKCE-bound), access token (1 h) and refresh token are AES-256-GCM sealed by the BFF with keys derived from `GRADEY_WEB_CSRF_SECRET`; each kind has its own associated data, so one can't stand in for another. Inside is the connector's own web session token. Connector sessions never rotate (their user agent family is `connector:desktop`), so a retried old access token can't trigger rotated-token reuse detection. Every MCP request and refresh authenticates that session through the gateway, so removing the connector in **Settings → Web & Apps** ends access immediately; the 14-day idle and 30-day maximum session lifetimes apply.
 - **Tools** (all `readOnlyHint`): `get_overview`, `get_marks`, `simulate_marks`, `get_timetable`, `get_absence`, `get_homework`. They reuse `SchoolProviderProxy` and the `schoolMath.ts` averages and absence risk.
 - **Parallel tool calls**: two instances can redeem the same single-use Bakaláři refresh token. The loser re-reads the stored secret for up to 2.5 s before revoking, and uses the tokens the winner saved.
-- **Listing**: OpenAI's plugin guidelines (3.5) don't allow an unofficial connector to a third party's service without its authorization, so a public ChatGPT listing needs Bakaláři's consent. Until then the connector is a custom connector (ChatGPT developer mode, Claude custom connectors) for allowlisted accounts or eligible TestFlight sessions.
+- **Public beta** – Production uses `GRADEY_CONNECTOR_PUBLIC=true`. This opens enrolment only. Every assistant still needs its own approved session. To restore the restricted rollout, turn the flag off and redeploy with the original account list. Verify `connectorEnrollment` on `/api/health` and check that anonymous MCP requests still return 401.
+- **Directory listing** – The [setup guide](https://gradey.openside.tech/assistants) covers custom connections. Before submitting to the ChatGPT directory, verify provider authorization and review [OpenAI's plugin guidelines, section 3.5](https://developers.openai.com/plugins/plugin-guidelines) on unofficial connectors.
 
 
 ## Connection identity in 2.11 (6)

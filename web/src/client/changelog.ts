@@ -49,8 +49,8 @@ export const RELEASES: ChangelogRelease[] = [
       en: "A new home for Gradey and setup for ChatGPT and Claude.",
     },
     note: {
-      cs: "Propojení asistenta vyžaduje interní betu 2.11 na iPhonu nebo účet s povoleným přístupem. Běžné přihlášení do webu se nemění.",
-      en: "Connecting an assistant requires the internal 2.11 iPhone beta or an account with access. Regular web sign-in is unchanged.",
+      cs: "Od 15. prosince si může asistenta propojit každý s účtem Gradey. Přístup jen pro čtení vždy potvrzuješ na iPhonu.",
+      en: "Since December 15, anyone with a Gradey account can connect an assistant. You approve read-only access on your iPhone.",
     },
     items: [
       {

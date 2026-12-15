@@ -944,6 +944,55 @@ describe("Private ChatGPT sample account", () => {
     const ticket = text.match(/name="ticket" value="([^"]+)"/)![1]!;
     return { client_id, verifier, cookie, ticket, url };
   }
+  it("keeps the origin on reviewer forms while rejecting opaque and foreign origins", async () => {
+    const h = demo();
+    try {
+      expect((await h.app.request(page)).headers.get("referrer-policy")).toBe("strict-origin");
+      const { cookie, url, ticket } = await consent(h);
+      const approved = await h.app.request(url, { headers: { Cookie: cookie } });
+      expect(approved.headers.get("referrer-policy")).toBe("strict-origin");
+      expect((await h.app.request(url)).headers.get("referrer-policy")).toBe("no-referrer");
+      for (const origin of ["null", "https://elsewhere.test"]) {
+        expect((await form(h, "", { username: "reviewer", password }, "", origin)).status).toBe(403);
+        expect((await form(h, "/approve", { ticket, choice: "allow" }, cookie, origin)).status).toBe(403);
+      }
+      const grant = await form(h, "/approve", { ticket, choice: "allow" }, cookie);
+      expect(grant.status).toBe(303);
+      expect(grant.headers.get("referrer-policy")).toBe("no-referrer");
+    } finally { h.cleanup(); }
+  });
+  it.each(["allow", "cancel"])("finishes browser consent locally before returning to ChatGPT (%s)", async choice => {
+    const h = demo();
+    try {
+      const { cookie, ticket, url, client_id, verifier } = await consent(h);
+      const screen = await h.app.request(url, { headers: { Cookie: cookie } });
+      expect(screen.headers.get("content-security-policy")).toContain("form-action 'self';");
+      const response = await h.app.request(page + "/approve", {
+        method: "POST", headers: { Origin: ORIGIN, Cookie: cookie, Accept: "text/html,application/xhtml+xml" },
+        body: new URLSearchParams({ ticket, choice }),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+      const body = await response.text();
+      const target = body.match(/http-equiv="refresh" content="0;url=([^"]+)"/)![1]!;
+      expect(body).toContain(`href="${target}"`);
+      expect(body).not.toContain(ticket);
+      const callback = new URL(target.replaceAll("&amp;", "&"));
+      expect(callback.origin + callback.pathname).toBe(REDIRECT);
+      expect(callback.searchParams.get("state")).toBe("state-123");
+      expect(callback.searchParams.get("iss")).toBe(ORIGIN);
+      if (choice === "cancel") {
+        expect(callback.searchParams.get("error")).toBe("access_denied");
+        expect(callback.searchParams.has("code")).toBe(false);
+      } else {
+        expect((await tokenRequest(h, { grant_type: "authorization_code", client_id, redirect_uri: REDIRECT,
+          resource: ORIGIN + "/mcp", code: callback.searchParams.get("code")!, code_verifier: verifier })).status).toBe(200);
+      }
+    } finally { h.cleanup(); }
+  });
   it("serves the private walkthrough and byte ranges only with a valid reviewer login", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gradey-video-"));
     const clip = join(dir, "test.mp4");
@@ -951,7 +1000,9 @@ describe("Private ChatGPT sample account", () => {
     const h = demo(clip);
     const url = page + "/walkthrough";
     try {
-      expect(await (await h.app.request(url)).text()).toContain("Sign in to watch");
+      const loginPage = await h.app.request(url);
+      expect(loginPage.headers.get("referrer-policy")).toBe("strict-origin");
+      expect(await loginPage.text()).toContain("Sign in to watch");
       expect((await h.app.request(url + ".mp4")).status).toBe(401);
       const signedIn = await form(h, "", { username: "reviewer", password, watch: "1" });
       expect(signedIn.status).toBe(303);

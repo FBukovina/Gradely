@@ -41,8 +41,11 @@ const COOKIE = "__Host-gradey_review";
 const LOGIN_SECONDS = 900;
 
 function page(c: Context, heading: string, content: ReturnType<typeof html>) {
+  // A native form POST with no-referrer can carry Origin: null. Keep the
+  // origin for the CSRF check without forwarding the OAuth URL or query.
+  c.header("Referrer-Policy", "strict-origin");
   c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
-  c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; form-action 'self' https://chatgpt.com https://chat.openai.com; frame-ancestors 'none'; base-uri 'none'");
+  c.header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
   return c.html(html`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>Gradey · Plugin review</title>
     <style>
@@ -140,6 +143,17 @@ export function mountReview(app: Hono, cfg: ReviewOptions, root: string, origins
     if (ticket.state) redirect.searchParams.set("state", ticket.state);
     redirect.searchParams.set("iss", new URL(ticket.resource).origin);
     c.header("Set-Cookie", cookie(""));
+    // Finish the form on our origin. Safari can block a cross-site redirect
+    // chain under form-action, leaving the user on a consumed consent form.
+    if (c.req.header("accept")?.includes("text/html")) {
+      c.header("X-Robots-Tag", "noindex, nofollow, noarchive");
+      c.header("Content-Security-Policy", "default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
+      c.header("Referrer-Policy", "no-referrer");
+      return c.html(html`<!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta http-equiv="refresh" content="0;url=${redirect.href}">
+        <title>Return to ChatGPT</title></head><body>
+        <a rel="noreferrer" href="${redirect.href}">Continue to ChatGPT</a></body></html>`);
+    }
     return c.redirect(redirect.toString(), 303);
   });
   return {

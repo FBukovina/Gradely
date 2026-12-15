@@ -155,7 +155,7 @@ export function createGradeyWebApp(options: GradeyWebAppOptions): Hono {
     await next();
     c.header("X-Content-Type-Options", "nosniff");
     c.header("X-Frame-Options", "DENY");
-    c.header("Referrer-Policy", "no-referrer");
+    if (!c.res.headers.has("Referrer-Policy")) c.header("Referrer-Policy", "no-referrer");
     c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     if (
       c.req.path.startsWith("/api/") ||

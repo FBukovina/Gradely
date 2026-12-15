@@ -39,14 +39,16 @@ describe("Assistant setup", () => {
     expect(hasApproval(chatGPT, [{ ...grant, connectorVerified: false }], now)).toBe(false);
   });
 
-  it("describes public enrolment and keeps the iPhone approval requirement", () => {
+  it("explains the ChatGPT age restriction and keeps the iPhone approval requirement", () => {
     const entry = RELEASES.find((release) => releaseAnchor(release) === "web-2026-12-14");
     expect(entry?.kind).toBe("web");
     expect(entry?.version).toBeUndefined();
     expect(entry?.assistantGuide).toBe(true);
     for (const locale of ["en", "cs"] as const) {
       const requirement = translate(locale, "assistants.requirement");
-      expect(requirement).toMatch(/all Gradey accounts|všechny účty Gradey/);
+      expect(requirement).toMatch(/ChatGPT.*13/);
+      expect(translate(locale, "connect.age.user")).toContain("13");
+      expect(translate(locale, "connect.age.student")).toContain("13");
       expect(requirement).toContain(locale === "cs" ? "iPhonu" : "iPhone");
       expect(requirement).toContain("MCP");
       for (const text of [requirement, translate(locale, "home.ai"), translate(locale, "connect.notAvailable.body"), entry?.note?.[locale]]) {

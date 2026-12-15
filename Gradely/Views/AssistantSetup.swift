@@ -51,7 +51,14 @@ struct AssistantSetup: View {
                 choice(.claude)
             }
             if let assistant = selected {
-                instructions(assistant)
+                if assistant == .chatGPT {
+                    Text("mcp.guide.chatGPT.age")
+                        .font(.gradely(.subheadline))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if assistant != .chatGPT || AgeAttestationStore.shared.allowsChatGPT {
+                    instructions(assistant)
+                }
                 Text("mcp.setup.privacy")
                     .font(.gradely(.footnote))
                     .foregroundStyle(.secondary)

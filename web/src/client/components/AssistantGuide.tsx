@@ -76,6 +76,7 @@ export function AssistantGuide({ locale, devices = [] }: GuideProps) {
               </a>
             </h3>
             <p>{t(selected.id === "chatGPT" ? "assistants.chatGPT.setup" : "assistants.claude.setup")}</p>
+            {selected.id === "chatGPT" && <p><a href={`/privacy/${locale}#children`} target="_blank" rel="noreferrer">{t("connect.age.title")}</a></p>}
           </div>
         </li>
         <li>

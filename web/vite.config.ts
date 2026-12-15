@@ -1,10 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { privacyPages } from "./scripts/privacy.ts";
 
 const apiPort = process.env.GRADEY_WEB_API_PORT ?? "8787";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), privacyPages()],
   publicDir: "public",
   build: {
     outDir: "dist/client",

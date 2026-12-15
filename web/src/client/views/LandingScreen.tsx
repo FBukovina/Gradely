@@ -127,7 +127,7 @@ export function LandingScreen({ locale, onChangeLocale }: {
       <footer className="land-width land-bottom">
         <GradeyWordmark width={98} height={27} />
         <a href="/changelog">{t("changelog.link")}</a>
-        <a href={help + "10-privacy-policy"}>{t("settings.privacy.privacyPolicy")}</a>
+        <a href={`/privacy/${locale}`}>{t("settings.privacy.privacyPolicy")}</a>
         <a href={help + "11-terms-and-conditions"}>{t("settings.privacy.termsOfUse")}</a>
       </footer>
     </div>

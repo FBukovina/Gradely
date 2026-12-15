@@ -29,46 +29,13 @@ struct PrivacyPolicyChange: Identifiable, Hashable, Sendable {
 /// release that does not touch the policy must not re-prompt. Bump it only when
 /// the published policy materially changes, and refresh `changes` when you do.
 enum PrivacyPolicyRevision {
-    /// Revision 4 adds Gradey Club, the invite program; it's what
-    /// help.bukovinafilip.com shows since 2 December 2026. Club is its only
-    /// change, so until Club launches (`GradeyClub.isLaunched`) the app keeps
-    /// asking for revision 3 and nobody reads about a feature they can't see.
-    /// Launching Club brings the revision 4 prompt back. Revision 3 (effective
-    /// 5 November 2026) added friends' timetables, TŠ Vavruška dance classes,
-    /// school homework, Komens messages and report cards. Revision 2
-    /// (effective 15 September 2026) removed Bakaláři password upload and
-    /// documented the Planner, Gradey AI and Apple Watch.
-    static var current: Int { GradeyClub.isLaunched ? 4 : 3 }
+    /// Published at gradey.openside.tech/privacy in Czech and English.
+    static let current = 5
+    static let effectiveDate = pragueDate(year: 2026, month: 12, day: 15, fallback: 1_797_289_200)
 
-    /// The date on `Docs/PrivacyPolicy.en.md` and `Docs/PrivacyPolicy.cs.md`
-    /// for `current`, as published on help.bukovinafilip.com.
-    static var effectiveDate: Date {
-        GradeyClub.isLaunched
-            ? pragueDate(year: 2026, month: 12, day: 2, fallback: 1_796_166_000)
-            : pragueDate(year: 2026, month: 11, day: 5, fallback: 1_793_833_200)
-    }
-
-    /// Ordered most-important first; the sheet renders them in this order.
-    static var changes: [PrivacyPolicyChange] {
-        GradeyClub.isLaunched ? revision4Changes : revision3Changes
-    }
-
-    private static let revision4Changes = [
-        // Policy sections 3.13 and 7
-        PrivacyPolicyChange(id: "club", iconName: "crown"),
-    ]
-
-    private static let revision3Changes = [
-        // Policy section 3.11
-        PrivacyPolicyChange(id: "friends", iconName: "user-group"),
-        // Policy section 3.12
-        PrivacyPolicyChange(id: "dance", iconName: "music-note-01"),
-        // Policy section 3.3
-        PrivacyPolicyChange(id: "homework", iconName: "book-open-01"),
-        // Policy section 3.3
-        PrivacyPolicyChange(id: "messages", iconName: "mail-01"),
-        // Policy section 3.3
-        PrivacyPolicyChange(id: "reportCards", iconName: "graduation-scroll"),
+    static let changes = [
+        PrivacyPolicyChange(id: "assistants", iconName: "ai-chat-02"),
+        PrivacyPolicyChange(id: "chatGPTAge", iconName: "security-check"),
     ]
 
     private static func pragueDate(year: Int, month: Int, day: Int, fallback: TimeInterval) -> Date {

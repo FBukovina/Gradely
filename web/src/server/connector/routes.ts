@@ -31,6 +31,8 @@ import {
   parseClientAuthMethod,
   CONNECTOR_OS_NAME,
   connectorIdentity,
+  isChatGPTCallback,
+  connectionDetails,
   redirectUriMatches,
   sanitizeClientName,
   UNVERIFIED_CONNECTOR_OS_NAME,
@@ -309,9 +311,17 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       if (!opened) return requestExpired(c);
       const { request, client } = opened;
       const { name, host, verified } = connectorIdentity(client.name, request.redirectUri);
+      const chatgpt = isChatGPTCallback(request.redirectUri);
+      if (chatgpt && (body.user13Plus !== true || body.student13Plus !== true)) {
+        return c.json({ ageConfirmationRequired: true, client: { name, host, verified } });
+      }
 
       const qrSecret = generateOpaqueToken(32);
-      const browserSecret = generateOpaqueToken(32);
+      // Bind the declaration to the exact sealed request and the QR challenge.
+      // A pairing created for a different client cannot be exchanged here.
+      const browserSecret = chatgpt
+        ? keys.seal("chatgptPair", { requestHash: sha256Hex(String(body.request)), nonce: generateOpaqueToken(32) })
+        : generateOpaqueToken(32);
       const challenge = await store.createChallenge({
         qrSecretHash: sha256Hex(qrSecret),
         browserBindingHash: sha256Hex(browserSecret),
@@ -362,9 +372,15 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
 
       const secure = isSecureRequest(c.req.raw, options.forceSecureCookies);
       const cookies = parseCookies(c.req.header("cookie") ?? null);
+      const browserSecret = cookies[pairingCookieName(secure)];
+      const chatgpt = isChatGPTCallback(request.redirectUri);
+      const proof = keys.unseal<{ requestHash: string }>("chatgptPair", browserSecret);
+      if ((chatgpt || proof) && proof?.requestHash !== sha256Hex(String(body.request))) {
+        return c.json({ error: "Confirm the age requirements and reconnect.", code: "request_expired" }, 403);
+      }
       const claimed = await store.claimChallengeForBrowser({
         challengeId: String(body.challengeId ?? ""),
-        browserSecret: cookies[pairingCookieName(secure)],
+        browserSecret,
         userAgentFamily: CONNECTOR_USER_AGENT_FAMILY,
         confirmCode: typeof body.code === "string" ? body.code.slice(0, 32) : undefined,
         now,
@@ -395,6 +411,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
 
       const code = keys.issueCode(
         {
+          chatgpt13Plus: chatgpt ? true : undefined,
           sessionToken: claimed.sessionToken,
           clientId: request.clientId,
           resource: request.resource,
@@ -475,7 +492,8 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         if (params.resource && trimSlash(params.resource) !== code.resource) {
           return withCors(tokenError(c, "invalid_target", "Unknown resource"));
         }
-        grant = { sessionToken: code.sessionToken, clientId: code.clientId, resource: code.resource, scope: code.scope };
+        grant = { sessionToken: code.sessionToken, clientId: code.clientId, resource: code.resource, scope: code.scope,
+          chatgpt13Plus: code.chatgpt13Plus };
         // Each approval makes a new session with one code, so the code is
         // used once the session holds a refresh token jti.
         presentedJti = null;
@@ -489,7 +507,8 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         if (params.resource && trimSlash(params.resource) !== refresh.resource) {
           return withCors(tokenError(c, "invalid_target", "Unknown resource"));
         }
-        grant = { sessionToken: refresh.sessionToken, clientId: refresh.clientId, resource: refresh.resource, scope: refresh.scope };
+        grant = { sessionToken: refresh.sessionToken, clientId: refresh.clientId, resource: refresh.resource, scope: refresh.scope,
+          chatgpt13Plus: refresh.chatgpt13Plus };
         presentedJti = refresh.jti;
       } else {
         return withCors(tokenError(c, "unsupported_grant_type", "Use authorization_code or refresh_token"));
@@ -507,6 +526,9 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         const session = await connectorSession(grant.sessionToken, now);
         if (!session || !isAllowedSession(session)) {
           return withCors(tokenError(c, "invalid_grant", "This connection was removed in Gradey"));
+        }
+        if (!ageRequirementMet(session, grant)) {
+          return withCors(tokenError(c, "invalid_grant", "Reconnect Gradey to confirm eligibility for ChatGPT."));
         }
         rotated = await store.rotateConnectorRefreshToken(session, {
           presentedJtiHash: previous, nextJtiHash: next, now,
@@ -532,6 +554,17 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       return withCors(tokenError(c, "server_error", "Try again in a moment", 500));
     }
   });
+
+  // Credentials issued before the declaration must not keep working for ChatGPT.
+  // Synthetic review grants use separate keys and never access school records.
+  const ageRequirementMet = (session: StoredWebSession, grant: GrantClaims): boolean => {
+    if (grant.chatgpt13Plus === true) return true;
+    const client = keys.openClient(grant.clientId);
+    if (!client || client.redirectUris.every(isChatGPTCallback)) return false;
+    const host = connectionDetails(session).connectorHost;
+    if (host) return !isChatGPTCallback("https://" + host);
+    return !client.redirectUris.some(isChatGPTCallback);
+  };
 
   const connectorSession = async (sessionToken: string, now: Date): Promise<StoredWebSession | null> => {
     const auth = await store.authenticateWebSession({
@@ -574,7 +607,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         context = reviewContext(options.now);
       } else {
         const session = await connectorSession(claims.sessionToken, now);
-        if (!session) return unauthorized("invalid_token");
+        if (!session || !ageRequirementMet(session, claims)) return unauthorized("invalid_token");
         if (!isAllowedSession(session)) {
           return withCors(c.json({ error: "Connecting AI assistants isn't available for this Gradey account" }, 403));
         }

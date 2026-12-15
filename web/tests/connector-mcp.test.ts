@@ -241,7 +241,7 @@ async function connect(
   const start = await h.app.request(`${ORIGIN}/api/oauth/connect/start`, {
     method: "POST",
     headers: browser,
-    body: JSON.stringify({ request }),
+    body: JSON.stringify({ request, ...(assistant.name === "ChatGPT" && { user13Plus: true, student13Plus: true }) }),
   });
   expect(start.status).toBe(200);
   const cookie = /__Host-gradey_qr=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
@@ -407,6 +407,36 @@ describe("Gradey as an MCP server for AI assistants", () => {
       h.cleanup();
     }
   });
+
+  it.each([REDIRECT, "https://chat.openai.com/callback", "https://chatgpt.com./callback"])(
+    "requires both age declarations before pairing with %s and binds them to the request", async redirect_uri => {
+      const h = harness("all");
+      try {
+        const client = await register(h, { client_name: "School", redirect_uris: [redirect_uri] });
+        const pending = async () => {
+          const r = await h.app.request(authorizeUrl(client.client_id, pkce().challenge, { redirect_uri }));
+          return new URL(r.headers.get("location")!, ORIGIN).searchParams.get("request")!;
+        };
+        const request = await pending();
+        const post = (step: string, data: object, cookie = "") => h.app.request(ORIGIN + "/api/oauth/connect/" + step, {
+          method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ request, ...data }),
+        });
+        for (const status of [{}, { user13Plus: true }, { student13Plus: true },
+          { user13Plus: false, student13Plus: true }, { user13Plus: true, student13Plus: "true" }]) {
+          const blocked = await post("start", status);
+          expect(blocked.headers.has("set-cookie")).toBe(false);
+          expect(await blocked.json()).toEqual({ ageConfirmationRequired: true, client: { name: "ChatGPT", host: new URL(redirect_uri).hostname.replace(/\.$/, ""), verified: true } });
+        }
+        const yes = { user13Plus: true, student13Plus: true };
+        const start = await post("start", yes);
+        const cookie = start.headers.get("set-cookie")!.split(";")[0]!;
+        const { challengeId } = await start.json();
+        expect(challengeId).toBeTruthy();
+        expect((await post("complete", { ...yes, challengeId }, "__Host-gradey_qr=ordinary")).status).toBe(403);
+        expect((await post("complete", { request: await pending(), challengeId }, cookie)).status).toBe(403);
+      } finally { h.cleanup(); }
+    });
 
   it.each(["public", "allowlist"])("requires QR approval and ends read access on removal (%s)", async (mode) => {
     const h = harness(mode === "public" ? "all" : [USER_ID]);
@@ -598,12 +628,31 @@ describe("Gradey as an MCP server for AI assistants", () => {
     }
   });
 
-  it("lets a refresh token from before rotation be traded once", async () => {
+  it("requires re-approval of older ChatGPT connections for both access and refresh", async () => {
     const h = harness();
     try {
       const client = await register(h);
       const { challenge } = pkce();
       const redirect = new URL((await (await connect(h, client.client_id, challenge)).json()).redirectTo);
+      const keys = new ConnectorKeys(CSRF_KEY);
+      const now = Date.parse("2026-11-25T07:00:30.000Z");
+      const code = keys.openCode(redirect.searchParams.get("code"), now)!;
+      expect(code.chatgpt13Plus).toBe(true);
+      const old = { sessionToken: code.sessionToken, clientId: code.clientId, resource: code.resource, scope: code.scope };
+      expect((await mcp(h, keys.issueAccessToken(old, now), "tools/list")).status).toBe(401);
+      const expired = await tokenRequest(h, { grant_type: "refresh_token",
+        refresh_token: keys.seal("refresh", old), client_id: client.client_id });
+      expect((await expired.json()).error).toBe("invalid_grant");
+    } finally { h.cleanup(); }
+  });
+
+  it("lets a non-ChatGPT refresh token from before rotation be traded once", async () => {
+    const h = harness();
+    try {
+      const assistant = { redirect: "https://claude.ai/api/mcp/auth_callback", name: "Claude", host: "claude.ai" };
+      const client = await register(h, { redirect_uris: [assistant.redirect] });
+      const { challenge } = pkce();
+      const redirect = new URL((await (await connect(h, client.client_id, challenge, assistant)).json()).redirectTo);
       const keys = new ConnectorKeys(CSRF_KEY);
       const code = keys.openCode(redirect.searchParams.get("code"), Date.parse("2026-11-25T07:00:30.000Z"))!;
       const legacy = keys.seal("refresh", {

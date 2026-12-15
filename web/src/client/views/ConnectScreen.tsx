@@ -16,6 +16,7 @@ const THEME_PREF_KEY = "gradey.ui.theme";
 
 type Phase =
   | "loading"
+  | "eligibility"
   | PairingChallengeStatus
   | "code"
   | "completing"
@@ -49,6 +50,9 @@ export function ConnectScreen() {
   const [codeError, setCodeError] = useState<string | null>(null);
   const completingRef = useRef(false);
   const mountedRef = useRef(true);
+  const [user13Plus, setUser13Plus] = useState(false);
+  const [student13Plus, setStudent13Plus] = useState(false);
+  const declaration = useRef<{ user13Plus: boolean; student13Plus: boolean } | undefined>(undefined);
 
   const t = useCallback(
     (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params),
@@ -83,8 +87,13 @@ export function ConnectScreen() {
       setPhase("loading");
       setNotice(nextNotice);
       try {
-        const started = await webApi.startConnect(request);
+        const started = await webApi.startConnect(request, declaration.current);
         if (!mountedRef.current) return;
+        if ("ageConfirmationRequired" in started) {
+          setClient(started.client);
+          setPhase("eligibility");
+          return;
+        }
         const svg = await QRCode.toString(started.qrPayload, {
           type: "svg",
           margin: 0,
@@ -250,7 +259,7 @@ export function ConnectScreen() {
                   <span>{t("assistants.checkHost", { host: client.host })}</span>
                 </div>
               )}
-              <ol className="auth-steps">
+              {phase !== "eligibility" && <ol className="auth-steps">
                 <li className="auth-step">
                   <span className="auth-step-num">1</span>
                   <span>{t("connect.step1")}</span>
@@ -263,7 +272,11 @@ export function ConnectScreen() {
                   <span className="auth-step-num">3</span>
                   <span>{t("connect.step3", { host: client?.host || clientName })}</span>
                 </li>
-              </ol>
+              </ol>}
+              <a className="plain-brand-link assistant-help" href={`/privacy/${locale}`} target="_blank" rel="noreferrer">
+                {t("settings.privacy.privacyPolicy")}
+                <Icon name="arrow-up-right-01" size={15} />
+              </a>
               {client && !client.verified && (
                 <div className="connect-notice connect-unverified" role="alert" data-testid="connect-unverified">
                   <Icon name="alert-circle" size={16} />
@@ -292,7 +305,29 @@ export function ConnectScreen() {
           )}
         </div>
 
-        {!finished && (
+        {phase === "eligibility" && (
+          <form className="connect-eligibility" aria-labelledby="age-heading" onSubmit={(event) => {
+            event.preventDefault();
+            if (!user13Plus || !student13Plus) return;
+            declaration.current = { user13Plus, student13Plus };
+            void loadChallenge(null);
+          }}>
+            <h2 id="age-heading">{t("connect.age.title")}</h2>
+            <p>{t("connect.age.note")}</p>
+            <label>
+              <input type="checkbox" required checked={user13Plus} onChange={e => setUser13Plus(e.target.checked)} />
+              {t("connect.age.user")}
+            </label>
+            <label>
+              <input type="checkbox" required checked={student13Plus} onChange={e => setStudent13Plus(e.target.checked)} />
+              {t("connect.age.student")}
+            </label>
+            <button type="submit" className="settings-primary-btn" disabled={!user13Plus || !student13Plus}>
+              {t("connect.age.continue")}
+            </button>
+          </form>
+        )}
+        {!finished && phase !== "eligibility" && (
           <div className="qr-stage">
             <div className="qr-frame" data-testid="connect-qr">
               {qrSvg && phase !== "error" ? (

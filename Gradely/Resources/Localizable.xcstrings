@@ -33707,25 +33707,228 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zásady nově popisují Gradey Club. Než budeš pokračovat, přečti si, co se změnilo."
+            "value" : "Nově popisujeme propojení se školním účtem v ChatGPT a dalších asistentech."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zásady nově popisujou Gradey Club. než budeš pokračovat, přečti si, co se změnilo."
+            "value" : "Nově popisujeme propojení se školním účtem v ChatGPT a dalších asistentech."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The policy now covers Gradey Club. Please read what changed before you continue."
+            "value" : "We now explain how you can connect your school account to ChatGPT and other assistants."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "the policy now covers Gradey Club. pls read what changed before u continue."
+            "value" : "We now explain how you can connect your school account to ChatGPT and other assistants."
+          }
+        }
+      }
+    },
+    "mcp.guide.chatGPT.age" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro ChatGPT musí být tobě i žákovi, jehož účet připojuješ, alespoň 13 let. Do 18 let potřebuješ souhlas rodiče nebo zákonného zástupce."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro ChatGPT musí být tobě i žákovi, jehož účet připojuješ, alespoň 13 let. Do 18 let potřebuješ souhlas rodiče nebo zákonného zástupce."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You and the student whose records you connect must both be at least 13. If you’re under 18, you need a parent’s or guardian’s permission to use ChatGPT."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You and the student whose records you connect must both be at least 13. If you’re under 18, you need a parent’s or guardian’s permission to use ChatGPT."
+          }
+        }
+      }
+    },
+    "privacy.update.change.assistants.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co dostane asistent"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co dostane asistent"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What your assistant receives"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What your assistant receives"
+          }
+        }
+      }
+    },
+    "privacy.update.change.assistants.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po tvém schválení může asistent číst školní údaje. Přístup kdykoli zrušíš."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po tvém schválení může asistent číst školní údaje. Přístup kdykoli zrušíš."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After approval, your assistant can read school data. You can disconnect it at any time."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After approval, your assistant can read school data. You can disconnect it at any time."
+          }
+        }
+      }
+    },
+    "privacy.update.change.assistants.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey na žádost asistenta načte údaje ze školy a předá výsledek jeho poskytovateli. Může jít o jméno, školu, třídu, známky, rozvrh, absenci a úkoly. Přístup zrušíš v Nastavení → Web a aplikace. Starší konverzace smažeš přímo u poskytovatele."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey na žádost asistenta načte údaje ze školy a předá výsledek jeho poskytovateli. Může jít o jméno, školu, třídu, známky, rozvrh, absenci a úkoly. Přístup zrušíš v Nastavení → Web a aplikace. Starší konverzace smažeš přímo u poskytovatele."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey fetches school data when the assistant requests it and sends the result to its provider. This can include your name, school, class, marks, timetable, attendance and homework. Disconnect under Settings → Web & Apps. Manage previous conversations with the provider."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey fetches school data when the assistant requests it and sends the result to its provider. This can include your name, school, class, marks, timetable, attendance and homework. Disconnect under Settings → Web & Apps. Manage previous conversations with the provider."
+          }
+        }
+      }
+    },
+    "privacy.update.change.chatGPTAge.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT od 13 let"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT od 13 let"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT is for ages 13+"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ChatGPT is for ages 13+"
+          }
+        }
+      }
+    },
+    "privacy.update.change.chatGPTAge.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Věková hranice platí pro tebe i pro žáka, jehož účet připojuješ."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Věková hranice platí pro tebe i pro žáka, jehož účet připojuješ."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The age limit applies to you and to the student whose records you connect."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The age limit applies to you and to the student whose records you connect."
+          }
+        }
+      }
+    },
+    "privacy.update.change.chatGPTAge.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Před zobrazením QR kódu potvrdíš splnění věkových podmínek bez zadávání data narození. Účet žáka mladšího 13 let nesmí připojit ani rodič."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Před zobrazením QR kódu potvrdíš splnění věkových podmínek bez zadávání data narození. Účet žáka mladšího 13 let nesmí připojit ani rodič."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm eligibility before the QR code appears. No date of birth is required. A parent cannot connect a child’s school records if the child is under 13."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm eligibility before the QR code appears. No date of birth is required. A parent cannot connect a child’s school records if the child is under 13."
           }
         }
       }

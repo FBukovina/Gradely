@@ -85,6 +85,11 @@ const catalogs = {
 
     // Connecting an AI assistant (ChatGPT, Claude, ...) at /connect
     "connect.heading": "Connect {client} to Gradey",
+    "connect.age.title": "ChatGPT is for ages 13+",
+    "connect.age.note": "Follow the minimum age in your country. If you’re under 18, you need a parent’s or guardian’s permission. We don’t ask for birth dates.",
+    "connect.age.user": "I’m at least 13 and meet these requirements.",
+    "connect.age.student": "The student whose records I’m connecting is at least 13, even if I’m connecting as a parent.",
+    "connect.age.continue": "Continue to QR code",
     "connect.subheading": "{client} can read your name, class, school, marks, timetable, attendance and homework. It cannot change them.",
     "connect.step1": "On iPhone open Gradey → Settings → Web & Apps → Scan QR Code.",
     "connect.step2": "Scan the QR code and approve access for {client}.",
@@ -388,7 +393,7 @@ const catalogs = {
     "assistants.title": "AI assistants",
     "assistants.beta": "Public beta",
     "assistants.description": "Connect Gradey to ChatGPT or Claude. Ask about your timetable, marks, attendance and homework directly in chat.",
-    "assistants.requirement": "Available to all Gradey accounts. You’ll need Gradey on iPhone and an assistant account that supports custom MCP connections.",
+    "assistants.requirement": "You’ll need Gradey on iPhone and an assistant that supports MCP. For ChatGPT, both you and the student must be at least 13.",
     "assistants.guide": "How to connect an assistant",
     "assistants.address": "Gradey MCP server URL",
     "assistants.approved": "Approved",
@@ -507,6 +512,11 @@ const catalogs = {
 
     // Připojení AI asistenta (ChatGPT, Claude, ...) na /connect
     "connect.heading": "Propoj {client} s Gradey",
+    "connect.age.title": "ChatGPT je od 13 let",
+    "connect.age.note": "Platí i minimální věk ve tvé zemi. Pokud ti ještě nebylo 18 let, potřebuješ souhlas rodiče nebo zákonného zástupce. Datum narození nezadáváš.",
+    "connect.age.user": "Je mi alespoň 13 let a splňuji tyto podmínky.",
+    "connect.age.student": "Žákovi, jehož účet připojuji, je alespoň 13 let. To platí i pro připojení přes účet rodiče.",
+    "connect.age.continue": "Pokračovat ke QR kódu",
     "connect.subheading": "{client} bude moct číst tvoje jméno, třídu, školu, známky, rozvrh, absenci a úkoly. Nic v nich nezmění.",
     "connect.step1": "Na iPhonu otevři Gradey → Nastavení → Web a aplikace → Naskenovat QR kód.",
     "connect.step2": "Naskenuj QR kód a potvrď přístup pro {client}.",
@@ -809,7 +819,7 @@ const catalogs = {
     "assistants.title": "AI asistenti",
     "assistants.beta": "Veřejná beta",
     "assistants.description": "Propoj Gradey s ChatGPT nebo Claudem. Na rozvrh, známky, absenci a úkoly se pak můžeš zeptat rovnou v chatu.",
-    "assistants.requirement": "Propojení je dostupné pro všechny účty Gradey. Potřebuješ Gradey na iPhonu a účet u asistenta, který podporuje vlastní připojení přes MCP.",
+    "assistants.requirement": "Potřebuješ Gradey na iPhonu a asistenta s podporou MCP. Pro ChatGPT musí být tobě i žákovi, jehož účet připojuješ, alespoň 13 let.",
     "assistants.guide": "Jak propojit asistenta",
     "assistants.address": "Adresa MCP serveru Gradey",
     "assistants.approved": "Schváleno",

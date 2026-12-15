@@ -40,6 +40,10 @@ final class AgeAttestationStore {
         kind?.allowsAppUse == true
     }
 
+    var allowsChatGPT: Bool {
+        kind == .sixteenOrOlder || kind == .thirteenToFifteenWithParent
+    }
+
     nonisolated static func allowsAppUse(userDefaults: UserDefaults = .standard) -> Bool {
         AgeAttestationKind(rawValue: userDefaults.string(forKey: storageKey) ?? "")?.allowsAppUse == true
     }

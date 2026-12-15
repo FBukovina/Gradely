@@ -281,7 +281,7 @@ export function SettingsSectionView({
     .join(" · ");
 
   const helpLang = locale === "cs" ? "cs" : "en";
-  const privacyPolicyURL = `${HELP_HOST}/${helpLang}/articles/10-privacy-policy`;
+  const privacyPolicyURL = `/privacy/${helpLang}`;
   const termsOfUseURL = `${HELP_HOST}/${helpLang}/articles/11-terms-and-conditions`;
   const helpCenterURL = `${HELP_HOST}/${helpLang}`;
 

@@ -22,7 +22,11 @@ enum AppLinks {
     static let helpCenterHost = "help.bukovinafilip.com"
 
     static var privacyPolicyURL: URL {
-        helpURL(path: "articles/10-privacy-policy")
+        policyURL(languageCode: nil)
+    }
+
+    private static func policyURL(languageCode: String?) -> URL {
+        URL(string: "https://gradey.openside.tech/privacy/\(helpLanguage(languageCode))")!
     }
 
     static var termsOfUseURL: URL {
@@ -36,7 +40,7 @@ enum AppLinks {
         let termsLabel = isCzech ? "Podmínky používání (EULA)" : "Terms of Use (EULA)"
         let gradeyTermsLabel = isCzech ? "Podmínky používání Gradey" : "Gradey Terms of Use"
         let privacyLabel = isCzech ? "Zásady ochrany osobních údajů" : "Privacy Policy"
-        let privacy = helpURL(path: "articles/10-privacy-policy", languageCode: languageCode)
+        let privacy = policyURL(languageCode: languageCode)
         let terms = helpURL(path: "articles/11-terms-and-conditions", languageCode: languageCode)
         return """
         \(termsLabel): \(standardAppleEULAURL.absoluteString)

@@ -156,10 +156,12 @@ export const webApi = {
     };
   },
 
-  async startConnect(request: string): Promise<ConnectStartResponse> {
-    return await requestJson<ConnectStartResponse>("/api/oauth/connect/start", {
+  async startConnect(request: string, confirmation?: { user13Plus: boolean; student13Plus: boolean }) {
+    return await requestJson<ConnectStartResponse | {
+      ageConfirmationRequired: true; client: ConnectStartResponse["client"];
+    }>("/api/oauth/connect/start", {
       method: "POST",
-      body: JSON.stringify({ request }),
+      body: JSON.stringify({ request, ...confirmation }),
     });
   },
 

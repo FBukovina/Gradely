@@ -30,7 +30,7 @@ const MAX_REDIRECT_URIS = 5;
 const MAX_REDIRECT_URI_LENGTH = 512;
 const MAX_CLIENT_NAME_LENGTH = 40;
 
-type SealedKind = "request" | "code" | "access" | "refresh" | "reviewLogin";
+type SealedKind = "request" | "code" | "access" | "refresh" | "reviewLogin" | "chatgptPair";
 
 const SEALED_PREFIX: Record<SealedKind, string> = {
   request: "gyq_",
@@ -38,6 +38,7 @@ const SEALED_PREFIX: Record<SealedKind, string> = {
   access: "gya_",
   refresh: "gyr_",
   reviewLogin: "gyrl_",
+  chatgptPair: "gyp_",
 };
 
 export type ClientAuthMethod = "none" | "client_secret_basic" | "client_secret_post";
@@ -61,6 +62,8 @@ export interface AuthorizationRequest {
 }
 
 export interface GrantClaims {
+  /** Issued after an explicit declaration for both the user and the student. */
+  chatgpt13Plus?: true;
   sessionToken: string;
   clientId: string;
   resource: string;
@@ -177,6 +180,7 @@ export class ConnectorKeys {
    */
   issueRefreshToken(grant: GrantClaims, jti: string, nowMs: number): string {
     const claims: RefreshClaims = {
+      chatgpt13Plus: grant.chatgpt13Plus,
       sessionToken: grant.sessionToken,
       clientId: grant.clientId,
       resource: grant.resource,
@@ -191,6 +195,7 @@ export class ConnectorKeys {
     const claims = this.unseal<Partial<RefreshClaims>>("refresh", value);
     if (!claims || !isGrant(claims)) return null;
     const grant = {
+      chatgpt13Plus: claims.chatgpt13Plus,
       sessionToken: claims.sessionToken!,
       clientId: claims.clientId!,
       resource: claims.resource!,
@@ -389,7 +394,7 @@ export function redirectUriMatches(registered: string[], candidate: string): boo
 
 export function redirectHost(redirectUri: string): string {
   try {
-    return new URL(redirectUri).hostname;
+    return new URL(redirectUri).hostname.replace(/\.$/, "");
   } catch {
     return "";
   }
@@ -406,6 +411,10 @@ const KNOWN_ASSISTANT_HOSTS: Record<string, string> = {
   "chatgpt.com": "ChatGPT",
   "chat.openai.com": "ChatGPT",
 };
+
+export function isChatGPTCallback(redirectUri: string): boolean {
+  return KNOWN_ASSISTANT_HOSTS[redirectHost(redirectUri)] === "ChatGPT";
+}
 
 /** What the phone shows under a connector whose redirect host we know. */
 export const CONNECTOR_OS_NAME = "AI connector";

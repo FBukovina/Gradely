@@ -82,6 +82,13 @@ struct WebPairingChallengePreview: Codable, Equatable, Identifiable, Sendable {
     var isConnector: Bool { connectionKind == .connector || connectorHost != nil }
     var isUnverifiedConnector: Bool { isConnector && connectorVerified != true }
 
+    @MainActor
+    var meetsAgeRequirement: Bool {
+        guard isConnector, let host = connectorHost,
+              ["chatgpt.com", "chat.openai.com"].contains(host.lowercased()) else { return true }
+        return AgeAttestationStore.shared.allowsChatGPT
+    }
+
     enum CodingKeys: String, CodingKey {
         case challengeID = "challengeId"
         case connectionKind
@@ -611,6 +618,11 @@ final class LinkedDevicesViewModel {
 
         do {
             let preview = try await repository.inspectChallenge(payload)
+            guard preview.meetsAgeRequirement else {
+                errorMessage = AppL10n.string("mcp.guide.chatGPT.age")
+                try? await repository.rejectChallenge(payload)
+                return false
+            }
             let session = try? schoolRepository.currentStoredSession()
             let summary = [session?.linkedAccountDisplayName, session?.linkedAccountSchoolName]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -653,6 +665,11 @@ final class LinkedDevicesViewModel {
 
     func confirmPendingApproval() async -> Bool {
         guard let current = pendingApproval, !isApproving, current.confirmation == nil else { return false }
+        guard current.preview.meetsAgeRequirement else {
+            errorMessage = AppL10n.string("mcp.guide.chatGPT.age")
+            await cancelPendingApproval()
+            return false
+        }
         guard let schoolSession = try? schoolRepository.currentStoredSession() else {
             errorMessage = LinkedWebDeviceError.missingSchoolSession.errorDescription
             return false

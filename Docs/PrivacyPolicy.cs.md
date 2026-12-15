@@ -1,8 +1,8 @@
 # Zásady ochrany soukromí
 
-**Zveřejněno: 2. prosince 2026. Účinnost: 2. prosince 2026.**
+**Zveřejněno s účinností od 15. prosince 2026.**
 
-Tato revize přidává Gradey Club, program pozvánek (oddíly 3.13 a 7). Zachovává popis rozvrhů kamarádů, tanečních v TŠ Vavruška a domácích úkolů, zpráv z Komensu a vysvědčení z Bakalářů (Gradey 2.7), změn v Gradey 2.1 a přechodu ze starších verzí aplikace. Výmaz hesel z aktivní databáze popsaný níže byl dokončen 8. září 2026.
+V oddílu 3.5 vysvětlujeme, jak můžete sdílet školní údaje s externím asistentem a přístup zrušit. Pro ChatGPT musí být uživateli i žákovi, jehož účet se připojuje, alespoň 13 let. Podrobnosti najdete v oddílu 8.
 
 Tyto Zásady ochrany soukromí vysvětlují, jak **Open Side**, které provozuje **Filip Bukovina** („my“, „nás“), zpracovává osobní údaje prostřednictvím aplikace **Gradey** a souvisejících služeb.
 
@@ -17,7 +17,7 @@ Správcem je **Filip Bukovina**, který Gradey vydává pod označením **OpenSi
 
 ## 2. Na co se tyto zásady vztahují
 
-Tyto zásady se vztahují na Gradey ID, připojené školní účty a účty jídelen, funkce se školními daty, rozvrhy kamarádů, volitelné propojení s tanečními, Apple Watch a widgety, osobní Plánovač a volitelný export do Kalendáře, Gradey AI, podporu, nákupy a oznámení.
+Tyto zásady se vztahují na Gradey ID, připojené školní účty a účty jídelen, funkce se školními daty, rozvrhy kamarádů, volitelné propojení s tanečními, Apple Watch a widgety, osobní Plánovač a volitelný export do Kalendáře, Gradey na webu a propojení s externími asistenty, podporu, nákupy a oznámení.
 
 Nenahrazují zásady vaší školy, oficiálních školních systémů a systémů jídelen ani služeb, které používáte nezávisle na Gradey.
 
@@ -31,7 +31,7 @@ Náš backend pro účty, provozovaný službou Supabase, ukládá váš účet 
 
 ### 3.2 Účty Bakaláři a hesla
 
-**V Gradey 2.1 a novějších se při přihlášení ke škole, propojení ani opětovném připojení vaše heslo do Bakalářů na backend Gradey nenahrává.** Starším verzím se věnuje odstavec níže.
+**Při přihlášení ke škole, propojení ani opětovném připojení se vaše heslo do Bakalářů na backend Gradey nenahrává.**
 
 Při přímém přihlášení ke škole odešle vaše zařízení školní uživatelské jméno a heslo na HTTPS server vaší školy. Gradey tyto přihlašovací údaje uchovává v Klíčence (Keychain) zařízení, aby se mohl ke škole v případě potřeby znovu přímo přihlásit. Platí také chování Apple Watch popsané v oddílu 3.4.
 
@@ -42,11 +42,9 @@ Když účet Bakaláři propojíte s Gradey ID, náš backend zpracovává:
 - přístupové a obnovovací tokeny školní relace a související údaje o jejich platnosti;
 - školní údaje používané pro cloudové funkce popsané níže.
 
-Gradey 2.1 zakládá pro kontrolu nových známek na pozadí samostatnou relaci se školními tokeny. **Tokeny relace jsou citlivé údaje: dokud platí, mohou umožnit přístup k vašim školním údajům.** Tokeny relací uložené na backendu šifrujeme. Naše služba na pozadí je používá ke kontrole nových známek; kde je to podporováno, může přístup obnovit obnovovací token. Uloženým školním heslem se nepřihlašuje.
+Gradey zakládá pro kontrolu nových známek na pozadí samostatnou relaci se školními tokeny. **Tokeny relace jsou citlivé údaje: dokud platí, mohou umožnit přístup k vašim školním údajům.** Tokeny relací uložené na backendu šifrujeme. Naše služba na pozadí je používá ke kontrole nových známek; kde je to podporováno, může přístup obnovit obnovovací token. Uloženým školním heslem se nepřihlašuje.
 
 Pokud relace na pozadí přestane fungovat, připojte školní účet v Gradey znovu. Zařízení bez vlastní místní školní relace se také musí ke škole přihlásit.
-
-**Přechod ze starších verzí:** Starší nainstalované verze aplikace mohou během zavádění změny stále odeslat heslo v požadavku na propojení nebo opětovné připojení školy. Od 8. září 2026 zápisy do databáze odstraňují pole s heslem ještě před uložením šifrovaných záznamů poskytovatele. Tato ochrana uložení neznamená, že starší aplikace nikdy heslo na backend neodešle. Abyste se tomuto staršímu přenosu vyhnuli, aktualizujte před propojením nebo opětovným připojením na Gradey 2.1 nebo novější. Historické záznamy hesel a omezení záloh popisuje oddíl 7.
 
 Připojujte jen účty, které jste oprávněni používat. Tato ochrana se týká požadavků na přihlášení ke škole; hesla nevkládejte do chatů s AI, zpráv podpoře ani příloh, kde by se stala součástí odeslaného obsahu.
 
@@ -58,7 +56,7 @@ U Strava.cz Gradey používá k přihlášení do jídelny přihlašovací údaj
 
 Podle vaší školy a funkcí, které používáte, Gradey zpracovává jména, údaje o třídě, známky, předměty, absenci, rozvrhy, domácí úkoly, zprávy a příspěvky z nástěnky v Komensu včetně příloh, vysvědčení, údaje o učitelích a učebnách a údaje o jídelně nebo obědech.
 
-Rozvrh, absenci, domácí úkoly, Komens a vysvědčení stahuje přímo zařízení. Když v Gradey označíte úkol jako hotový nebo otevřete nepřečtenou zprávu z Komensu, zařízení tento stav pošle na server vaší školy, stejně jako oficiální aplikace. Zprávy z Komensu a vysvědčení zůstávají ve vašem zařízení; neposílají se na backend Gradey ani do Gradey AI a odhad vysvědčení se počítá přímo v zařízení. Cloudové kontroly na pozadí stahují známky a vedou související historii známek a oznámení. Školní údaje se mohou objevit také v místních mezipamětech, widgetech a na Apple Watch, nebo být součástí volitelného kontextu Gradey AI, jak je popsáno níže.
+V aplikaci stahuje rozvrh, absenci, domácí úkoly, Komens a vysvědčení přímo zařízení. Když označíte úkol jako hotový nebo otevřete nepřečtenou zprávu z Komensu, zařízení pošle změnu stavu škole. Odhad vysvědčení se počítá v zařízení. Cloudové kontroly na pozadí načítají známky a vedou související historii a oznámení. Školní údaje se mohou objevit v místních mezipamětech, widgetech a na Apple Watch. Při použití webové verze nebo připojeného asistenta načítá potřebné školní údaje také server Gradey.
 
 ### 3.4 Apple Watch a widgety
 
@@ -66,17 +64,17 @@ iPhone může do spárovaných Apple Watch přenést školní údaje a přihlaš
 
 Widgety používají místně sdílená data k zobrazení podporovaných funkcí. Chraňte kódy svých zařízení a před předáním zařízení jiné osobě se odhlaste nebo hodinky odpárujte.
 
-### 3.5 Gradey AI
+### 3.5 Propojení s ChatGPT a dalšími asistenty
 
-Gradey AI je volitelná a žádá o samostatný souhlas v aplikaci. K zobrazení známek, rozvrhu ani absence AI potřeba není.
+Propojení přes MCP je volitelné. V asistentovi zahájíte připojení a v Gradey na iPhonu zkontrolujete název a doménu služby i zvolený školní účet. Po schválení může služba opakovaně číst údaje tohoto účtu, dokud přístup neskončí. Nedostane školní heslo ani školní přístupové tokeny. Nemůže měnit známky, docházku ani stav úkolů.
 
-Když ji používáte, zpracováváme vaše zprávy a historii dané konverzace. Obecný chat k nim vaše školní údaje automaticky nepřikládá. Můžete vybrat předmět, týden, studijní priority nebo konkrétní test; sdílí se jen vybrané souhrny prospěchu, nedávné známky, hodiny a odpovídající názvy a termíny z Plánovače. Poznámky z Plánovače se vynechávají, pokud výslovně nezvolíte zahrnutí poznámek k vybranému testu. Přihlašovací údaje, adresy škol, jména učitelů a identifikátory Kalendáře jsou z tohoto automaticky vybraného kontextu vyloučené.
+Na žádost asistenta server Gradey načte údaje ze školního systému, provede potřebné výpočty a pošle výsledek poskytovateli asistenta. U ChatGPT jej dostává OpenAI, u Claude společnost Anthropic. Podle funkce může odpověď obsahovat jméno žáka, třídu, školu, známky, váhy, komentáře, průměry, rozvrh a jeho změny, předměty, skupiny, učitele, učebny, absenci včetně stavu omluvení, zadání úkolů, termíny, stav splnění a názvy příloh. I souhrnný dotaz může vrátit několik těchto kategorií najednou.
 
-Vybrané informace se posílají přes náš backend pro AI, provozovaný v Google Firebase, do Microsoft Azure OpenAI, který vytvoří odpověď. Vybraný kontext si můžete před odesláním prohlédnout. Místní výpočty, simulace a postřehy na Dnes AI nevyžadují a svůj obsah poskytovateli AI nesdílejí. Podstatná změna zpracovatele AI vyžaduje nový souhlas s AI v aplikaci.
+Asistent může Gradey předat například název předmětu, období, hypotetické známky a jejich váhy. Gradey tak může odhadnout průměr nebo upozornit na blížící se limit absence. Tyto nástroje nesdílejí obsah zpráv z Komensu, vysvědčení, osobní poznámky Plánovače ani rozvrhy kamarádů. Do zadání nevkládejte hesla ani údaje jiných žáků.
 
-Zpracování související s AI zahrnuje také autentizační identifikátory, stav souhlasu, údaje o požadavcích a využití a ověřený stav předplatného tam, kde je potřeba pro uplatnění denních limitů Compute. Krátkodobý přístupový token Gradey ID ověřuje backend, aby propojil využití napříč zařízeními; nevkládá se do promptů modelu ani se neukládá do evidence Compute. Ověření nároků přes RevenueCat určuje příslušný limit služby. Účetní záznamy obsahují identifikátory požadavků, ceny, rezervace, výsledky vyúčtování a náklady poskytovatele, bez ukládání dalšího archivu školního kontextu pro obnovu. Konverzace se mohou uchovávat, abyste se k nim mohli vrátit. Použijte dostupné možnosti mazání konverzací a nastavení souhlasu, nebo nás o odstranění požádejte.
+**Odpojení.** V Gradey otevřete Nastavení → Web a aplikace a odeberte připojení. Tím ukončíte další přístup. Dříve předané údaje a konverzace můžete spravovat u poskytovatele asistenta podle jeho pravidel, například v [ChatGPT](https://openai.com/policies/privacy-policy/) nebo [Claude](https://www.anthropic.com/legal/privacy). Odpojení je samo nesmaže.
 
-Odesílejte jen informace, které jste oprávněni sdílet. Odpovědi AI mohou být nepřesné. Odvolání souhlasu s AI samo o sobě vaše Gradey ID nesmaže.
+Dřívější vestavěná funkce Gradey AI už v aktuální aplikaci není dostupná. Pokud jste ji používali, můžete nás požádat o odstranění dřívějších konverzací a souvisejících záznamů na **filip@openside.tech**.
 
 ### 3.6 Podpora v aplikaci
 
@@ -98,13 +96,13 @@ Předvolby oznámení můžete změnit v Gradey a v nastavení systému. Vypnut�
 
 ### 3.9 Provozní a bezpečnostní údaje
 
-Gradey používá autentizaci Firebase, backendové funkce a App Check k zajištění přístupu k AI a ochraně požadavků. Naši poskytovatelé hostingu a služeb mohou zpracovávat technické údaje o připojení, údaje o aplikaci a zařízení, časy požadavků, chyby a bezpečnostní signály, aby službu provozovali a chránili.
+Pro párování, správu přístupu a prevenci zneužití zpracováváme identifikátor uživatele a připojeného účtu, název a doménu služby, identifikátory a tokeny relace, čas připojení, platnost, poslední aktivitu a otisk IP adresy. Provozovatelé infrastruktury mohou zpracovávat IP adresu, údaje o zařízení a připojení, časy požadavků, chyby a bezpečnostní události.
 
 Vaše osobní údaje neprodáváme a v Gradey nepoužíváme reklamní sítě třetích stran.
 
 ### 3.10 Osobní Plánovač a Kalendář
 
-Osobní položky Plánovače, včetně názvů, poznámek, termínů a souvisejících nastavení, ukládá Gradey místně. Funkce Plánovače je na backend Gradey nenahrává. Pokud zvolíte kontextovou AI, mohou se vybraná pole Plánovače sdílet, jak popisuje oddíl 3.5. Volitelné denní připomínky Plánovače se plánují místně v tomto zařízení a respektují oprávnění k oznámením, tichý režim a nastavení soukromí na zamčené obrazovce. Když je aplikace zavřená, nové školní informace nezjišťují.
+Osobní položky Plánovače, včetně názvů, poznámek, termínů a souvisejících nastavení, ukládá Gradey místně. Funkce Plánovače je na backend Gradey nenahrává. Volitelné denní připomínky Plánovače se plánují místně v tomto zařízení a respektují oprávnění k oznámením, tichý režim a nastavení soukromí na zamčené obrazovce. Když je aplikace zavřená, nové školní informace nezjišťují.
 
 Pokud zapnete export do Kalendáře, Gradey požádá o oprávnění vytvářet a spravovat své události v Kalendáři Apple. Může přistupovat ke stávajícím informacím v Kalendáři, které potřebuje k nalezení, úpravě nebo odstranění těchto událostí. Exportované informace se mohou synchronizovat přes kalendářový účet, který používáte, například iCloud nebo jiného poskytovatele, podle jeho nastavení a zásad.
 
@@ -118,7 +116,7 @@ Gradey umí vedle vašeho rozvrhu zobrazit rozvrh kamaráda, partnera nebo spolu
 - **Veřejný rozvrh školy.** Pokud škola rozvrh zveřejňuje, Gradey stáhne vybranou třídu ze serveru školy. Přihlášení není potřeba.
 - **PDF nebo fotka.** Gradey soubor přečte přímo v zařízení, z textu v PDF nebo u fotek pomocí rozpoznávání textu od Applu, které běží v zařízení. Soubor se nikam nenahrává. Výsledek můžete před uložením zkontrolovat a opravit.
 
-Jména kamarádů, odkud jejich rozvrh pochází, a samotné rozvrhy se ukládají jen do vašeho zařízení. Neposílají se na backend Gradey, do Gradey AI, do Apple Watch ani do widgetů.
+Jména kamarádů, odkud jejich rozvrh pochází, a samotné rozvrhy se ukládají jen do vašeho zařízení. Neposílají se na backend Gradey, externím asistentům, do Apple Watch ani do widgetů.
 
 Přidávejte jen lidi, kteří s tím souhlasí, a používejte jen přihlášení, které sami zadali do vašeho zařízení. Přihlášení do Bakalářů dává přístup k celému jejich školnímu účtu na serveru školy, i když ho Gradey používá jen pro rozvrh; kamarád ho může kdykoli zrušit změnou hesla. Odebráním kamaráda v Nastavení se jeho uložené přihlášení i rozvrh z vašeho zařízení smažou a odhlášením z Gradey se odeberou všichni kamarádi.
 
@@ -136,8 +134,6 @@ Když kód od kamaráda zadáte, backend Gradey uloží, které Gradey ID kód p
 
 Odměna se připíše za týden, pokud v té době stále máte Gradey ID s propojeným školním účtem. Vybraná ikona a barva Clubu se ukládají jen ve vašem zařízení.
 
-Když se stanete členem, backend Gradey uloží vaše členské číslo, datum, kdy jste se členem stali, a zda jste zakládající člen. Uloží také, které měsíční ikony Clubu jste si vzali a kdy, a vaše nastavení oznámení Clubu (oznámení o příchodu kamaráda je zapnuté, oznámení o nové ikoně měsíce je vypnuté, dokud si ho nezapnete). Oznámení Clubu posíláme přes službu Apple Push Notification na zařízení, kde máte oznámení Gradey povolená. Jejich text je součástí aplikace, takže oznámení neobsahují vaše jméno ani kód.
-
 ## 4. Proč údaje zpracováváme
 
 Osobní údaje používáme k poskytování funkcí, o které požádáte, ke správě vašeho účtu, ke stahování školních informací, k doručování oznámení, k podpoře, k rozpoznání nákupů a k ochraně služby.
@@ -146,7 +142,7 @@ Podle GDPR závisí právní základ na konkrétním zpracování:
 
 - **Smlouva – čl. 6 odst. 1 písm. b):** zpracování nezbytné k poskytování požadovaných služeb týkajících se účtu, školy, oznámení, podpory a nákupů.
 - **Oprávněný zájem – čl. 6 odst. 1 písm. f):** nezbytné a přiměřené zabezpečení, prevence zneužití a provozní diagnostika s ohledem na vaše práva a zájmy.
-- **Souhlas – čl. 6 odst. 1 písm. a):** volitelná Gradey AI a další volitelné zpracování tam, kde se o souhlas žádá a kde je vyžadován. Souhlas můžete odvolat, aniž by to ovlivnilo zákonnost dřívějšího zpracování.
+- **Souhlas – čl. 6 odst. 1 písm. a):** volitelné sdílení údajů s asistentem po vašem schválení a další volitelné zpracování tam, kde se o souhlas žádá a kde je vyžadován. Souhlas můžete odvolat, aniž by to ovlivnilo zákonnost dřívějšího zpracování.
 - **Právní povinnost – čl. 6 odst. 1 písm. c):** zpracování vyžadované platnými právními předpisy.
 
 Oprávnění zařízení řídí přístup k funkcím, jako je Kalendář, fotky nebo mikrofon. Udělení oprávnění zařízení ale samo nečiní každé použití získaných informací zákonným. Více o těchto právních základech najdete na stránkách [Evropské komise](https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/legal-grounds-processing-data_cs).
@@ -158,8 +154,9 @@ Podle funkcí, které používáte, mezi příjemce patří:
 - **Open Side / Filip Bukovina:** provoz Gradey a jeho služeb.
 - **Apple:** přihlášení, platby, oznámení, služby zařízení a cloudové služby Apple, které používáte.
 - **Supabase:** Gradey ID, propojené účty, šifrované tokeny relací a push oznámení, předvolby a školní údaje používané pro známky na pozadí, historii a oznámení.
-- **Google Firebase:** přihlášení k AI, zpracování na backendu, konverzace, záznamy o využití a souhlasu a zabezpečení požadavků.
-- **Microsoft Azure OpenAI:** zprávy a výslovně vybraný kontext potřebný k vytvoření odpovědí.
+- **Vercel a Supabase** zajišťují provoz webu, zpracování požadavků, správu propojení a zabezpečení relací.
+- **Poskytovatel zvoleného asistenta**, například OpenAI u ChatGPT nebo Anthropic u Claude, dostává po schválení výsledky podle oddílu 3.5.
+- **Google Firebase** může uchovávat záznamy dřívější funkce Gradey AI, včetně konverzací, využití a souhlasů.
 - **Intercom:** relace podpory, zprávy, přílohy a související technické údaje.
 - **RevenueCat:** zpracování nákupů a nároků.
 - **Vaše škola, školy vašich kamarádů, vaše jídelna, TŠ Vavruška a váš poskytovatel kalendáře:** údaje potřebné pro připojení a akce, o které požádáte.
@@ -176,15 +173,13 @@ Informace o zárukách, které se vztahují na vaše údaje, získáte na **fili
 
 Záznamy o účtu, informace o propojených účtech a související údaje služby uchováváme, dokud jsou potřeba k poskytování služby nebo ke splnění příslušného právního požadavku. Doba uchování závisí na účelu záznamu, na tom, zda je váš účet nebo připojení stále aktivní, na nevyřešených záležitostech podpory nebo zabezpečení a na případné zákonné povinnosti záznam uchovat.
 
+**Propojení s asistentem.** QR kód platí 60 sekund, potvrzovací kód nejvýše 5 minut. Přístup platí nejvýše 30 dní a po 14 dnech bez aktivity vyprší. Prohlášení o splnění věkových podmínek je součástí oprávnění k přístupu. Gradey při vyřízení dotazu nevytváří samostatný archiv odpovědí asistenta. Vypršení přístupu samo nevymaže záznamy o relaci, bezpečnostní protokoly ani zálohy. Ty mohou zůstat uložené podle pravidel výše a provozních lhůt poskytovatelů. O informace k určitému záznamu nebo jeho výmaz požádejte na **filip@openside.tech**.
+
 Propojené účty můžete odpojit, vyžádat si export a smazat Gradey ID pomocí dostupných nastavení účtu. Smazáním Gradey ID se jeho účet a související záznamy odstraní z našeho aktivního backendu Gradey ID. Nesmaže se tím účet, který vede vaše škola, jídelna, Apple nebo jiná nezávislá služba.
 
 Konverzace s AI, záznamy podpory a záznamy o nákupech mohou být v samostatných systémech. Použijte jejich možnosti mazání, nebo nás kontaktujte se žádostí, která se těchto záznamů týká. Omezené informace si můžeme ponechat, pokud je to nezbytné kvůli právní povinnosti, bezpečnostní záležitosti nebo právnímu nároku.
 
-**Historická hesla do Bakalářů:** Dřívější verze nahrávaly hesla na náš backend. Dne **8. září 2026** jsme z aktivní databáze backendu odstranili pole s hesly a ověřili, že v jejích šifrovaných záznamech poskytovatelů žádné nezůstalo. Zápisy do databáze nyní pole s heslem před uložením odstraňují.
-
-Historické zálohy a protokoly služeb jsou oddělené od aktivní databáze. Mohou uchovávat starší kopie podle plánu uchovávání příslušného systému a případné zákonné povinnosti. Výmaz z 8. září neověřil ani nesmazal každou historickou zálohu, protokol nebo export, a nelze ho proto chápat jako potvrzení, že k tomuto datu byly smazány všechny historické kopie. Informace o konkrétním záznamu, jeho uchovávání nebo žádost o výmaz vyřídíme na **filip@openside.tech**.
-
-**Gradey Club:** Smazáním Gradey ID se smaže váš kód, členské číslo, získané ikony a nastavení oznámení Clubu a vaše Gradey ID se odebere ze všech pozvánek. Smazané členské číslo se znovu nepřiděluje. Otisk školního účtu u použité pozvánky zůstává, aby jeden školní účet nemohl odměnu získat opakovaně založením nového Gradey ID; samotný otisk vás neidentifikuje.
+**Gradey Club:** Smazáním Gradey ID se smaže váš kód a vaše Gradey ID se odebere ze všech pozvánek. Otisk školního účtu u použité pozvánky zůstává, aby jeden školní účet nemohl odměnu získat opakovaně založením nového Gradey ID; samotný otisk vás neidentifikuje.
 
 Data v zařízení a exporty do Kalendáře jsou oddělené od záznamů na backendu. Odhlášením se vymaže příslušná školní relace a odeberou se přihlášení a rozvrhy kamarádů, osobní data Plánovače ale mohou zůstat. Smazání aplikace nezaručuje odstranění každé položky Klíčenky, cloudového záznamu, kopie v hodinkách nebo exportované události v Kalendáři. Tyto záznamy spravujte v příslušné aplikaci, zařízení nebo službě.
 
@@ -193,6 +188,8 @@ Data v zařízení a exporty do Kalendáře jsou oddělené od záznamů na back
 Gradey zpracovává školní informace, které se mohou týkat dětí. Připojte jen účet, který jste oprávněni používat, ať už jako student, rodič, zákonný zástupce nebo jiná oprávněná osoba.
 
 Aplikace žádá uživatele o výběr věkové skupiny. Uživatelé mladší 16 let, včetně mladších 13 let, jsou před pokračováním požádáni o potvrzení souhlasu rodiče nebo zákonného zástupce. Jde o prohlášení uložené v zařízení; kontrola věku nezjišťuje celé datum narození ani neověřuje totožnost zákonného zástupce.
+
+**ChatGPT je od 13 let.** Před zobrazením QR kódu potvrzujete, že vám i žákovi, jehož údaje připojujete, je alespoň 13 let. Účet dítěte mladšího 13 let nelze připojit ani přes účet rodiče. Jde o vaše prohlášení bez zadávání data narození. Musíte také splňovat minimální věk podle pravidel platných ve vaší zemi. Uživatelé mladší 18 let potřebují podle [podmínek OpenAI](https://openai.com/policies/terms-of-use/) svolení rodiče nebo zákonného zástupce. Pokud zjistíte chybné propojení, ihned jej zrušte a kontaktujte nás.
 
 Kde je pro určité použití nebo zpracování na základě souhlasu ze zákona vyžadován souhlas rodičů, musí být tento souhlas získán. Pokud se domníváte, že se údaje dítěte zpracovávají bez potřebného souhlasu, kontaktujte nás, abychom mohli přístup a případnou žádost o výmaz posoudit.
 
@@ -216,7 +213,7 @@ Místní záznamy školních relací v Klíčence, včetně přihlášení kamar
 
 Tyto zásady můžeme upravit, když se změní aplikace, zpracování údajů nebo platné požadavky. Aktuální verzi označuje datum účinnosti a o podstatných změnách vás tam, kde je to vhodné, informujeme v aplikaci nebo v centru nápovědy.
 
-Zásady jsou k dispozici [anglicky](https://help.bukovinafilip.com/en/articles/10-privacy-policy) a [česky](https://help.bukovinafilip.com/cs/articles/10-privacy-policy).
+Zásady jsou k dispozici [anglicky](https://gradey.openside.tech/privacy/en) a [česky](https://gradey.openside.tech/privacy/cs).
 
 ## 12. Kontakt a stížnosti
 

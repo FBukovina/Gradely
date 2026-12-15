@@ -99,6 +99,7 @@ writeFileSync(
         },
         { src: "^/assets/(.*)$", headers: { "Cache-Control": "public, max-age=31536000, immutable" }, continue: true },
         { src: "^/(.*)$", headers: pageHeaders, continue: true },
+        { src: "^/privacy/(cs|en)/?$", dest: "/privacy/$1.html" },
         { handle: "filesystem" },
         { src: "^/(.*)$", dest: "/index.html" },
       ],

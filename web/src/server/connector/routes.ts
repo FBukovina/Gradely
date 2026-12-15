@@ -40,6 +40,8 @@ import {
   type GrantClaims,
 } from "./tokens.ts";
 import { createGradeyMcpServer } from "./tools.ts";
+import { mountReview, type ReviewOptions } from "./review.ts";
+import { reviewContext } from "./review-data.ts";
 
 // Gradey as a remote MCP server for ChatGPT, Claude and other AI assistants.
 //
@@ -55,6 +57,7 @@ export interface ConnectorOptions {
   publicOrigin?: string;
   /** Gradey user ids that may finish connecting, or "all". Separate from individually verified TestFlight sessions. */
   allowedUserIds?: string[] | "all";
+  review?: ReviewOptions;
 }
 
 interface MountOptions extends ConnectorOptions {
@@ -79,6 +82,9 @@ const MAX_MCP_BODY_BYTES = 256 * 1024;
 
 export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const keys = new ConnectorKeys(options.rootSecret);
+  const review = options.review
+    ? mountReview(app, options.review, options.rootSecret, options.allowedOrigins, options.now)
+    : undefined;
   const store = options.store;
   const allowedUsers = options.allowedUserIds ?? [];
   const registerLimiter = new SlidingWindowRateLimiter(20, 60_000);
@@ -273,7 +279,8 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       scope: CONNECTOR_SCOPE,
       exp: options.now().getTime() + AUTHORIZATION_REQUEST_TTL_MS,
     };
-    return c.redirect(`/connect?request=${encodeURIComponent(keys.sealAuthorizationRequest(request))}`, 302);
+    const consent = review?.consent(c, request);
+    return consent ?? c.redirect(`/connect?request=${encodeURIComponent(keys.sealAuthorizationRequest(request))}`, 302);
   });
 
   /** Opens the sealed request the /connect page carries, with its client. */
@@ -450,8 +457,11 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
 
       let grant: GrantClaims;
       let presentedJti: string | null;
+      let issuer = keys;
       if (params.grant_type === "authorization_code") {
-        const code = keys.openCode(params.code, nowMs);
+        const demo = review?.keys.openCode(params.code, nowMs);
+        if (demo && review) issuer = review.keys;
+        const code = demo ?? keys.openCode(params.code, nowMs);
         if (!code || code.clientId !== client.clientId) {
           return withCors(tokenError(c, "invalid_grant", "The code is invalid or expired"));
         }
@@ -470,7 +480,9 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         // used once the session holds a refresh token jti.
         presentedJti = null;
       } else if (params.grant_type === "refresh_token") {
-        const refresh = keys.openRefreshToken(params.refresh_token, nowMs);
+        const demo = review?.keys.openRefreshToken(params.refresh_token, nowMs);
+        if (demo && review) issuer = review.keys;
+        const refresh = demo ?? keys.openRefreshToken(params.refresh_token, nowMs);
         if (!refresh || refresh.clientId !== client.clientId) {
           return withCors(tokenError(c, "invalid_grant", "The refresh token is invalid"));
         }
@@ -483,31 +495,35 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         return withCors(tokenError(c, "unsupported_grant_type", "Use authorization_code or refresh_token"));
       }
 
-      const session = await connectorSession(grant.sessionToken, now);
-      if (!session || !isAllowedSession(session)) {
-        return withCors(tokenError(c, "invalid_grant", "This connection was removed in Gradey"));
-      }
       // A replayed code or refresh token means someone else holds it, so the
       // store ends the whole connection (RFC 9700 4.14.2).
       const nextJti = newConnectorJti();
-      const rotated = await store.rotateConnectorRefreshToken(session, {
-        presentedJtiHash: presentedJti === null ? null : connectorRefreshJtiHash(presentedJti),
-        nextJtiHash: connectorRefreshJtiHash(nextJti),
-        now,
-      });
+      const previous = presentedJti === null ? null : connectorRefreshJtiHash(presentedJti);
+      const next = connectorRefreshJtiHash(nextJti);
+      let rotated: boolean;
+      if (review && issuer === review.keys) {
+        rotated = await review.ledger({ action: "rotate", id: sha256Hex(grant.sessionToken), previous, next });
+      } else {
+        const session = await connectorSession(grant.sessionToken, now);
+        if (!session || !isAllowedSession(session)) {
+          return withCors(tokenError(c, "invalid_grant", "This connection was removed in Gradey"));
+        }
+        rotated = await store.rotateConnectorRefreshToken(session, {
+          presentedJtiHash: previous, nextJtiHash: next, now,
+        });
+        if (rotated) await store.touchSessionActivity(session, now);
+      }
       if (!rotated) {
         return withCors(
           tokenError(c, "invalid_grant", "This grant was already used. Connect Gradey again."),
         );
       }
-      await store.touchSessionActivity(session, now);
-
       return withCors(
         c.json({
-          access_token: keys.issueAccessToken(grant, nowMs),
+          access_token: issuer.issueAccessToken(grant, nowMs),
           token_type: "Bearer",
           expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
-          refresh_token: keys.issueRefreshToken(grant, nextJti, nowMs),
+          refresh_token: issuer.issueRefreshToken(grant, nextJti, nowMs),
           scope: grant.scope,
         }),
       );
@@ -546,16 +562,25 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
 
     const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization")?.trim() ?? "");
     if (!match?.[1]) return unauthorized();
-    const claims = keys.openAccessToken(match[1], now.getTime());
+    const demo = review?.keys.openAccessToken(match[1], now.getTime());
+    const claims = demo ?? keys.openAccessToken(match[1], now.getTime());
     if (!claims || claims.resource !== resourceFor(c)) return unauthorized("invalid_token");
 
     try {
-      const session = await connectorSession(claims.sessionToken, now);
-      if (!session) return unauthorized("invalid_token");
-      if (!isAllowedSession(session)) {
-        return withCors(c.json({ error: "Connecting AI assistants isn't available for this Gradey account" }, 403));
+      let context;
+      if (demo && review) {
+        const id = sha256Hex(demo.sessionToken);
+        if (!await review.ledger({ action: "active", id })) return unauthorized("invalid_token");
+        context = reviewContext(options.now);
+      } else {
+        const session = await connectorSession(claims.sessionToken, now);
+        if (!session) return unauthorized("invalid_token");
+        if (!isAllowedSession(session)) {
+          return withCors(c.json({ error: "Connecting AI assistants isn't available for this Gradey account" }, 403));
+        }
+        context = { session, proxy: options.schoolProxy, now: options.now };
       }
-      if (!mcpLimiter.allow(session.id, now.getTime())) {
+      if (!mcpLimiter.allow(demo ? "review:" + sha256Hex(demo.sessionToken) : context.session.id, now.getTime())) {
         return withCors(c.json({ error: "Too many requests. Wait a moment." }, 429));
       }
       if (c.req.method !== "POST") {
@@ -573,11 +598,11 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         return withCors(c.json({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }, 400));
       }
       const messages = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
-      if (messages.some((message) => (message as { method?: unknown })?.method === "tools/call")) {
-        await store.touchSessionActivity(session, now);
+      if (!demo && messages.some((message) => (message as { method?: unknown })?.method === "tools/call")) {
+        await store.touchSessionActivity(context.session, now);
       }
 
-      const server = createGradeyMcpServer({ session, proxy: options.schoolProxy, now: options.now });
+      const server = createGradeyMcpServer(context);
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

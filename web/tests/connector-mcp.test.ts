@@ -11,6 +11,7 @@ import { createProductionApp } from "../src/server/config.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
 import { ConnectorKeys, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
+import type { ReviewOptions } from "../src/server/connector/review.ts";
 
 const MASTER_KEY = "test-master-encryption-key-with-more-than-32-chars!!";
 const CSRF_KEY = "test-csrf-hmac-secret-key-with-more-than-32-chars!!";
@@ -109,7 +110,7 @@ function fakeBakalari(): typeof fetch {
   };
 }
 
-function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof fetch = fakeBakalari()) {
+function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof fetch = fakeBakalari(), review?: ReviewOptions) {
   let now = new Date("2026-11-25T07:00:00.000Z");
   const dir = mkdtempSync(join(tmpdir(), "gradey-connector-"));
   const store = new SqliteWebDeviceStore(join(dir, "test.sqlite"), MASTER_KEY);
@@ -121,7 +122,7 @@ function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof 
     allowedOrigins: [ORIGIN],
     now: () => now,
     verifyMobileToken: async (token) => (token === "mobile-jwt" ? { userId: USER_ID } : null),
-    connector: { publicOrigin: ORIGIN, allowedUserIds },
+    connector: { publicOrigin: ORIGIN, allowedUserIds, review },
   });
   return {
     app,
@@ -899,5 +900,112 @@ describe("connector refresh tokens", () => {
   it("reject a jti without an expiry", () => {
     const token = keys.seal("refresh", { ...grant, jti });
     expect(keys.openRefreshToken(token, Date.now())).toBeNull();
+  });
+});
+
+describe("Private ChatGPT sample account", () => {
+  const page = ORIGIN + "/api/oauth/reviewer";
+  const password = randomBytes(32).toString("base64url");
+  function demo() {
+    const ledger = new Map<string, string>();
+    const h = harness("all", async () => { throw new Error("Review must never call a school"); }, {
+      passwordHash: createHash("sha256").update(password).digest("hex"),
+      ledger: async (req) => {
+        const previous = ledger.get(req.id);
+        if (req.action === "active") return !!previous;
+        const valid = (previous ?? null) === req.previous;
+        ledger.set(req.id, valid ? req.next : "");
+        return valid;
+      },
+    });
+    h.store.authenticateWebSession = async () => { throw new Error("Unexpected access to the student store"); };
+    return h;
+  }
+  const form = (h: Harness, path: string, values: Record<string, string>, cookie = "", origin = ORIGIN) =>
+    h.app.request(page + path, { method: "POST", headers: { Origin: origin, Cookie: cookie },
+      body: new URLSearchParams(values) });
+  async function signIn(h: Harness) {
+    const r = await form(h, "", { username: "reviewer", password });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("set-cookie")).toMatch(/HttpOnly.*SameSite=Lax.*Secure/);
+    return r.headers.get("set-cookie")!.split(";")[0]!;
+  }
+  async function consent(h: Harness) {
+    const { client_id } = await register(h);
+    const { verifier, challenge } = pkce();
+    const cookie = await signIn(h);
+    const url = authorizeUrl(client_id, challenge);
+    const response = await h.app.request(url, { headers: { Cookie: cookie } });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toContain("Allow sample data");
+    expect(text).not.toContain(password);
+    const ticket = text.match(/name="ticket" value="([^"]+)"/)![1]!;
+    return { client_id, verifier, cookie, ticket, url };
+  }
+  it("is off without a secret and requires a separate private login and explicit approval", async () => {
+    const normal = harness();
+    const h = demo();
+    try {
+      expect((await normal.app.request(page)).status).toBe(404);
+      expect((await form(h, "", { username: "reviewer", password: "wrong" })).status).toBe(401);
+      expect((await form(h, "", { username: "reviewer", password }, "", "https://elsewhere.test")).status).toBe(403);
+      const { cookie, ticket, url } = await consent(h);
+      const ordinary = await h.app.request(url);
+      expect(ordinary.headers.get("location")).toMatch(/^\/connect\?/);
+      const other = "https://claude.ai/api/mcp/auth_callback";
+      const otherClient = await register(h, { redirect_uris: [other], client_name: "Claude" });
+      const unrelated = await h.app.request(authorizeUrl(otherClient.client_id, pkce().challenge, { redirect_uri: other }),
+        { headers: { Cookie: cookie } });
+      expect(unrelated.headers.get("location")).toMatch(/^\/connect\?/);
+      const approve = { ticket, choice: "allow" };
+      expect((await form(h, "/approve", approve)).status).toBe(401);
+      expect((await form(h, "/approve", approve, await signIn(h))).status).toBe(400);
+      const cancelled = await form(h, "/approve", { ticket, choice: "cancel" }, cookie);
+      expect(cancelled.headers.get("location")).toContain("error=access_denied");
+      expect(cancelled.headers.get("set-cookie")).toContain("Max-Age=0");
+      h.advanceMs(901_000);
+      expect((await form(h, "/approve", approve, cookie)).status).toBe(401);
+    } finally { h.cleanup(); normal.cleanup(); }
+  });
+
+  it("serves all six production tools on fictional records with separate keys and rotating refresh", async () => {
+    const h = demo();
+    const normal = harness();
+    try {
+      const { cookie, ticket, verifier, client_id } = await consent(h);
+      const r = await form(h, "/approve", { ticket, choice: "allow" }, cookie);
+      expect(r.status).toBe(303);
+      const callback = new URL(r.headers.get("location")!);
+      expect(callback.searchParams.get("state")).toBe("state-123");
+      const exchange = { grant_type: "authorization_code", client_id, redirect_uri: REDIRECT,
+        resource: ORIGIN + "/mcp", code: callback.searchParams.get("code")!, code_verifier: verifier };
+      expect((await tokenRequest(normal, exchange)).status).toBe(400);
+      expect((await tokenRequest(h, { ...exchange, code_verifier: pkce().verifier })).status).toBe(400);
+      const tokens = await (await tokenRequest(h, exchange)).json() as Record<string, string>;
+      const token = tokens.access_token!;
+      expect(tokens.scope).toBe("school:read");
+      expect((await mcp(normal, token, "tools/list")).status).toBe(401);
+      const overview = await callTool(h, token, "get_overview");
+      expect(overview.student.school).toBe("Gradey Demo School");
+      expect(overview.homeworkDueSoon).toHaveLength(2);
+      const marks = await callTool(h, token, "get_marks", { subject: "Matematika" });
+      expect(marks.subjects[0].average).toBe(1.5);
+      const whatIf = await callTool(h, token, "simulate_marks", { subject: "M", marks: [{ mark: "1", weight: 5 }] });
+      expect(whatIf.estimatedAverage).toBe(1.22);
+      const week = await callTool(h, token, "get_timetable");
+      expect(week.days[1].lessons[1].change.kind).toBe("roomChanged");
+      expect(week.days[3].lessons[1].change.kind).toBe("canceled");
+      const absence = await callTool(h, token, "get_absence");
+      expect(absence.subjects[0].missedPercent).toBe(22.5);
+      const hw = await callTool(h, token, "get_homework");
+      expect(hw.homework.map((entry: any) => entry.due)).toEqual(["2026-11-26", "2026-11-28"]);
+      for (const result of [overview, marks, whatIf, week, absence, hw]) expect(result.sampleData).toBe(true);
+      const refresh = { grant_type: "refresh_token", client_id, refresh_token: tokens.refresh_token! };
+      expect((await tokenRequest(h, refresh)).status).toBe(200);
+      expect((await tokenRequest(h, refresh)).status).toBe(400);
+      expect((await mcp(h, token, "tools/list")).status).toBe(401);
+      expect((await tokenRequest(h, exchange)).status).toBe(400);
+    } finally { h.cleanup(); normal.cleanup(); }
   });
 });

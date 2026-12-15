@@ -30,13 +30,14 @@ const MAX_REDIRECT_URIS = 5;
 const MAX_REDIRECT_URI_LENGTH = 512;
 const MAX_CLIENT_NAME_LENGTH = 40;
 
-type SealedKind = "request" | "code" | "access" | "refresh";
+type SealedKind = "request" | "code" | "access" | "refresh" | "reviewLogin";
 
 const SEALED_PREFIX: Record<SealedKind, string> = {
   request: "gyq_",
   code: "gyc_",
   access: "gya_",
   refresh: "gyr_",
+  reviewLogin: "gyrl_",
 };
 
 export type ClientAuthMethod = "none" | "client_secret_basic" | "client_secret_post";

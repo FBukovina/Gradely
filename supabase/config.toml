@@ -72,6 +72,10 @@ verify_jwt = false
 [functions.web-bff-gateway]
 verify_jwt = false
 
+# Accepts only the authenticated BFF, never end-user JWTs.
+[functions.mcp-review-grants]
+verify_jwt = false
+
 [functions.school-passkeys]
 verify_jwt = true
 

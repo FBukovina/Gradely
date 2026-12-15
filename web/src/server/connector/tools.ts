@@ -29,8 +29,10 @@ import type { StoredWebSession } from "../store.ts";
 
 export interface ConnectorToolContext {
   session: StoredWebSession;
-  proxy: SchoolProviderProxy;
+  proxy: Pick<SchoolProviderProxy,
+    "fetchOverview" | "fetchMarks" | "fetchAbsences" | "fetchHomeworks" | "fetchTimetable" | "fetchTimetableWeeks">;
   now: () => Date;
+  sample?: boolean;
 }
 
 const SERVER_INSTRUCTIONS = [
@@ -56,8 +58,15 @@ const isoDate = z
 export function createGradeyMcpServer(ctx: ConnectorToolContext): McpServer {
   const server = new McpServer(
     { name: "gradey", title: "Gradey", version: "1.0.0" },
-    { instructions: SERVER_INSTRUCTIONS },
+    { instructions: ctx.sample
+      ? "This is Gradey's fictional demo school. Identify results as sample data. " + SERVER_INSTRUCTIONS
+      : SERVER_INSTRUCTIONS },
   );
+
+  const run = (work: () => Promise<Record<string, unknown>>) => runTool(async () => {
+    const result = await work();
+    return ctx.sample ? { sampleData: true, ...result } : result;
+  });
 
   server.registerTool(
     "get_overview",
@@ -331,7 +340,7 @@ export function createGradeyMcpServer(ctx: ConnectorToolContext): McpServer {
 
 class ToolInputError extends Error {}
 
-async function run(work: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
+async function runTool(work: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
   try {
     const data = await work();
     return {

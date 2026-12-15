@@ -1,5 +1,6 @@
 import { hkdfSync } from "node:crypto";
 import { resolve } from "node:path";
+import { reviewConfig } from "./connector/review.ts";
 import {
   createGradeyWebApp,
   createSupabaseMobileVerifier,
@@ -83,6 +84,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     appleWebServicesId: env.APPLE_WEB_SERVICES_ID ?? "",
     forceSecureCookies: isProduction ? true : undefined,
     connector: {
+      review: reviewConfig(env.GRADEY_MCP_REVIEW_HASH, supabaseUrl, gatewaySecret),
       publicOrigin: env.GRADEY_WEB_PUBLIC_ORIGIN || undefined,
       // Keep the private rollout list intact so turning off public enrolment restores it.
       allowedUserIds: env.GRADEY_CONNECTOR_PUBLIC === "true"

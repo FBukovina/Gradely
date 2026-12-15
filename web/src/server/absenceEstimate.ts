@@ -10,7 +10,7 @@ import type { StoredWebSession } from "./store.ts";
  * timetables. The result always says which (subjectsSource).
  */
 export async function withSubjectAbsence(
-  proxy: SchoolProviderProxy,
+  proxy: Pick<SchoolProviderProxy, "fetchTimetableWeeks">,
   session: StoredWebSession,
   snapshot: AbsenceSnapshot,
   now: Date,

@@ -191,3 +191,13 @@ The internal archive enables `GRADEY_INTERNAL_BETA`. For an assistant approved i
 Only a verified Claude or ChatGPT redirect can receive the beta exception. `web_sessions.connector_testflight` holds the decision for that connection. The app transaction is discarded. The normal Gradey ID, school account, consent and code checks still apply. The gateway returns the decision only in the authenticated session record. The BFF checks it on completion, token exchange, refresh and MCP calls. Existing accounts listed in `GRADEY_CONNECTOR_USER_IDS` keep their access.
 
 The Club push capability is separate. `register-device` records it on the installation and clears it on a registration from an older app. It grants no membership or rewards. The beta leaves the global Club notifications switch off.
+
+## Private ChatGPT review account
+
+The optional reviewer login is served only when `GRADEY_MCP_REVIEW_HASH` contains the SHA-256 digest of a random, high-entropy password and the Supabase gateway is configured. Keep the password in the operator’s keychain and the private review form. Never put it in a plugin file, a URL, a recording or a commit.
+
+1. Apply `20261215155013_gradey_mcp_review_grants.sql` and deploy `mcp-review-grants` with its BFF header authentication. The table denies student and anonymous roles access. Only the server can check and rotate the hashed grants.
+2. Set the digest on the production web project and deploy. Open `/api/oauth/reviewer` in the same browser profile that will connect ChatGPT. Sign in with the dedicated account.
+3. Start OAuth from ChatGPT within 15 minutes. Confirm **Allow sample data**. This clears the sign-in cookie. The private page is unlinked and marked noindex. The normal iPhone flow stays in place for everyone without the temporary cookie and for other OAuth clients.
+4. Verify all six tools return `sampleData: true` using the fictional Gradey Demo School. The sample adapter cannot access the provider or student store. Review codes and tokens use a separate key derived from the review digest and the server secret. Grants expire after 30 days at most. Expired entries are removed on the next grant creation.
+5. Rotate the high-entropy password and digest together or remove the digest and redeploy to stop review access. Update the private dashboard credentials after a rotation. For immediate revocation of existing grants, mark only the corresponding rows in `gradey_mcp_review_grants` revoked. The ordinary pairing and MCP enrolment settings are independent.

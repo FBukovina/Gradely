@@ -34,7 +34,7 @@ private extension View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                if look.mesh != nil {
+                if look.personalized {
                     RecapBackground(gradient: RecapPalette.cover)
                         .environment(\.recapLook, look)
                         .clipShape(shape)
@@ -143,7 +143,7 @@ struct RecapHubView: View {
                     }
                     GradelyIcon("play", size: 18)
                         .dynamicTypeSize(.large)
-                        .foregroundStyle(RecapLook.current.mesh?.first ?? RecapPalette.tile(for: period))
+                        .foregroundStyle(RecapLook.current.dark ? ClubWave.ink : (RecapLook.current.mesh?.first ?? RecapPalette.tile(for: period)))
                         .frame(width: 44, height: 44)
                         .background(RecapLook.current.ink, in: Circle())
                         .accessibilityHidden(true)

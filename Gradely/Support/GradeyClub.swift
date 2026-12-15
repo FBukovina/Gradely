@@ -4,13 +4,9 @@ import SwiftUI
 /// after a friend joins, both get Club perks. The server (`club-referrals`)
 /// decides who has qualified; this file turns that into levels and perks.
 nonisolated enum GradeyClub {
-    /// Internal iOS TestFlight archives opt in explicitly. An ordinary Release
-    /// keeps the existing Club debug list and privacy revision.
-    #if os(iOS) && (GRADEY_INTERNAL_BETA || DEBUG)
-    static let isLaunched = true
-    #else
+    /// Paused for 2.11 on every channel, including earlier beta members
+    /// and accounts with a cached debug entitlement.
     static let isLaunched = false
-    #endif
 
     /// Qualified invites needed for each level. A friend who joined through
     /// someone's invite is a member too, at level 1.
@@ -138,7 +134,7 @@ enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
     case violet
     case pink
     case gold
-    case tide, sorbet, matcha, dusk, aurora, onyx
+    case tide, sorbet, matcha, dusk, aurora, onyx, fifty
     case founding
     case frost
     case hearts
@@ -150,26 +146,14 @@ enum ClubAppIcon: String, CaseIterable, Identifiable, Codable, Sendable {
     var id: String { rawValue }
 
     /// Permanent member icons. Independent of accent colours and monthly drops.
-    static let gradients: [Self] = [.tide, .sorbet, .matcha, .dusk, .aurora, .onyx]
+    static let waves: [Self] = [.tide, .sorbet, .matcha, .dusk, .aurora, .onyx]
 
-    var isGradient: Bool { Self.gradients.contains(self) }
+    var isWave: Bool { Self.waves.contains(self) || self == .fifty }
 
     /// The level colour this icon belongs to, if it's one of those.
     var theme: ClubTheme? { ClubTheme(rawValue: rawValue) }
 
     var drop: ClubDropArt? { ClubDropArt(rawValue: rawValue) }
-
-    /// The Club colour that goes with this icon's art, for the screens
-    /// that show it big.
-    var backdrop: ClubTheme {
-        if let theme { return theme }
-        switch self {
-        case .frost, .graduation, .tide, .onyx, .matcha: return .midnight
-        case .hearts, .sorbet: return .pink
-        case .spring, .glitch, .dusk, .aurora: return .violet
-        default: return .gold
-        }
-    }
 
     var localizedTitle: String {
         let key = "club.icon.\(rawValue)"

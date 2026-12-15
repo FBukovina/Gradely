@@ -205,6 +205,7 @@ struct GradeyAccountHubView: View {
         self.recapStore = recapStore
         self.initialPairingPayload = initialPairingPayload
         self.onConsumedPairingPayload = onConsumedPairingPayload
+        let initialDestination = initialDestination == .club && !GradeyClub.isLaunched ? nil : initialDestination
         _selectedDestination = State(initialValue: initialPairingPayload == nil ? (initialDestination ?? .account) : .linkedDevices)
         _isShowingDestination = State(initialValue: initialDestination != nil || initialPairingPayload != nil)
         let resolvedWebDeviceRepo = linkedWebDeviceRepository ?? LinkedWebDeviceRepository(
@@ -561,6 +562,7 @@ struct GradeyAccountHubView: View {
     private func openRequestedDestination() {
         guard let destination = MacSettingsBridge.shared.requestedDestination else { return }
         MacSettingsBridge.shared.requestedDestination = nil
+        guard destination != .club || GradeyClub.isLaunched else { return }
         selectedDestination = destination
         detailPath = []
     }
@@ -2514,9 +2516,6 @@ private extension GradeyAccountHubView {
     func unlockDebugModeIfNeeded() {
         if GradeyDebugModeStore().registerVersionTap(tapCount: &versionTapCount) {
             isDebugModeEnabled = true
-            // Before Club launches, debug mode is what lets the app ask the
-            // server whether Club debug is allowed for this Gradey ID.
-            Task { await GradeyClubStore.shared.refresh(force: true) }
         }
     }
 }

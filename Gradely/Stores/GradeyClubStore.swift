@@ -48,11 +48,12 @@ final class GradeyClubStore {
     private(set) var selectedAccent: ClubTheme?
     private(set) var customTheme: ClubCustomTheme?
     private(set) var isIssuingGift = false
-    private var savedCardDesign: ClubCardDesign
+    private var savedCardDesign: ClubCardDesign?
 
     // A previous account or a debug override may have unlocked another print.
     var cardDesign: ClubCardDesign {
-        savedCardDesign.requiredLevel <= level ? savedCardDesign : .orbit
+        if let savedCardDesign, savedCardDesign.requiredLevel <= level { return savedCardDesign }
+        return ClubCardDesign.reward(at: level) ?? .ribbon
     }
 
     func selectCardDesign(_ design: ClubCardDesign) {
@@ -91,13 +92,15 @@ final class GradeyClubStore {
             customTheme = try? JSONDecoder().decode(ClubCustomTheme.self, from: data)
         }
         selectedAccent = defaults.string(forKey: Self.accentKey).flatMap(ClubTheme.init(rawValue:))
-        savedCardDesign = defaults.string(forKey: "club.card.design").flatMap(ClubCardDesign.init(rawValue:)) ?? .orbit
+        savedCardDesign = defaults.string(forKey: "club.card.design").flatMap(ClubCardDesign.init(rawValue:))
         selectedIcon = defaults.string(forKey: Self.iconKey).flatMap(ClubAppIcon.init(rawValue:))
         debugFoundingOverride = defaults.object(forKey: Self.debugFoundingKey) as? Bool
         debugAllDrops = defaults.bool(forKey: Self.debugAllDropsKey)
     }
 
     func configure(client: any GradeyClubClient, authClient: any GradeyAuthClient) {
+        // Keep the saved membership and preferences intact while Club is paused.
+        guard isVisible else { return }
         self.client = client
         self.authClient = authClient
         if let accountID = currentAccountID, let saved = savedStatus(for: accountID) {
@@ -109,9 +112,7 @@ final class GradeyClubStore {
 
     // MARK: Perks
 
-    /// Whether Club shows at all: always once it launches, before that only
-    /// for the Gradey IDs the server lists for Club debug.
-    var isVisible: Bool { GradeyClub.isLaunched || debugAllowed }
+    var isVisible: Bool { GradeyClub.isLaunched }
 
     /// Unlocked level (0 = not a member): the server's, or Club debug's while
     /// the server allows debug for this Gradey ID. 0 while Club is hidden.
@@ -144,12 +145,13 @@ final class GradeyClubStore {
         level >= theme.requiredLevel
     }
 
-    /// Gradients come with membership. The other sets use level, founding
+    /// Standard waves come with membership. The other sets use level, founding
     /// status or a monthly claim.
     func isUnlocked(_ icon: ClubAppIcon) -> Bool {
         if let theme = icon.theme { return isUnlocked(theme) }
         guard isMember else { return false }
-        if icon.isGradient { return true }
+        if icon == .fifty { return isFifty }
+        if icon.isWave { return true }
         if icon == .founding { return isFounding }
         if let art = icon.drop { return isCollected(art) }
         return false
@@ -291,7 +293,7 @@ final class GradeyClubStore {
     // MARK: Debug
 
     /// Set by the server for the Gradey IDs in CLUB_DEBUG_ACCOUNT_IDS.
-    var debugAllowed: Bool { status?.debugAllowed == true }
+    var debugAllowed: Bool { isVisible && status?.debugAllowed == true }
 
     /// Tries a Club level on this device, or goes back to the server's with nil.
     func setDebugLevel(_ newLevel: Int?) {
@@ -345,11 +347,9 @@ final class GradeyClubStore {
     var isSignedIn: Bool { currentAccountID != nil }
 
     /// Loads the Club status. Without `force`, at most once a minute, so
-    /// coming back to the app doesn't hit the server every time. Before Club
-    /// launches, only with debug mode on (to learn whether debug is allowed).
+    /// coming back to the app doesn't hit the server every time.
     func refresh(force: Bool = false) async {
-        guard let client, let authClient else { return }
-        guard GradeyClub.isLaunched || GradeyDebugModeStore().isEnabled else { return }
+        guard isVisible, let client, let authClient else { return }
         guard currentAccountID != nil else {
             clear()
             return
@@ -455,7 +455,7 @@ final class GradeyClubStore {
     /// Keeps a code from an invite link until it can be used: right away
     /// when signed in with a school account, otherwise after setup.
     func rememberInvite(code: String) {
-        guard let code = GradeyClub.normalizedCode(code) else { return }
+        guard isVisible, let code = GradeyClub.normalizedCode(code) else { return }
         pendingCode = code
         defaults.set(code, forKey: Self.pendingCodeKey)
     }

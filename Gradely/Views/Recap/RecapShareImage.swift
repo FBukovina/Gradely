@@ -48,6 +48,25 @@ struct RecapCanvas: View {
     var segments: Segments?
 
     var body: some View {
+        Group {
+            if let wave = look.wave, slide == .average, segments == nil, let average = recap.average {
+                // The average poster shows one figure. Playback and video keep the weekly trend.
+                averagePoster(wave: wave, average: average)
+            } else {
+                standardCanvas
+                    .background(RecapBackground(gradient: RecapPalette.gradient(for: slide, in: recap),
+                                                showWave: slide != .intro))
+            }
+        }
+        .frame(width: RecapShareImage.size.width, height: RecapShareImage.size.height)
+        .clipped()
+        .environment(\.recapLook, look)
+        .environment(\.locale, AppLanguageOverride.locale)
+        .environment(\.colorScheme, .light)
+        .dynamicTypeSize(.large)
+    }
+
+    private var standardCanvas: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
             if let segments {
                 RecapSegments(count: segments.count, index: segments.index, fill: segments.fill)
@@ -69,12 +88,33 @@ struct RecapCanvas: View {
         .padding(.horizontal, Spacing.xl)
         .padding(.top, segments == nil ? 48 : 24)
         .padding(.bottom, Spacing.xl)
-        .frame(width: RecapShareImage.size.width, height: RecapShareImage.size.height)
-        .background(RecapBackground(gradient: RecapPalette.gradient(for: slide, in: recap)))
-        .clipped()
-        .environment(\.recapLook, look)
-        .environment(\.colorScheme, .light)
-        .dynamicTypeSize(.large)
+    }
+
+    private func averagePoster(wave: ClubWave, average: Double) -> some View {
+        VStack(alignment: wave == .fifty ? .center : .leading, spacing: 0) {
+            Text(verbatim: "Gradey Club").font(.gradely(size: 22, weight: .bold))
+            Text(verbatim: "Recap").font(.gradely(size: 46, weight: .bold))
+            Spacer(minLength: 10)
+            Text(verbatim: GradeMath.formattedAverage(average))
+                .font(.gradely(size: 128, weight: .bold))
+                .tracking(-4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(look.highlight)
+            Text("recap.average.kicker").font(.gradely(size: 31, weight: .bold))
+            ClubWaveLines(wave: wave)
+                .padding(.horizontal, -28)
+                .frame(maxWidth: .infinity, maxHeight: 232)
+            Text(verbatim: RecapText.title(recap.period))
+                .font(.gradely(size: 22, weight: .medium))
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(look.ink)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 44)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(ClubPaper(wave: wave))
     }
 }
 

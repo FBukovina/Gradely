@@ -26,6 +26,13 @@ extension AssistantLogo {
 }
 
 struct AssistantSetup: View {
+    // The assistant rollout is independent of Gradey Club.
+    #if os(iOS) && (GRADEY_INTERNAL_BETA || DEBUG)
+    static let isAvailable = true
+    #else
+    static let isAvailable = false
+    #endif
+
     let model: LinkedDevicesViewModel
     @Binding var selected: AssistantLogo?
     let scan: () -> Void

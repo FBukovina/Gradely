@@ -3,32 +3,22 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum ClubStoryStyle: Hashable {
-    case gradient(ClubAppIcon)
-    case obsidian
+extension ClubWave {
+    /// Resolve once for both the invitation and Recap. Never infer eligibility
+    /// from a persisted icon or card belonging to a previous account.
+    static func selected(level: Int, design: ClubCardDesign, icon: ClubAppIcon?) -> ClubWave {
+        guard level > 0 else { return .tide }
+        if level >= GradeyClub.fiftyLevel, design == .obsidian || icon == .fifty { return .fifty }
+        if let icon, let wave = ClubWave(rawValue: icon.rawValue), wave != .fifty { return wave }
+        return design.requiredLevel <= level ? design.wave : .tide
+    }
 
     var title: String {
-        switch self {
-        case .gradient(let icon): icon.localizedTitle
-        case .obsidian: AppL10n.string("club.design.obsidian")
-        }
+        AppL10n.string(String.LocalizationValue("club.icon.\(rawValue)"))
     }
 
-    var look: RecapLook {
-        switch self {
-        case .gradient(let icon): RecapLook.gradient(for: icon)
-        case .obsidian: RecapLook(dark: true)
-        }
-    }
-
-    @ViewBuilder var swatch: some View {
-        switch self {
-        case .gradient:
-            RecapBackground(gradient: RecapPalette.cover)
-                .environment(\.recapLook, look)
-        case .obsidian:
-            ClubObsidian(placement: .swatch)
-        }
+    var swatch: some View {
+        ClubPaper(wave: self).overlay { ClubWaveLines(wave: self, placement: .icon) }
     }
 }
 
@@ -37,16 +27,14 @@ struct GradeyClubInvitation: Equatable {
     let code: String
     let url: URL
     let level: Int
-    private(set) var style: ClubStoryStyle
+    private(set) var style: ClubWave
 
-    var availableStyles: [ClubStoryStyle] {
+    var availableStyles: [ClubWave] {
         guard level > 0 else { return [] }
-        var options = ClubAppIcon.gradients.map(ClubStoryStyle.gradient)
-        if level >= ClubCardDesign.obsidian.requiredLevel { options.insert(.obsidian, at: 0) }
-        return options
+        return ClubWave.allCases.filter { $0 != .fifty || level >= GradeyClub.fiftyLevel }
     }
 
-    mutating func select(_ choice: ClubStoryStyle) {
+    mutating func select(_ choice: ClubWave) {
         guard availableStyles.contains(choice) else { return }
         style = choice
     }
@@ -56,20 +44,7 @@ struct GradeyClubInvitation: Equatable {
         self.code = code
         self.url = url
         self.level = model.isMember ? model.level : 0
-        if model.design == .obsidian, level >= ClubCardDesign.obsidian.requiredLevel {
-            style = .obsidian
-        } else if let icon, icon.isGradient, model.isMember {
-            style = .gradient(icon)
-        } else if !model.isMember {
-            style = .gradient(.tide)
-        } else {
-            switch model.colour {
-            case .midnight: style = .gradient(.aurora)
-            case .violet: style = .gradient(.dusk)
-            case .pink: style = .gradient(.sorbet)
-            case .gold: style = .gradient(.onyx)
-            }
-        }
+        style = ClubWave.selected(level: level, design: model.design, icon: icon)
     }
 }
 
@@ -104,90 +79,68 @@ private struct GradeyClubStoryCanvas: View {
     let invite: GradeyClubInvitation
 
     var body: some View {
-        let look = invite.style.look
-        VStack(spacing: 0) {
-            HStack {
-                GradeyClubWordmark(size: 19)
-                Spacer()
-                if invite.level > 0 {
-                    Text(verbatim: GradeyClub.levelName(invite.level).uppercased())
-                        .font(.gradely(size: 13, weight: .bold))
-                        .kerning(1.6)
+        Group {
+            if invite.style == .fifty {
+                VStack(spacing: 0) {
+                    GradeyClubWordmark(size: 21)
+                    Text(verbatim: "FIFTY")
+                        .font(.gradely(size: 13, weight: .bold)).kerning(4)
+                        .padding(.top, 8)
+                    ClubWaveLines(wave: .fifty)
+                        .frame(width: 360, height: 182)
+                    Text("club.story.code").font(.gradely(size: 18, weight: .medium))
+                    code(size: 61).padding(.horizontal, 22)
+                    qr(size: 100)
+                        .padding(.top, 18)
                 }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    GradeyClubWordmark(size: 22)
+                    Spacer()
+                    VStack(alignment: .leading, spacing: -9) {
+                        Text("club.story.join")
+                        Text("club.story.club").foregroundStyle(ClubWave.mint)
+                    }
+                    .font(.gradely(size: 64, weight: .bold))
+                    .tracking(-2)
+                    ClubWaveLines(wave: invite.style)
+                        .frame(height: 232)
+                        .opacity(0.85)
+                        .padding(.horizontal, -28)
+                    Spacer()
+                    HStack(spacing: 16) {
+                        qr(size: 84)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("club.story.code").font(.gradely(size: 17, weight: .medium))
+                            code(size: 42).foregroundStyle(ClubWave.mint)
+                        }
+                    }
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 64)
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 76)
-
-            Spacer()
-
-            Text("club.story.code")
-                .font(.gradely(size: 14, weight: .semibold))
-                .textCase(.uppercase)
-                .kerning(2)
-            Text(verbatim: invite.code)
-                .font(.gradely(size: 65, weight: .bold))
-                .kerning(2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 16)
-
-            GradeyClubQRCode(text: invite.url.absoluteString)
-                .foregroundStyle(.black)
-                .frame(width: 96, height: 96)
-                .padding(16)
-                .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .padding(.top, 18)
-            Text("club.story.how")
-                .font(.gradely(size: 14, weight: .medium))
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .frame(width: 270)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 16)
-                .padding(.bottom, 92)
         }
         .frame(width: 360, height: 640)
-        .foregroundStyle(look.ink)
-        .background {
-            if invite.style == .obsidian {
-                ClubObsidian(placement: .story)
-            } else {
-                RecapBackground(gradient: RecapPalette.cover)
-                    .environment(\.recapLook, look)
-                    .overlay(alignment: .top) {
-                        StoryRibbon(ink: look.ink)
-                            .frame(height: 165)
-                            .padding(.top, 111)
-                    }
-            }
-        }
+        .foregroundStyle(ClubWave.white)
+        .background(ClubPaper(wave: invite.style))
         .clipped()
-        .environment(\.colorScheme, .light)
         .dynamicTypeSize(.large)
+        .environment(\.locale, AppLanguageOverride.locale)
     }
-}
 
-/// A single continuous sweep between the wordmark and the code.
-private struct StoryRibbon: View {
-    let ink: Color
+    private func code(size: CGFloat) -> some View {
+        Text(verbatim: invite.code)
+            .font(.gradely(size: size, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.62)
+    }
 
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            let shading = GraphicsContext.Shading.linearGradient(
-                Gradient(colors: [ink.opacity(0.13), ink.opacity(0.65), ink.opacity(0.13)]),
-                startPoint: .zero, endPoint: CGPoint(x: w, y: h)
-            )
-            for i in 0..<38 {
-                let t = CGFloat(i) / 37
-                var path = Path()
-                path.move(to: CGPoint(x: -2, y: h * (0.32 + t * 0.57)))
-                path.addCurve(to: CGPoint(x: w + 2, y: h * (0.08 + t * 0.66)),
-                              control1: CGPoint(x: w * 0.54, y: h * (1.51 - t * 1.94)),
-                              control2: CGPoint(x: w * 0.46, y: h * (-0.55 + t * 2.08)))
-                context.stroke(path, with: shading, lineWidth: 0.72)
-            }
-        }
+    private func qr(size: CGFloat) -> some View {
+        GradeyClubQRCode(text: invite.url.absoluteString)
+            .foregroundStyle(ClubWave.ink)
+            .frame(width: size, height: size)
+            .padding(14)
+            .background(ClubWave.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -216,7 +169,7 @@ struct GradeyClubStoryShareButton: View {
 private struct ClubInvitationPreview: View {
     let invite: GradeyClubInvitation
     @Environment(\.dismiss) private var dismiss
-    @State private var selection: ClubStoryStyle?
+    @State private var selection: ClubWave?
     @State private var rendered: (invite: GradeyClubInvitation, image: Image, file: GradeyClubShareImage)?
     @State private var failed = false
 

@@ -3,10 +3,7 @@ import SwiftUI
 /// A device-local announcement, shared across accounts and builds of 2.11.
 /// Record a fresh install before setup can change the onboarding flags.
 enum ReleaseHighlights {
-    // People who read the original (6) sheet should see the new beta features once too.
-    static let seenKey = GradeyClub.isLaunched
-        ? "gradey.releaseHighlights.2.11.clubAndMCP.seen"
-        : "gradey.releaseHighlights.2.11.seen"
+    static let seenKey = "gradey.releaseHighlights.2.11.seen"
 
     static func prepare(atInstall: Bool, defaults: UserDefaults = .standard) {
         guard atInstall else { return }
@@ -35,7 +32,7 @@ struct ReleaseHighlightsView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: GradeyClub.isLaunched ? Spacing.md : Spacing.xl) {
+                VStack(alignment: .leading, spacing: AssistantSetup.isAvailable ? Spacing.md : Spacing.xl) {
                     HStack(spacing: Spacing.md) {
                         Image(ChristmasSeason.isActive ? "ClubIconPreviewChristmas" : "ClubIconPreviewDefault")
                             .resizable()
@@ -54,10 +51,7 @@ struct ReleaseHighlightsView: View {
                         .accessibilityAddTraits(.isHeader)
                     }
                     .padding(.bottom, Spacing.sm)
-                    if GradeyClub.isLaunched && !isGuest {
-                        shortcut(.club, title: "settings.destination.club.title", body: "release211.club.body") {
-                            GradelyIcon("crown", size: 23).foregroundStyle(Brand.primary)
-                        }
+                    if AssistantSetup.isAvailable && !isGuest {
                         shortcut(.linkedDevices, title: "release211.mcp.title", body: "release211.mcp.body") {
                             AssistantMarks()
                         }
@@ -94,7 +88,7 @@ struct ReleaseHighlightsView: View {
         .background { SettingsBackground() }
         .gradelyMacSheetSize(minWidth: 440, idealWidth: 500, minHeight: 480, idealHeight: 600)
         #if os(iOS)
-        .presentationDetents(GradeyClub.isLaunched && !isGuest ? [.large] : [.height(655), .large])
+        .presentationDetents(AssistantSetup.isAvailable && !isGuest ? [.large] : [.height(655), .large])
         .presentationDragIndicator(.visible)
         #endif
         .accessibilityIdentifier("releaseHighlights211")

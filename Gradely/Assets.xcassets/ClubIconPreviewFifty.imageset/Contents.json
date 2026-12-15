@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "club-preview-fifty.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

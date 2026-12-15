@@ -1,31 +1,13 @@
 #!/usr/bin/env python3
-"""Paints the Gradey Club app icons from the regular one.
+"""Build Club icons, Dock tiles, previews, and invite assets on macOS.
 
-Same method as make-app-icons.py's repaint(): every green background pixel is
-repainted on a light-to-deep gradient of the Club colour, keeping its
-brightness so the edges against the black lines stay clean. The paper, the
-lines and the red A+ are left alone.
-
-Writes, for each Club colour:
-  AppIconClub<Name>.appiconset/club-<name>-1024.png  (iOS alternate icon)
-  ClubDockIcon<Name>.imageset/club-<name>-dock.png    (Mac Dock tile)
-  ClubIconPreview<Name>.imageset/…                    (picker thumbnail)
-plus ClubIconPreviewDefault and ClubIconPreviewChristmas for the icons the
-"Classic" choice stands for, and the invite page's images in
-club-invite/public/.
-
-The founding member's icon and the monthly drops are drawn by
-club_icon_art.py and written the same way (Founding, Frost, Hearts, Spring,
-Glitch, Graduation, Summer). Keep the names in step with ClubAppIcon in
-GradeyClub.swift and ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES.
-
-Needs Pillow and NumPy. Run from anywhere:
-  python3 Scripts/make-club-icons.py                 # everything
-  python3 Scripts/make-club-icons.py --only gradients  # permanent gradients
-  python3 Scripts/make-club-icons.py --only drawn    # just the drawn ones
-  python3 Scripts/make-club-icons.py --only Frost    # one icon
+The app and the renderer share Gradely/Views/ClubWaveArt.swift.
+Requires Xcode, Pillow and NumPy. --legacy reproduces pre-wave artwork.
+Use --only gradients, --only colours, --only drawn or --only Tide,Fifty.
 """
 
+import subprocess
+import tempfile
 import argparse
 
 import importlib.util
@@ -140,7 +122,9 @@ def write_icon(icons, name: str, art: Image.Image) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--only", help="'colours', 'gradients', 'drawn', or comma-separated icon names")
-    only = parser.parse_args().only
+    parser.add_argument("--legacy", action="store_true")
+    args = parser.parse_args()
+    only = args.only
     wanted = None if only is None else set(only.split(","))
 
     def wants(name: str, group: str) -> bool:
@@ -148,6 +132,29 @@ def main() -> None:
 
     icons = app_icons_module()
     source = Image.open(SOURCE)
+    if not args.legacy:
+        groups = {
+            "colours": list(COLOURS),
+            "gradients": ["Tide", "Sorbet", "Matcha", "Dusk", "Aurora", "Onyx", "Fifty"],
+            "drawn": ["Founding", "Frost", "Hearts", "Spring", "Glitch", "Graduation", "Summer"],
+        }
+        names = [name for group, items in groups.items() for name in items if wants(name, group)]
+        if not names:
+            parser.error("No matching Club icons")
+        with tempfile.TemporaryDirectory() as work:
+            renderer = Path(work) / "render"
+            subprocess.run(["swiftc", "-j", "4", "-parse-as-library", ROOT / "Gradely/Views/ClubWaveArt.swift",
+                            ROOT / "Scripts/render-club-waves.swift", "-o", renderer], check=True)
+            files = [Path(work) / f"{name}.png" for name in names]
+            subprocess.run([renderer, *files], check=True)
+            for path in files:
+                with Image.open(path) as image:
+                    art = image.convert("RGB")
+                write_icon(icons, path.stem, art)
+                if path.stem == "Tide":
+                    invite_images(art)
+        return
+
     if any(wants(name, "colours") for name in COLOURS):
         painted = {}
         for name, (light, deep) in COLOURS.items():

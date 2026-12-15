@@ -587,7 +587,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = GradelyWidgets/GradelyWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = C2U9S337H8;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = "GradelyWidgets-Info.plist";
@@ -741,12 +741,12 @@
 			baseConfigurationReference = 920000062FD0000000000006 /* Config/Shared.xcconfig */;
 			buildSettings = {
 				APP_ATTEST_ENVIRONMENT = development;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconStandard AppIconChristmas AppIconClubMidnight AppIconClubViolet AppIconClubPink AppIconClubGold AppIconClubFounding AppIconClubFrost AppIconClubHearts AppIconClubSpring AppIconClubGlitch AppIconClubGraduation AppIconClubSummer AppIconClubTide AppIconClubSorbet AppIconClubMatcha AppIconClubDusk AppIconClubAurora AppIconClubOnyx";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconStandard AppIconChristmas AppIconClubMidnight AppIconClubViolet AppIconClubPink AppIconClubGold AppIconClubFounding AppIconClubFrost AppIconClubHearts AppIconClubSpring AppIconClubGlitch AppIconClubGraduation AppIconClubSummer AppIconClubTide AppIconClubSorbet AppIconClubMatcha AppIconClubDusk AppIconClubAurora AppIconClubOnyx AppIconClubFifty";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Gradely/Gradely.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = C2U9S337H8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -782,12 +782,12 @@
 			baseConfigurationReference = 920000062FD0000000000006 /* Config/Shared.xcconfig */;
 			buildSettings = {
 				APP_ATTEST_ENVIRONMENT = production;
-				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconStandard AppIconChristmas AppIconClubMidnight AppIconClubViolet AppIconClubPink AppIconClubGold AppIconClubFounding AppIconClubFrost AppIconClubHearts AppIconClubSpring AppIconClubGlitch AppIconClubGraduation AppIconClubSummer AppIconClubTide AppIconClubSorbet AppIconClubMatcha AppIconClubDusk AppIconClubAurora AppIconClubOnyx";
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconStandard AppIconChristmas AppIconClubMidnight AppIconClubViolet AppIconClubPink AppIconClubGold AppIconClubFounding AppIconClubFrost AppIconClubHearts AppIconClubSpring AppIconClubGlitch AppIconClubGraduation AppIconClubSummer AppIconClubTide AppIconClubSorbet AppIconClubMatcha AppIconClubDusk AppIconClubAurora AppIconClubOnyx AppIconClubFifty";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Gradely/Gradely.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = C2U9S337H8;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -969,7 +969,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = GradelyWidgets/GradelyWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 8;
+				CURRENT_PROJECT_VERSION = 9;
 				DEVELOPMENT_TEAM = C2U9S337H8;
 				ENABLE_PREVIEWS = YES;
 				INFOPLIST_FILE = "GradelyWidgets-Info.plist";

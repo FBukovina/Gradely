@@ -54,69 +54,28 @@ extension View {
 
 // MARK: - Background
 
-/// A snapshot for one story or export. Only an unlocked gradient replaces
-/// the usual slide palette. No name, member number or invite is in this value.
+/// Capture once for playback, PNG and video. A FIFTY custom theme remains
+/// opt-in. Non-members keep the original slide-specific mesh gradients.
 nonisolated struct RecapLook: Equatable, Sendable {
-    private struct Palette: Decodable {
-        let dark: Bool
-        let corners: [String]
-    }
-
+    var wave: ClubWave? = nil
     var mesh: [Color]? = nil
-    var dark = false
+    var dark: Bool { wave != nil }
+    var personalized: Bool { dark || mesh != nil }
 
     @MainActor static var current: Self {
         let club = GradeyClubStore.shared
+        guard club.isMember else { return Self() }
         if let theme = club.activeCustomTheme, theme.includeRecap {
-            // Use one fixed, bright mesh with dark ink in both appearances
-            // so that the story, its PNG and all video frames match.
             let a = theme.first.adjusted(forDarkMode: true)
             let b = theme.last.adjusted(forDarkMode: true)
             return Self(mesh: RecapGradient(a, a.mix(with: b, by: 0.5), b).mesh)
         }
-        return gradient(for: club.activeIcon)
+        return Self(wave: .selected(level: club.level, design: club.cardDesign, icon: club.activeIcon))
     }
 
-    @MainActor static func gradient(for icon: ClubAppIcon?) -> Self {
-        guard let icon, icon.isGradient else { return Self() }
-        return looks[icon.rawValue] ?? Self()
-    }
-
-    @MainActor var ink: Color { dark ? .white : RecapPalette.ink }
+    @MainActor var ink: Color { dark ? ClubWave.white : RecapPalette.ink }
     @MainActor var paper: Color { dark ? RecapPalette.ink : .white }
-
-    /// The generator uses the same four corners for the app icon. Adjust only
-    /// the colours that would make the story text hard to read.
-    private static let looks: [String: Self] = {
-        guard let url = Bundle.main.url(forResource: "ClubGradients", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let palettes = try? JSONDecoder().decode([String: Palette].self, from: data)
-        else { return [:] }
-        return palettes.compactMapValues { palette in
-            let corners = palette.corners.compactMap { UInt32($0, radix: 16) }
-            guard corners.count == 4 else { return nil }
-            let rgb = corners.map { value in
-                SIMD3<Double>(Double(value >> 16), Double((value >> 8) & 255), Double(value & 255)) / 255
-            }
-            // Interpolate first so even the centre of a blend stays legible.
-            func sample(_ x: Double, _ y: Double) -> Color {
-                let top = rgb[0] + (rgb[1] - rgb[0]) * x
-                let bottom = rgb[2] + (rgb[3] - rgb[2]) * x
-                let point = top + (bottom - top) * y
-                let end = SIMD3<Double>(repeating: palette.dark ? 0 : 1)
-                var c = point
-                for step in 1...20 {
-                    let luma = c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
-                    if palette.dark ? luma <= 0.32 : luma >= 0.68 { break }
-                    c = point + (end - point) * (Double(step) / 20)
-                }
-                return Color(.sRGB, red: c.x, green: c.y, blue: c.z)
-            }
-            let positions = [0.0, 0.5, 1.0]
-            let colors = positions.flatMap { y in positions.map { x in sample(x, y) } }
-            return Self(mesh: colors, dark: palette.dark)
-        }
-    }()
+    @MainActor var highlight: Color { wave?.highlight ?? ink }
 }
 
 /// Three colours a slide's mesh gradient blends.
@@ -138,16 +97,29 @@ struct RecapGradient: Equatable {
     }
 }
 
-/// A slowly moving mesh gradient. Every colour is light enough for the dark
-/// ink, wherever the blend lands.
 struct RecapBackground: View {
     let gradient: RecapGradient
+    var showWave = true
     @Environment(\.recapLook) private var look
     @Environment(\.recapClock) private var clock
 
     var body: some View {
+        if let wave = look.wave {
+            ClubPaper(wave: wave)
+                .overlay {
+                    if showWave {
+                        ClubWaveLines(wave: wave, phase: clock * 0.65)
+                            .opacity(0.16)
+                    }
+                }
+        } else {
+            mesh
+        }
+    }
+
+    private var mesh: some View {
         let time = Float(clock)
-        MeshGradient(
+        return MeshGradient(
             width: 3,
             height: 3,
             points: [

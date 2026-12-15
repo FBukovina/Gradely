@@ -10,10 +10,10 @@ struct GradeyClubSettingsDetail: View {
     let onLeaveGuestMode: () -> Void
 
     private enum IconGroup: Hashable {
-        case classic, gradients, monthly
+        case classic, waves, monthly
 
         init(icon: ClubAppIcon?) {
-            if icon?.isGradient == true { self = .gradients }
+            if icon == nil || icon?.isWave == true { self = .waves }
             else if icon?.drop != nil { self = .monthly }
             else { self = .classic }
         }
@@ -110,45 +110,39 @@ struct GradeyClubSettingsDetail: View {
 
     @ViewBuilder private var designPicker: some View {
         let options = ClubCardDesign.allCases.filter { $0.requiredLevel <= store.level }
-        let selected = Binding(get: { store.cardDesign }, set: { store.selectCardDesign($0) })
-        if options.count <= 3 {
-            Picker("club.design.title", selection: selected) {
-                ForEach(options, id: \.self) { design in
-                    Text(design.title).tag(design)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("gradeyClubDesign")
-        } else {
-            let width: CGFloat = options.count == 4 ? 132 : 94
-            VStack(spacing: 8) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: 224), spacing: 8)], spacing: 8) {
-                    ForEach(options.filter { $0 != .obsidian }, id: \.self) { design in
-                        designOption(design)
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.sm) {
+                    ForEach(options, id: \.self) { design in
+                        let active = design == store.cardDesign
+                        Button { store.selectCardDesign(design) } label: {
+                            VStack(spacing: Spacing.xs) {
+                                printPreview(design, width: 66)
+                                    .overlay {
+                                        if active {
+                                            RoundedRectangle(cornerRadius: 9)
+                                                .strokeBorder(Brand.primary, lineWidth: 2)
+                                                .padding(-4)
+                                        }
+                                    }
+                                Text(design.title)
+                                    .font(.gradely(.caption).weight(.semibold))
+                                    .foregroundStyle(active ? Brand.primary : Color.primary)
+                            }
+                            .padding(5)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                        .accessibilityIdentifier("gradeyClubDesign-\(design.rawValue)")
+                        .id(design)
                     }
                 }
-                if options.contains(.obsidian) { designOption(.obsidian) }
             }
-            .accessibilityIdentifier("gradeyClubDesign")
+            .defaultScrollAnchor(.center, for: .alignment)
+            .onAppear { reader.scrollTo(store.cardDesign, anchor: .center) }
         }
-    }
-
-    private func designOption(_ design: ClubCardDesign) -> some View {
-        let active = design == store.cardDesign
-        return Button { store.selectCardDesign(design) } label: {
-            HStack(spacing: 8) {
-                if design == .obsidian { printPreview(design, width: 40) }
-                Text(design.title)
-                    .font(.gradely(.subheadline).weight(.semibold))
-            }
-            .foregroundStyle(active ? Brand.primary : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(active ? Brand.primary.opacity(0.14) : Color.gradelyTertiaryFill,
-                        in: RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityIdentifier("gradeyClubDesign-\(design.rawValue)")
+        .accessibilityIdentifier("gradeyClubDesign")
     }
 
     // One segment per ten friends keeps the long final stretch readable.
@@ -190,7 +184,7 @@ struct GradeyClubSettingsDetail: View {
         let top = store.level >= GradeyClub.levelThresholds.count
         let theme = ClubTheme.forLevel(next)
         let reward = ClubCardDesign.reward(at: next)
-        let tint = reward?.accent ?? theme.primary
+        let tint = Brand.primary
         let perksKey = "club.levels.\(next).perks"
         return VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack(spacing: Spacing.md) {
@@ -539,35 +533,66 @@ struct GradeyClubSettingsDetail: View {
                 get: { iconGroup },
                 set: { selectedGroup = $0 }
             )) {
+                Text("club.icons.gradients").tag(IconGroup.waves)
                 Text("club.icons.classic").tag(IconGroup.classic)
-                Text("club.icons.gradients").tag(IconGroup.gradients)
                 if !store.drops.isEmpty {
                     Text("club.icons.monthly").tag(IconGroup.monthly)
                 }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("gradeyClubIconGroup")
-            .onChange(of: store.activeIcon) { _, _ in selectedGroup = nil }
+            .onChange(of: store.activeIcon) { _, icon in selectedGroup = icon == nil ? .classic : nil }
 
             SettingsSurface {
-                LazyVGrid(
-                    columns: iconColumns,
-                    alignment: .center,
-                    spacing: Spacing.md
-                ) {
-                    if iconGroup == .classic { iconCell(nil) }
-                    ForEach(collection) { icon in
-                        iconCell(icon)
+                VStack(spacing: Spacing.lg) {
+                    LazyVGrid(
+                        columns: iconColumns,
+                        alignment: .center,
+                        spacing: Spacing.md
+                    ) {
+                        if iconGroup == .classic { iconCell(nil) }
+                        ForEach(collection) { icon in
+                            iconCell(icon)
+                        }
+                    }
+                    if iconGroup == .waves {
+                        SettingsRowDivider()
+                        fiftyIconRow
                     }
                 }
             }
         }
     }
 
+    private var fiftyIconRow: some View {
+        let active = store.activeIcon == .fifty
+        return Button { store.selectIcon(.fifty) } label: {
+            HStack(spacing: Spacing.md) {
+                ClubIconThumbnail(imageName: ClubAppIcon.fifty.previewImageName, size: 52)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("club.icon.fifty").font(.gradely(.headline))
+                    if !store.isFifty {
+                        Text(verbatim: RecapText.plural("club.levels.friends", GradeyClub.levelThresholds.last ?? 50))
+                            .font(.gradely(.footnote)).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                GradelyIcon(active ? "checkmark-circle-02" : store.isFifty ? "image-01" : "square-lock-02", size: 19)
+                    .foregroundStyle(active ? Brand.primary : Color.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!store.isUnlocked(.fifty))
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("gradeyClubIcon-fifty")
+    }
+
     private var iconColumns: [GridItem] {
         let cell = GridItem(.flexible(minimum: 64, maximum: 120), spacing: Spacing.md, alignment: .top)
         if dynamicTypeSize.isAccessibilitySize { return [cell, cell] }
-        if iconGroup == .gradients { return [cell, cell, cell] }
+        if iconGroup == .waves { return [cell, cell, cell] }
         return [GridItem(.adaptive(minimum: 76, maximum: 96), spacing: Spacing.md, alignment: .top)]
     }
 
@@ -581,8 +606,8 @@ struct GradeyClubSettingsDetail: View {
         case .classic:
             let base = ClubTheme.allCases.map(\.icon)
             return store.isFounding || store.isFoundingOpen ? base + [.founding] : base
-        case .gradients:
-            return ClubAppIcon.gradients
+        case .waves:
+            return ClubAppIcon.waves
         case .monthly:
             return store.drops.map(\.art.icon)
         }
@@ -611,7 +636,7 @@ struct GradeyClubSettingsDetail: View {
                         ClubIconThumbnail(
                             imageName: icon?.previewImageName ?? (ChristmasSeason.isActive ? "ClubIconPreviewChristmas" : "ClubIconPreviewDefault"),
                             size: 60,
-                            isLocked: !isUnlocked && icon?.isGradient != true
+                            isLocked: !isUnlocked && icon?.isWave != true
                         )
                     }
                 }
@@ -668,7 +693,8 @@ struct GradeyClubSettingsDetail: View {
         guard let icon else { return .unlocked }
         if store.isUnlocked(icon) { return .unlocked }
         if let theme = icon.theme { return .level(theme.requiredLevel) }
-        if icon.isGradient { return .level(1) }
+        if icon == .fifty { return .level(GradeyClub.fiftyLevel) }
+        if icon.isWave { return .level(1) }
         if icon == .founding { return .founding }
         if let art = icon.drop, let drop = store.drops.first(where: { $0.art == art })?.drop {
             let now = store.serverNow
@@ -794,7 +820,6 @@ struct GradeyClubSettingsDetail: View {
     private func levelRow(level: Int, threshold: Int, status: GradeyClubStatus) -> some View {
         let isUnlocked = store.level >= level
         let perksKey = "club.levels.\(level).perks"
-        let theme = ClubTheme.forLevel(level)
         return HStack(alignment: .center, spacing: Spacing.md) {
             if let reward = ClubCardDesign.reward(at: level) {
                 printPreview(reward, width: 44)
@@ -803,7 +828,7 @@ struct GradeyClubSettingsDetail: View {
                     .font(.gradely(.headline).weight(.bold))
                     .foregroundStyle(isUnlocked ? RecapPalette.ink : Color.secondary)
                     .frame(width: 34, height: 34)
-                    .background(isUnlocked ? theme.recapTile : Color.gradelyTertiaryFill, in: Circle())
+                    .background(isUnlocked ? ClubWave.mint : Color.gradelyTertiaryFill, in: Circle())
                     .environment(\.colorScheme, .light)
             }
 

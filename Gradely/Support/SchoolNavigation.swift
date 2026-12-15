@@ -50,7 +50,7 @@ enum SchoolNotificationRouting {
     static func isSupported(_ url: URL) -> Bool {
         guard ["gradey", "gradely"].contains(url.scheme ?? "") else { return false }
         if PlannerNavigationTarget(url: url) != nil || GradeySiriID.from(url: url) != nil { return true }
-        if GradeyClub.isClubURL(url) { return true }
+        if GradeyClub.isClubURL(url) { return GradeyClub.isLaunched }
         return ["marks", "subjects", "timetable", "vavruska"].contains(url.host ?? "")
             || ["/marks", "/subjects", "/timetable", "/vavruska"].contains(url.path)
     }

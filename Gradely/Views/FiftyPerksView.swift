@@ -166,7 +166,7 @@ struct ClubThemeEditor: View {
     init(store: GradeyClubStore) {
         self.store = store
         _first = State(initialValue: store.customTheme?.first.color ?? Color(red: 0.35, green: 0.47, blue: 1))
-        _includeRecap = State(initialValue: store.customTheme?.includeRecap ?? (store.activeIcon?.isGradient != true))
+        _includeRecap = State(initialValue: store.customTheme?.includeRecap ?? (store.activeIcon?.isWave != true))
         _last = State(initialValue: store.customTheme?.last.color ?? Color(red: 0.85, green: 0.40, blue: 0.98))
     }
 

@@ -264,6 +264,7 @@ struct RecapSlideView: View {
     let slide: RecapSlide
 
     @Environment(\.recapLook) private var look
+    @Environment(\.recapClock) private var clock
     private var ink: Color { look.ink }
 
     var body: some View {
@@ -286,7 +287,7 @@ struct RecapSlideView: View {
     private var content: some View {
         switch slide {
         case .intro:
-            if look.mesh != nil { gradientCover } else { intro }
+            if look.personalized { gradientCover } else { intro }
         case .marks: marks
         case .average: average
         case .topSubject: topSubjects
@@ -304,7 +305,7 @@ struct RecapSlideView: View {
 
     // MARK: Slides
 
-    /// The rewind mark and the title stand alone on the member's gradient.
+    /// Use the same wave and timing on screen and in the video.
     /// No account details or invitation code are included in a shared cover.
     private var gradientCover: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
@@ -312,13 +313,20 @@ struct RecapSlideView: View {
                 .accessibilityAddTraits(.isHeader)
                 .recapReveal(0)
             Spacer(minLength: Spacing.sm)
-            RecapMark()
-                .frame(maxWidth: .infinity, maxHeight: 224)
-                .opacity(0.19)
-                .accessibilityHidden(true)
-                .recapReveal(0.12, distance: 18)
+            Group {
+                if let wave = look.wave {
+                    ClubWaveLines(wave: wave, phase: clock * 0.65)
+                        .padding(.horizontal, -Spacing.xl)
+                } else {
+                    RecapMark().opacity(0.19)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: 224)
+            .accessibilityHidden(true)
+            .recapReveal(0.12, distance: 18)
             Spacer(minLength: Spacing.sm)
             Text(verbatim: RecapText.headline(recap.period))
+                .foregroundStyle(look.highlight)
                 .font(.gradely(size: 62, weight: .bold, relativeTo: .largeTitle))
                 .lineLimit(3)
                 .minimumScaleFactor(0.45)
@@ -483,8 +491,10 @@ struct RecapSlideView: View {
         // the names would otherwise shrink one by one to make room.
         .fixedSize(horizontal: false, vertical: true)
         if let first = subjects.first {
-            RecapMarquee(text: first.name, tint: tint)
-                .recapReveal(1.4, distance: 0)
+            if !look.dark {
+                RecapMarquee(text: first.name, tint: tint)
+                    .recapReveal(1.4, distance: 0)
+            }
         }
         Spacer(minLength: 0)
     }
@@ -599,8 +609,10 @@ struct RecapSlideView: View {
                 .font(.gradely(.title2).weight(.semibold))
                 .padding(.top, -Spacing.md)
                 .recapReveal(0.3)
-            RecapMarquee(text: RecapText.hours(school.hours) + "   ·   " + RecapText.noun("recap.school.noun", count: school.hours), tint: tint, angle: 4)
-                .recapReveal(0.6, distance: 0)
+            if !look.dark {
+                RecapMarquee(text: RecapText.hours(school.hours) + "   ·   " + RecapText.noun("recap.school.noun", count: school.hours), tint: tint, angle: 4)
+                    .recapReveal(0.6, distance: 0)
+            }
             VStack(alignment: .leading, spacing: Spacing.md) {
                 factRow(title: AppL10n.string("recap.school.daysWithLessons"), value: school.daysWithLessons.formatted())
                     .recapReveal(0.9)
@@ -661,8 +673,10 @@ struct RecapSlideView: View {
                 .opacity(0.8)
                 .fixedSize(horizontal: false, vertical: true)
                 .recapReveal(0.6)
-            RecapMarquee(text: RecapText.personalityTitle(personality), tint: tint)
-                .recapReveal(0.9, distance: 0)
+            if !look.dark {
+                RecapMarquee(text: RecapText.personalityTitle(personality), tint: tint)
+                    .recapReveal(0.9, distance: 0)
+            }
             Spacer(minLength: Spacing.lg)
         }
     }
@@ -737,13 +751,14 @@ struct RecapSlideView: View {
                       alignment: .leading, spacing: Spacing.xl) {
                 ForEach(Array(summaryTiles.enumerated()), id: \.element.id) { offset, tile in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        if look.mesh != nil {
+                        if look.personalized {
                             Rectangle().frame(height: 1).opacity(0.35).padding(.bottom, Spacing.xs)
                         }
                         Text(verbatim: tile.title)
                             .font(.gradely(.subheadline).weight(.semibold))
                             .opacity(0.7)
                         Text(verbatim: tile.value)
+                            .foregroundStyle(look.highlight)
                             .font(.gradely(.title2).weight(.bold))
                             .lineLimit(2)
                             .minimumScaleFactor(0.7)
@@ -751,7 +766,7 @@ struct RecapSlideView: View {
                     .recapReveal(0.35 + Double(offset) * 0.12)
                 }
             }
-            if look.mesh == nil {
+            if !look.personalized {
                 RecapMarquee(text: "Gradey Recap   ·   " + RecapText.shortTitle(recap.period), tint: tint, angle: -4)
                     .recapReveal(1.2, distance: 0)
             }
@@ -828,6 +843,7 @@ struct RecapNumber: View {
     var size: CGFloat = 120
     let format: (Double) -> String
     @Environment(\.recapSlideTime) private var time
+    @Environment(\.recapLook) private var look
 
     init(value: Double, from: Double = 0, size: CGFloat = 120, format: @escaping (Double) -> String) {
         self.value = value
@@ -842,6 +858,7 @@ struct RecapNumber: View {
             .font(.gradely(size: size, weight: .bold, relativeTo: .largeTitle).monospacedDigit())
             .lineLimit(1)
             .minimumScaleFactor(0.4)
+            .foregroundStyle(look.highlight)
             .accessibilityLabel(Text(verbatim: format(value)))
     }
 }

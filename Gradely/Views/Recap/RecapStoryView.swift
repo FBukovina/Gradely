@@ -178,7 +178,7 @@ struct RecapStoryView: View {
     @ViewBuilder
     private var background: some View {
         if let recap, let slide {
-            RecapBackground(gradient: RecapPalette.gradient(for: slide, in: recap))
+            RecapBackground(gradient: RecapPalette.gradient(for: slide, in: recap), showWave: slide != .intro)
                 .id(slide)
                 .transition(.opacity)
                 .ignoresSafeArea()

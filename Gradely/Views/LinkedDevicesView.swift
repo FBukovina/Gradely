@@ -57,7 +57,7 @@ struct LinkedDevicesSettingsDetail: View {
                 guestModePrompt
             } else {
                 heroActionSection
-                if GradeyClub.isLaunched, hasSchoolSession {
+                if AssistantSetup.isAvailable, hasSchoolSession {
                     AssistantSetup(model: viewModel, selected: $selectedAssistant) { isScannerPresented = true }
                 }
                 activeSessionsSection

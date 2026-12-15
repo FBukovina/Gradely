@@ -558,25 +558,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orbita"
+            "value" : "Proud"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orbita"
+            "value" : "Proud"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orbit"
+            "value" : "Current"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orbit"
+            "value" : "Current"
           }
         }
       }
@@ -616,25 +616,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hranol"
+            "value" : "Odliv"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hranol"
+            "value" : "Odliv"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prism"
+            "value" : "Ebb"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prism"
+            "value" : "Ebb"
           }
         }
       }
@@ -4544,25 +4544,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Karta s číslem, šest gradientů, ikony měsíce, Club Recap a Půlnoc jako ikona i barva"
+            "value" : "Karta s číslem, šest vlnových ikon, ikony měsíce, Club Recap a barva Půlnoc"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "karta s číslem, šest gradientů, ikony měsíce, club recap a půlnoc jako ikona i barva"
+            "value" : "karta s číslem, šest vlnových ikon, ikony měsíce, club recap a barva půlnoc"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Numbered card, six gradients, monthly icons, Club Recap and the Midnight icon and colour"
+            "value" : "Numbered card, six wave icons, monthly icons, Club Recap and the Midnight accent"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "numbered card, six gradients, monthly icons, club recap and the midnight icon and colour"
+            "value" : "numbered card, six wave icons, monthly icons, club recap and the midnight accent"
           }
         }
       }
@@ -4602,25 +4602,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zlatá ikona, barva a karta"
+            "value" : "Zlatá ikona a barva"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zlatá ikona, barva a karta"
+            "value" : "zlatá ikona a barva"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gold icon, colour and card"
+            "value" : "Gold icon and accent"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "gold icon, colour + card"
+            "value" : "gold icon and accent"
           }
         }
       }
@@ -5530,25 +5530,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorbet"
+            "value" : "Proud"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sorbet"
+            "value" : "proud"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorbet"
+            "value" : "Current"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "sorbet"
+            "value" : "current"
           }
         }
       }
@@ -5559,25 +5559,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Matcha"
+            "value" : "Pěna"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "matcha"
+            "value" : "pěna"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Matcha"
+            "value" : "Foam"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "matcha"
+            "value" : "foam"
           }
         }
       }
@@ -5588,25 +5588,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Soumrak"
+            "value" : "Odlesk"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "soumrak"
+            "value" : "odlesk"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dusk"
+            "value" : "Gleam"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "dusk"
+            "value" : "gleam"
           }
         }
       }
@@ -5617,25 +5617,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polární záře"
+            "value" : "Příboj"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "polární záře"
+            "value" : "příboj"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aurora"
+            "value" : "Surf"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "aurora"
+            "value" : "surf"
           }
         }
       }
@@ -5646,25 +5646,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Onyx"
+            "value" : "Hloubka"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "onyx"
+            "value" : "hloubka"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Onyx"
+            "value" : "Depth"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "onyx"
+            "value" : "depth"
           }
         }
       }
@@ -5733,25 +5733,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gradienty"
+            "value" : "Vlny"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "gradienty"
+            "value" : "Vlny"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gradients"
+            "value" : "Waves"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "gradients"
+            "value" : "Waves"
           }
         }
       }
@@ -6458,25 +6458,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jsi zakládající člen. Ikonu Zakládající a hvězdu na kartě mají jen ti, kdo se přidali hned na začátku. Jsou tvoje navždy."
+            "value" : "Jsi zakládající člen. Speciální ikona a označení na kartě ti zůstanou napořád."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "seš zakládající člen. ikonu zakládající a hvězdu na kartě maj jen ti, co se přidali hned na začátku. sou tvoje navždy"
+            "value" : "jsi zakládající člen. speciální ikona a označení na kartě ti zůstanou napořád"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You're a founding member. Only people who joined at the very start get the Founding icon and the star on the card. They're yours for good."
+            "value" : "You’re a founding member. The special icon and the title on your card are yours to keep."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ur a founding member. only ppl who joined at the very start get the founding icon and the star on the card. they're urs forever"
+            "value" : "you’re a founding member. the special icon and the title on your card are yours to keep"
           }
         }
       }
@@ -6574,25 +6574,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pět kamarádů v Clubu. Zlatá ikona, barva i karta jsou tvoje."
+            "value" : "Pět kamarádů v Clubu. Zlatá ikona a barva jsou tvoje."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "pět kámošů v clubu. zlatá ikona, barva i karta jsou tvoje"
+            "value" : "pět kamarádů v clubu. zlatá ikona a barva jsou tvoje"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Five friends in the Club. The Gold icon, colour and card are yours."
+            "value" : "Five friends in the Club. You’ve unlocked the Gold icon and accent."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "five friends in the club. gold icon, colour and card are yours"
+            "value" : "five friends in the club. you’ve unlocked the gold icon and accent"
           }
         }
       }
@@ -7502,25 +7502,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Karta Obsidián, pozvánka FIFTY, vlastní Recap, barvy aplikace a členství pro kamaráda"
+            "value" : "Karta Obsidián, ikona a pozvánka FIFTY, vlastní Recap, barvy aplikace a členství pro kamaráda"
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Karta Obsidián, pozvánka FIFTY, vlastní Recap, barvy aplikace a členství pro kamaráda"
+            "value" : "karta obsidián, ikona a pozvánka fifty, vlastní recap, barvy aplikace a členství pro kamaráda"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obsidian card, FIFTY invite, custom Recap, app colours and a Club gift"
+            "value" : "Obsidian card, FIFTY icon and invite, custom Recap, app colours and a Club gift"
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obsidian card, FIFTY invite, custom Recap, app colours and a Club gift"
+            "value" : "obsidian card, fifty icon and invite, custom recap, app colours and a club gift"
           }
         }
       }
@@ -8449,6 +8449,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gift redeemed. You have permanent Gradey Club membership."
+          }
+        }
+      }
+    },
+    "club.story.join" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pojď do"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pojď do"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join the"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join the"
+          }
+        }
+      }
+    },
+    "club.story.club" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clubu"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clubu"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Club"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Club"
+          }
+        }
+      }
+    },
+    "club.icon.fifty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FIFTY"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FIFTY"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FIFTY"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FIFTY"
           }
         }
       }
@@ -9387,25 +9474,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zlatá ikona i karta jsou tvoje."
+            "value" : "Zlatá ikona a barva jsou tvoje."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zlatá ikona i karta sou tvoje"
+            "value" : "zlatá ikona a barva jsou tvoje"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The Gold icon and card are yours."
+            "value" : "You’ve unlocked the Gold icon and accent."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "gold icon and card are urs"
+            "value" : "you’ve unlocked the gold icon and accent"
           }
         }
       }

@@ -691,6 +691,7 @@ struct ContentView: View {
     }
 
     private func receiveURL(_ url: URL) {
+        if GradeyClub.isClubURL(url), !GradeyClub.isLaunched { return }
         if isShowingHighlights, QRPairingPayload(url: url) != nil || GradeyClub.isClubURL(url) {
             pendingHighlightsURL = url
             isShowingHighlights = false
@@ -804,7 +805,7 @@ struct ContentView: View {
     /// Club celebrations wait for the main screen: not over setup, a policy
     /// update, Settings (where the Club page shows its own), Recap or AI.
     private var canRefreshClub: Bool {
-        appViewModel.phase == .signedIn && !appViewModel.isGuestMode
+        GradeyClub.isLaunched && appViewModel.phase == .signedIn && !appViewModel.isGuestMode
             && ageAttestationStore.allowsAppUse && !shouldShowOnboarding
             && !shouldShowPrivacyPolicyUpdate && !waitingForPolicyDismissal
     }

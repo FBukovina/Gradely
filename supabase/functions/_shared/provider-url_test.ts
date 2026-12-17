@@ -1,5 +1,7 @@
 import {
   isForbiddenIPAddress,
+  providerFetch,
+  type ProviderTransport,
   providerURLsMatch,
   requirePublicProviderAddress,
   requireSafeProviderURL,
@@ -163,4 +165,274 @@ Deno.test("provider hosts resolving to public addresses pass", async () => {
     resolve,
   );
   if (addresses.length !== 2) throw new Error("Expected both addresses");
+});
+
+const PUBLIC_ADDRESS = "93.184.215.14";
+
+/** A connection that answers with `response`, a few bytes per read. */
+function fakeConnection(response: string | Uint8Array) {
+  const data = typeof response === "string"
+    ? new TextEncoder().encode(response)
+    : response;
+  const sent: number[] = [];
+  let offset = 0;
+  const state = {
+    closed: false,
+    sent: () => new TextDecoder().decode(new Uint8Array(sent)),
+  };
+  const conn = {
+    read(buffer: Uint8Array) {
+      if (offset >= data.byteLength) return Promise.resolve(null);
+      const size = Math.min(buffer.byteLength, data.byteLength - offset, 5);
+      buffer.set(data.subarray(offset, offset + size));
+      offset += size;
+      return Promise.resolve(size);
+    },
+    write(bytes: Uint8Array) {
+      sent.push(...bytes);
+      return Promise.resolve(bytes.byteLength);
+    },
+    close() {
+      state.closed = true;
+    },
+  };
+  return { conn, state };
+}
+
+function fakeTransport(
+  response: string | Uint8Array,
+  records: Record<string, string[]> = {
+    "school.example.com A": [PUBLIC_ADDRESS],
+  },
+) {
+  const connected: string[] = [];
+  const { conn, state } = fakeConnection(response);
+  const transport: ProviderTransport = {
+    resolveDns: fakeResolver(records),
+    connect(address, port, serverName) {
+      connected.push(`${address} ${port} ${serverName}`);
+      return Promise.resolve(conn);
+    },
+  };
+  return { transport, connected, state };
+}
+
+Deno.test("providerFetch connects only to the address it checked (DNS rebinding)", async () => {
+  // A rebinding resolver: public on the first lookup, private on every later one.
+  let lookups = 0;
+  const connected: string[] = [];
+  const transport: ProviderTransport = {
+    resolveDns(_hostname, type) {
+      if (type === "AAAA") return Promise.reject(new Error("NotFound"));
+      return Promise.resolve(lookups++ === 0 ? [PUBLIC_ADDRESS] : ["10.0.0.1"]);
+    },
+    connect(address, port, serverName) {
+      connected.push(`${address} ${port} ${serverName}`);
+      return Promise.resolve(
+        fakeConnection("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+          .conn,
+      );
+    },
+  };
+
+  const response = await providerFetch(
+    "https://school.example.com/api/3/marks",
+    { redirect: "error" },
+    transport,
+  );
+  if ((await response.text()) !== "ok") throw new Error("Expected body");
+  if (lookups !== 1) throw new Error(`Expected one lookup, got ${lookups}`);
+  if (connected.join() !== `${PUBLIC_ADDRESS} 443 school.example.com`) {
+    throw new Error(`Unexpected connection: ${connected.join()}`);
+  }
+
+  // The rebound answer is refused before any connection is opened.
+  if (
+    !(await rejects(
+      providerFetch("https://school.example.com/api/3/marks", {}, transport),
+    ))
+  ) {
+    throw new Error("Expected the private answer to be refused");
+  }
+  if (connected.length !== 1 || connected.some((c) => c.startsWith("10."))) {
+    throw new Error(`Connected to a private address: ${connected.join()}`);
+  }
+});
+
+Deno.test("providerFetch never connects when any resolved address is private", async () => {
+  const { transport, connected } = fakeTransport("HTTP/1.1 200 OK\r\n\r\n", {
+    "school.example.com A": [PUBLIC_ADDRESS],
+    "school.example.com AAAA": ["fd00::1"],
+  });
+  if (
+    !(await rejects(
+      providerFetch("https://school.example.com/", {}, transport),
+    ))
+  ) {
+    throw new Error("Expected rejection");
+  }
+  if (connected.length !== 0) throw new Error("Expected no connection");
+});
+
+Deno.test("providerFetch sends the school host and body over the pinned connection", async () => {
+  const { transport, state } = fakeTransport(
+    'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{"ok":true}',
+  );
+  const response = await providerFetch(
+    "https://school.example.com/api/login",
+    {
+      method: "POST",
+      headers: { "Accept-Language": "cs-CZ", Host: "169.254.169.254" },
+      body: new URLSearchParams({
+        client_id: "ANDR",
+        grant_type: "refresh_token",
+      }),
+      redirect: "error",
+    },
+    transport,
+  );
+  const json = await response.json();
+  if (response.status !== 200 || json.ok !== true) {
+    throw new Error("Bad response");
+  }
+  const sent = state.sent();
+  const [head, body] = sent.split("\r\n\r\n");
+  const lines = head.split("\r\n");
+  if (lines[0] !== "POST /api/login HTTP/1.1") throw new Error(lines[0]);
+  if (
+    lines.filter((line) => /^host:/i.test(line)).join() !==
+      "Host: school.example.com"
+  ) {
+    throw new Error(`Unexpected Host: ${head}`);
+  }
+  for (
+    const expected of [
+      "accept-language: cs-CZ",
+      "content-type: application/x-www-form-urlencoded;charset=UTF-8",
+      `Content-Length: ${body.length}`,
+      "Connection: close",
+    ]
+  ) {
+    if (!lines.includes(expected)) {
+      throw new Error(`Missing ${expected}: ${head}`);
+    }
+  }
+  if (body !== "client_id=ANDR&grant_type=refresh_token") throw new Error(body);
+  if (!state.closed) throw new Error("Expected the connection to close");
+});
+
+Deno.test("providerFetch reads chunked and gzip-encoded responses", async () => {
+  const chunked = fakeTransport(
+    "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" +
+      "5\r\nhello\r\n7;ext=1\r\n, world\r\n0\r\nX-Trailer: 1\r\n\r\n",
+  );
+  const text = await (await providerFetch(
+    "https://school.example.com/",
+    {},
+    chunked.transport,
+  )).text();
+  if (text !== "hello, world") throw new Error(`Chunked body: ${text}`);
+
+  const compressed = new Uint8Array(
+    await new Response(
+      new Blob(["<html>znamky</html>"]).stream().pipeThrough(
+        new CompressionStream("gzip"),
+      ),
+    ).arrayBuffer(),
+  );
+  const head = new TextEncoder().encode(
+    `HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ${compressed.byteLength}\r\n\r\n`,
+  );
+  const raw = new Uint8Array(head.byteLength + compressed.byteLength);
+  raw.set(head);
+  raw.set(compressed, head.byteLength);
+  const gzip = fakeTransport(raw);
+  const decoded = await providerFetch(
+    "https://school.example.com/",
+    {},
+    gzip.transport,
+  );
+  if ((await decoded.text()) !== "<html>znamky</html>") {
+    throw new Error("Gzip body");
+  }
+  if (decoded.headers.has("content-encoding")) {
+    throw new Error("Encoding header kept");
+  }
+});
+
+Deno.test("providerFetch does not follow redirects", async () => {
+  const redirect =
+    "HTTP/1.1 302 Found\r\nLocation: https://169.254.169.254/\r\nContent-Length: 0\r\n\r\n";
+  for (const mode of ["error", "follow"] as const) {
+    const { transport, connected, state } = fakeTransport(redirect);
+    if (
+      !(await rejects(
+        providerFetch(
+          "https://school.example.com/",
+          { redirect: mode },
+          transport,
+        ),
+      ))
+    ) {
+      throw new Error(`Expected redirect rejection for ${mode}`);
+    }
+    if (connected.length !== 1 || !state.closed) {
+      throw new Error("Redirect was followed");
+    }
+  }
+  const manual = fakeTransport(redirect);
+  const response = await providerFetch(
+    "https://school.example.com/",
+    { redirect: "manual" },
+    manual.transport,
+  );
+  if (response.status !== 302 || manual.connected.length !== 1) {
+    throw new Error("Expected the 302 itself with redirect: manual");
+  }
+});
+
+Deno.test("providerFetch rejects truncated and malformed responses", async () => {
+  const responses = [
+    "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nshort",
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Encoding: br\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nX: " + "a".repeat(70 * 1024) + "\r\n\r\n",
+    "SSH-2.0-OpenSSH\r\n\r\n",
+  ];
+  for (const raw of responses) {
+    const { transport } = fakeTransport(raw);
+    const outcome = providerFetch("https://school.example.com/", {}, transport)
+      .then((response) => response.text());
+    if (!(await rejects(outcome))) {
+      throw new Error(`Expected rejection: ${raw.slice(0, 60)}`);
+    }
+  }
+});
+
+Deno.test("providerFetch closes the connection when the caller aborts", async () => {
+  const controller = new AbortController();
+  let closed = false;
+  const transport: ProviderTransport = {
+    resolveDns: fakeResolver({ "school.example.com A": [PUBLIC_ADDRESS] }),
+    connect() {
+      let release: (value: null) => void = () => {};
+      return Promise.resolve({
+        read: () =>
+          new Promise<number | null>((resolve) => (release = resolve)),
+        write: (bytes: Uint8Array) => Promise.resolve(bytes.byteLength),
+        close: () => {
+          closed = true;
+          release(null);
+        },
+      });
+    },
+  };
+  const pending = providerFetch(
+    "https://school.example.com/",
+    { signal: controller.signal },
+    transport,
+  );
+  setTimeout(() => controller.abort(new Error("timeout")), 10);
+  if (!(await rejects(pending)) || !closed) throw new Error("Expected abort");
 });

@@ -370,7 +370,10 @@ export async function finishWebPasskeyLogin(
     }
   }
 
-  if (!deps.schoolSignInAllowed(userId)) {
+  // A passkey added in Gradey for Web proves only the browser session it was
+  // saved in, which a QR link can hand to someone else. It may wake that
+  // session, but never opens a new one from the waiting school sign-in.
+  if (assertion.passkey.created_from !== "app" || !deps.schoolSignInAllowed(userId)) {
     return {
       ok: false,
       status: 409,

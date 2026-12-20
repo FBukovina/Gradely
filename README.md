@@ -4,6 +4,8 @@ Gradely is a SwiftUI app for checking school data from Bakaláři and EduPage. I
 
 Gradely will be available on the App Store. Source code lives at [FBukovina/Gradely](https://github.com/FBukovina/Gradely).
 
+**[NO-CLAUDE](LICENSE)** · All rights reserved. The license prohibits use of Gradey’s original material by Anthropic or through any of its models or services, including Claude Code.
+
 ## Features
 
 - Sign in with a Bakaláři URL or an EduPage school subdomain, including EduPage parent accounts and 2FA.

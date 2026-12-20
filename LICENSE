@@ -1,0 +1,42 @@
+Gradey NO-CLAUDE License
+SPDX-License-Identifier: LicenseRef-Gradey-NO-CLAUDE-1.0
+
+Copyright (c) 2026 Filip Bukovina. All rights reserved.
+
+Scope
+
+These terms cover the original Gradey source code, documentation, tests,
+designs, assets and other material in this repository to the extent that
+Filip Bukovina owns or is authorized to license it (the "Work"). Other
+contributors retain their rights. Third-party materials, including fonts,
+icons, libraries and build tools, remain under their own licenses.
+
+Public access grants no additional permission to use, copy, modify, publish,
+distribute, sublicense or sell the Work. These terms preserve rights granted
+separately, including under GitHub's Terms of Service, and any rights that
+applicable law does not allow the rights holder to restrict.
+
+NO-CLAUDE and Anthropic exclusion
+
+Anthropic, PBC, its successors and assigns, and all entities that control,
+are controlled by or are under common control with it (together, "Anthropic")
+receive no rights to the Work under this license. This exclusion also covers
+any person or organization acting for or on behalf of Anthropic, including
+employees, contractors and agents.
+
+Anthropic may not use any part of the Work for any purpose. This includes
+crawling, scraping, indexing, copying, storing, modifying or distributing it,
+generating synthetic data, training or fine-tuning models, distillation,
+evaluation, benchmarking, internal research and commercial use.
+
+No one may submit any part of the Work to, or process it with, any Anthropic
+model, product, service or automated system. This includes Claude, Claude
+Code, the Claude API, ClaudeBot, Claude-User, Claude-SearchBot and any
+internal or successor systems. The restriction applies even when a third
+party hosts the model or provides access through an editor, agent or API.
+It covers prompts, code review, debugging and translation, even when the
+system retains no data and performs no training.
+
+The rights holder expressly reserves all rights to text and data mining
+by or on behalf of Anthropic or through its systems, including under
+Article 4(3) of Directive (EU) 2019/790 and equivalent provisions of law.

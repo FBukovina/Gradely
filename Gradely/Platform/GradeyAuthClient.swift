@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Network
 import Security
 
 enum GradeyAuthError: LocalizedError, Equatable {
@@ -128,6 +129,74 @@ final class GradeyAuthSessionStore: GradeyAuthSessionStoring {
     }
 }
 
+/// Gradey ID sessions already removed from this device whose server logout has
+/// not gone through yet (offline, server error). Kept in the Keychain so the
+/// refresh token is still revoked later, and only ever used for that logout.
+struct PendingGradeySignOutStore {
+    struct Entry: Codable, Equatable {
+        var accessToken: String
+        var refreshToken: String?
+        var tokenType: String
+
+        var authorizationHeader: String {
+            "\(tokenType) \(accessToken)"
+        }
+    }
+
+    private static let limit = 10
+    private let keychain: KeychainClient
+    private let account = "gradey.id.pendingSignOuts"
+    private let lock = NSLock()
+
+    init(keychain: KeychainClient = .live()) {
+        self.keychain = keychain
+    }
+
+    func entries() -> [Entry] {
+        lock.withLock { load() }
+    }
+
+    func insert(_ entry: Entry) {
+        lock.withLock {
+            var entries = load().filter { $0 != entry }
+            entries.append(entry)
+            save(Array(entries.suffix(Self.limit)))
+        }
+    }
+
+    func remove(_ entry: Entry) {
+        lock.withLock { save(load().filter { $0 != entry }) }
+    }
+
+    func replace(_ old: Entry, with new: Entry) {
+        lock.withLock { save(load().map { $0 == old ? new : $0 }) }
+    }
+
+    private func load() -> [Entry] {
+        guard
+            let data = try? keychain.read(account: account),
+            let entries = try? JSONDecoder().decode([Entry].self, from: data)
+        else {
+            return []
+        }
+        return entries
+    }
+
+    private func save(_ entries: [Entry]) {
+        if entries.isEmpty {
+            try? keychain.delete(account: account)
+        } else if let data = try? JSONEncoder().encode(entries) {
+            try? keychain.save(data, account: account)
+        }
+    }
+}
+
+extension PendingGradeySignOutStore.Entry {
+    init(session: GradeyAuthSession) {
+        self.init(accessToken: session.accessToken, refreshToken: session.refreshToken, tokenType: session.tokenType)
+    }
+}
+
 protocol GradeyAuthClient {
     func bootstrapSession() throws -> GradeyAuthSession?
     func validSession() async throws -> GradeyAuthSession
@@ -138,9 +207,13 @@ protocol GradeyAuthClient {
     /// (a GoTrue token response as JSON).
     func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession
     func signOut() async
+    /// Retries queued server logouts now and whenever the network comes back.
+    func startRetryingPendingSignOuts()
 }
 
 extension GradeyAuthClient {
+    func startRetryingPendingSignOuts() {}
+
     func adoptPasskeySession(_ tokenResponse: Data) throws -> GradeyAuthSession {
         throw GradeyAuthError.notConfigured
     }
@@ -153,15 +226,20 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
     private let dateProvider: () -> Date
+    private let pendingSignOuts: PendingGradeySignOutStore
     private let refreshLock = NSLock()
+    private var pendingSignOutTask: Task<Void, Never>?
+    private var networkMonitor: NWPathMonitor?
     private var refreshTask: Task<GradeyAuthSession, Error>?
 
     init(
         configuration: SupabaseConfiguration? = .fromBundle(),
         sessionStore: any GradeyAuthSessionStoring = GradeyAuthSessionStore(),
         urlSession: URLSession = .gradeyPrivate,
+        pendingSignOuts: PendingGradeySignOutStore = PendingGradeySignOutStore(),
         dateProvider: @escaping () -> Date = Date.init
     ) {
+        self.pendingSignOuts = pendingSignOuts
         self.configuration = configuration
         self.sessionStore = sessionStore
         self.urlSession = urlSession
@@ -251,15 +329,127 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
 
     func signOut() async {
         cancelRefreshTask()
-        if let session = try? sessionStore.loadSession() {
-            try? await sendEmpty(
-                path: "auth/v1/logout",
-                method: "POST",
-                authorization: session.authorizationHeader,
-                body: Optional<EmptyBody>.none
-            )
+        let previous = refreshLock.withLock {
+            let previous = try? sessionStore.loadSession()
+            // Queued before the local clear, so an offline sign-out still ends it on the server.
+            if let previous { pendingSignOuts.insert(.init(session: previous)) }
+            try? sessionStore.clearSession()
+            return previous
         }
-        try? sessionStore.clearSession()
+        if previous != nil { await retryPendingSignOuts() }
+    }
+
+    func startRetryingPendingSignOuts() {
+        let monitor: NWPathMonitor? = refreshLock.withLock {
+            guard networkMonitor == nil else { return nil }
+            let monitor = NWPathMonitor()
+            networkMonitor = monitor
+            return monitor
+        }
+        guard let monitor else { return }
+        // The first update arrives right away, so this also covers app launch.
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied, let self else { return }
+            Task { await self.retryPendingSignOuts() }
+        }
+        monitor.start(queue: .main)
+    }
+
+    func retryPendingSignOuts() async {
+        let task = refreshLock.withLock { () -> Task<Void, Never> in
+            if let pendingSignOutTask { return pendingSignOutTask }
+            let task = Task { await self.drainPendingSignOuts() }
+            pendingSignOutTask = task
+            return task
+        }
+        await task.value
+    }
+
+    private func drainPendingSignOuts() async {
+        var attempted: [PendingGradeySignOutStore.Entry] = []
+        while true {
+            // Checked under the lock signOut() queues under, so no entry is left behind.
+            let next = refreshLock.withLock { () -> PendingGradeySignOutStore.Entry? in
+                // A session signed in since must not be revoked or delayed; retry after the next sign-out.
+                let signedIn = (try? sessionStore.loadSession()) != nil
+                let next = signedIn ? nil : pendingSignOuts.entries().first { !attempted.contains($0) }
+                if next == nil { pendingSignOutTask = nil }
+                return next
+            }
+            guard let next else { return }
+            attempted.append(next)
+            await revokePendingSignOut(next)
+        }
+    }
+
+    /// Ends one signed-out session with `scope=local`; other installations of
+    /// the same Gradey ID keep theirs.
+    private func revokePendingSignOut(_ entry: PendingGradeySignOutStore.Entry) async {
+        switch await pendingSignOutRequest(path: "auth/v1/logout", query: ["scope": "local"], authorization: entry.authorizationHeader, body: Optional<EmptyBody>.none) {
+        case .succeeded:
+            pendingSignOuts.remove(entry)
+            return
+        case .unavailable:
+            return
+        case .rejected:
+            break
+        }
+        // An expired access token cannot log out; renew it once to end the session.
+        guard let refreshToken = entry.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !refreshToken.isEmpty
+        else {
+            pendingSignOuts.remove(entry)
+            return
+        }
+        let renewed: PendingGradeySignOutStore.Entry
+        switch await pendingSignOutRequest(path: "auth/v1/token", query: ["grant_type": "refresh_token"], authorization: nil, body: RefreshTokenRequest(refreshToken: refreshToken)) {
+        case .succeeded(let data):
+            guard let response = try? decoder.decode(SupabaseTokenResponse.self, from: data) else { return }
+            renewed = PendingGradeySignOutStore.Entry(
+                accessToken: response.accessToken,
+                refreshToken: response.refreshToken ?? refreshToken,
+                tokenType: response.tokenType ?? entry.tokenType
+            )
+            pendingSignOuts.replace(entry, with: renewed)
+        case .rejected:
+            // Already revoked or expired on the server.
+            pendingSignOuts.remove(entry)
+            return
+        case .unavailable:
+            return
+        }
+        switch await pendingSignOutRequest(path: "auth/v1/logout", query: ["scope": "local"], authorization: renewed.authorizationHeader, body: Optional<EmptyBody>.none) {
+        case .succeeded, .rejected:
+            pendingSignOuts.remove(renewed)
+        case .unavailable:
+            break
+        }
+    }
+
+    private enum PendingSignOutResult {
+        case succeeded(Data)
+        /// The server refused the token, so retrying it cannot help.
+        case rejected
+        /// Offline, rate limited or a server error: keep it queued.
+        case unavailable
+    }
+
+    private func pendingSignOutRequest<Body: Encodable>(
+        path: String,
+        query: [String: String],
+        authorization: String?,
+        body: Body?
+    ) async -> PendingSignOutResult {
+        guard
+            let request = try? makeRequest(path: path, query: query, method: "POST", authorization: authorization, body: body),
+            let result = try? await urlSession.data(for: request),
+            let status = (result.1 as? HTTPURLResponse)?.statusCode
+        else {
+            return .unavailable
+        }
+        if (200..<300).contains(status) { return .succeeded(result.0) }
+        if (400..<500).contains(status), status != 408, status != 429 { return .rejected }
+        return .unavailable
     }
 
     private func needsRefresh(_ session: GradeyAuthSession) -> Bool {
@@ -358,13 +548,13 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
         )
     }
 
-    private func sendData<Body: Encodable>(
+    private func makeRequest<Body: Encodable>(
         path: String,
         query: [String: String] = [:],
         method: String,
         authorization: String? = nil,
         body: Body?
-    ) async throws -> Data {
+    ) throws -> URLRequest {
         guard let configuration, configuration.isConfigured else {
             throw GradeyAuthError.notConfigured
         }
@@ -387,7 +577,17 @@ final class SupabaseGradeyAuthClient: GradeyAuthClient {
             request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
             request.httpBody = try encoder.encode(body)
         }
+        return request
+    }
 
+    private func sendData<Body: Encodable>(
+        path: String,
+        query: [String: String] = [:],
+        method: String,
+        authorization: String? = nil,
+        body: Body?
+    ) async throws -> Data {
+        let request = try makeRequest(path: path, query: query, method: method, authorization: authorization, body: body)
         let (data, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw GradeyAuthError.server(AppL10n.string("gradey.auth.error.invalidResponse"))

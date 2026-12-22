@@ -556,6 +556,27 @@ Deno.test("people off the rollout list only wake their own browsers", async () =
   equal(h.alerts, [{ userId: ALICE, event: "web_sign_in", device: "Safari · macOS" }], "woken by hint: told");
 });
 
+Deno.test("a web passkey never opens a new browser from the waiting sign-in", async () => {
+  const h = setup();
+  await h.store.arm(ALICE, ALICE_SCHOOL, deviceTokens());
+  const { authenticator } = await webPasskey(h, ALICE, "web-alice");
+  const sessions: FakeWebSession[] = [];
+  const result = await webLogin(h, authenticator, sessions, "key-mallory");
+  assert(!result.ok, "no new browser");
+  equal(result.code, "passkey_no_browser", "asks for a QR code");
+  equal(result.status, 409, "status");
+  equal(sessions.length, 0, "no session opened");
+  equal(h.store.secrets.size, 1, "the waiting sign-in stays for the app");
+  equal(h.rearms, [], "nothing taken, nothing to rearm");
+  equal(h.alerts, [], "no browser signed in");
+
+  sessions.push({ id: "web-alice", userId: ALICE, browserKeyHash: "key-alice", asleep: true, family: "safari:macos" });
+  const woken = await webLogin(h, authenticator, sessions, "key-alice");
+  assert(woken.ok && woken.via === "woken", "its own browser still wakes");
+  equal(sessions.length, 1, "still only that session");
+  equal(h.store.secrets.size, 1, "waiting sign-in untouched");
+});
+
 Deno.test("waking a session from a browser without its key is reported, its own browser is not", async () => {
   const h = setup();
   const { authenticator } = await webPasskey(h, ALICE, "web-home");

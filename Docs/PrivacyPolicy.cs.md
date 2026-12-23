@@ -1,12 +1,12 @@
 # Zásady ochrany soukromí
 
-**Zveřejněno s účinností od 15. prosince 2026.**
+**Zveřejněno s účinností od 23. prosince 2026.**
 
 V oddílu 3.5 vysvětlujeme, jak můžete sdílet školní údaje s externím asistentem a přístup zrušit. Pro ChatGPT musí být uživateli i žákovi, jehož účet se připojuje, alespoň 13 let. Podrobnosti najdete v oddílu 8.
 
 Tyto Zásady ochrany soukromí vysvětlují, jak **Open Side**, které provozuje **Filip Bukovina** („my“, „nás“), zpracovává osobní údaje prostřednictvím aplikace **Gradey** a souvisejících služeb.
 
-Gradey je neoficiální klient školních systémů pro studenty a rodiče. Je dostupný na podporovaných zařízeních Apple, včetně iPhonu, iPadu, Apple Watch a Macu, spolu s widgety. Gradey je nezávislý na systémech Bakaláři, EduPage a Strava.cz i na TŠ Vavruška; tyto organizace aplikaci neprovozují ani nedoporučují.
+Gradey je neoficiální klient školních systémů pro studenty a rodiče. Je dostupný na podporovaných zařízeních Apple, včetně iPhonu, iPadu, Apple Watch a Macu, spolu s widgety. Gradey je nezávislý na systémech Bakaláři a Strava.cz i na TŠ Vavruška; tyto organizace aplikaci neprovozují ani nedoporučují.
 
 ## 1. Kdo je správcem
 
@@ -49,8 +49,6 @@ Pokud relace na pozadí přestane fungovat, připojte školní účet v Gradey z
 Připojujte jen účty, které jste oprávněni používat. Tato ochrana se týká požadavků na přihlášení ke škole; hesla nevkládejte do chatů s AI, zpráv podpoře ani příloh, kde by se stala součástí odeslaného obsahu.
 
 ### 3.3 Další připojené účty a školní údaje
-
-U EduPage Gradey k přihlášení používá přihlašovací údaje uložené v zařízení. Backend dostává identifikátory relace, uživatelské jméno, autentizační hashe a údaje o studentovi a předmětech potřebné pro podporované funkce, bez hesla do EduPage.
 
 U Strava.cz Gradey používá k přihlášení do jídelny přihlašovací údaje uložené v zařízení. Údaje o propojeném účtu odesílané na náš backend zahrnují identifikátory relace, služby, jídelny a účtu, bez hesla.
 

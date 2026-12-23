@@ -1,6 +1,6 @@
 # Gradely
 
-Gradely is a SwiftUI app for checking school data from Bakaláři and EduPage. It gives students a cleaner, faster view of subjects, weighted averages, recent marks, absences, timetables, and what-if grade calculations.
+Gradely is a SwiftUI app for checking school data from Bakaláři. It gives students a cleaner, faster view of subjects, weighted averages, recent marks, absences, timetables, and what-if grade calculations.
 
 Gradely will be available on the App Store. Source code lives at [FBukovina/Gradely](https://github.com/FBukovina/Gradely).
 
@@ -8,8 +8,8 @@ Gradely will be available on the App Store. Source code lives at [FBukovina/Grad
 
 ## Features
 
-- Sign in with a Bakaláři URL or an EduPage school subdomain, including EduPage parent accounts and 2FA.
-- Store sessions securely in Keychain and renew expired Bakaláři tokens or EduPage cookies.
+- Sign in with a Bakaláři URL.
+- Store sessions securely in Keychain and renew expired Bakaláři tokens.
 - Cache marks locally so the dashboard can show recent data while refreshing.
 - View overall average, total marks, best subject, and subjects that need attention.
 - Hide and restore absence lessons or whole days locally. Gradey adjusts its statistics, keeps edits on this device, and asks for review if the school's record changes; school records are never edited.
@@ -21,7 +21,7 @@ Gradely will be available on the App Store. Source code lives at [FBukovina/Grad
 
 - macOS with Xcode installed.
 - The project is currently configured with an iOS 26.5 deployment target.
-- A Bakaláři- or EduPage-compatible school account for live use.
+- A Bakaláři school account for live use.
 
 ## Getting Started
 
@@ -45,7 +45,7 @@ xcodebuild -project Gradely.xcodeproj -scheme Gradely -destination 'platform=iOS
 
 ## School URL Setup
 
-Use the same school address where you normally sign in. For EduPage, enter either the school subdomain (for example `myschool`) or its `https://myschool.edupage.org` URL.
+Use the same school address where you normally sign in.
 
 1. Open your school's Bakalari login page in a browser.
 2. Copy the school's main address, not the full redirected page after sign-in.
@@ -81,7 +81,7 @@ Gradely přijme i adresu bez `https://`, například `demo.bakalari.cz`, a zabez
 
 ```text
 Gradely/
-  Services/       Provider-neutral repository plus Bakaláři and EduPage clients
+  Services/       School data repository and Bakaláři client
   Stores/         Keychain-backed session storage and local marks cache
   ViewModels/     Observable state for login, dashboard, and subject detail
   Views/          SwiftUI screens and reusable UI components
@@ -99,8 +99,8 @@ The app supports mock launch arguments for running without a school account:
 
 ## Privacy
 
-Gradey keeps Bakaláři credentials and the device's session in Keychain and uses the password only for direct HTTPS sign-in to the school. Linking or reconnecting creates a separate school token family on the device for background mark checks; only those tokens are uploaded to Gradey. A new device signs in to the school again. EduPage credentials, session cookie, and selected child are stored with device-only Keychain accessibility so the app and Watch can renew sessions. Cached marks are written to the app's Application Support directory. The app requires HTTPS school URLs.
+Gradey keeps Bakaláři credentials and the device's session in Keychain and uses the password only for direct HTTPS sign-in to the school. Linking or reconnecting creates a separate school token family on the device for background mark checks; only those tokens are uploaded to Gradey. A new device signs in to the school again. Cached marks are written to the app's Application Support directory. The app requires HTTPS school URLs.
 
 This describes the source in this checkout. The production rollout, existing encrypted-password cleanup, and policy publication are tracked in [Bakaláři password removal](Docs/BakalariPasswordPrivacy.md). Gradey for Web's QR pairing architecture, security model, and deployment guide are documented in [Gradey for Web](Docs/GradeyForWeb.md).
 
-Gradely is not an official Bakaláři or EduPage product. EduPage support is an original Swift implementation informed by observed web behavior and the unofficial GPL-3.0 [EdupageAPI/edupage-api](https://github.com/EdupageAPI/edupage-api) project; that package is not bundled or linked.
+Gradely is not an official Bakaláři product.

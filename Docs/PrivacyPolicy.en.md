@@ -1,12 +1,12 @@
 # Privacy Policy
 
-**Published and effective on 15 December 2026.**
+**Published and effective on 23 December 2026.**
 
 Section 3.5 explains how to share school data with an external assistant and how to disconnect it. To use ChatGPT, both the user and the student whose records are connected must be at least 13. See section 8 for details.
 
 This Privacy Policy explains how **Open Side**, operated by **Filip Bukovina** ("we", "us" or "our"), processes personal data through **Gradey** and its related services.
 
-Gradey is an unofficial school-system client for students and parents. It is available on supported Apple devices, including iPhone, iPad, Apple Watch and Mac, with companion widgets. Gradey is independent of Bakaláři, EduPage, Strava.cz and TŠ Vavruška; those organisations do not operate or endorse the app.
+Gradey is an unofficial school-system client for students and parents. It is available on supported Apple devices, including iPhone, iPad, Apple Watch and Mac, with companion widgets. Gradey is independent of Bakaláři, Strava.cz and TŠ Vavruška; those organisations do not operate or endorse the app.
 
 ## 1. Who is responsible for your data
 
@@ -49,8 +49,6 @@ If the background session no longer works, reconnect your school account in Grad
 Only connect accounts you are authorised to use. This protection concerns school-sign-in requests; do not include passwords in AI chats, support messages or attachments, where they would become part of the content you submit.
 
 ### 3.3 Other connected accounts and school data
-
-For EduPage, Gradey uses locally stored credentials to sign in. The backend receives session identifiers, a username, authentication hashes and student/subject information needed by supported features, without the EduPage password.
 
 For Strava.cz, Gradey uses local credentials to sign in to the canteen service. Linked-account data sent to our backend includes session, service, canteen and account identifiers, without the password.
 

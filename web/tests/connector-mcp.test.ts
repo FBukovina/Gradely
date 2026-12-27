@@ -10,7 +10,7 @@ import { createGradeyWebApp } from "../src/server/app.ts";
 import { createProductionApp } from "../src/server/config.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
-import { ConnectorKeys, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
+import { ConnectorKeys, parseGeminiRedirectUris, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
 import type { ReviewOptions } from "../src/server/connector/review.ts";
 
 const MASTER_KEY = "test-master-encryption-key-with-more-than-32-chars!!";
@@ -110,7 +110,12 @@ function fakeBakalari(): typeof fetch {
   };
 }
 
-function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof fetch = fakeBakalari(), review?: ReviewOptions) {
+function harness(
+  allowedUserIds: string[] | "all" = [USER_ID],
+  bakalari: typeof fetch = fakeBakalari(),
+  review?: ReviewOptions,
+  geminiProjects?: string[],
+) {
   let now = new Date("2026-11-25T07:00:00.000Z");
   const dir = mkdtempSync(join(tmpdir(), "gradey-connector-"));
   const store = new SqliteWebDeviceStore(join(dir, "test.sqlite"), MASTER_KEY);
@@ -122,7 +127,7 @@ function harness(allowedUserIds: string[] | "all" = [USER_ID], bakalari: typeof 
     allowedOrigins: [ORIGIN],
     now: () => now,
     verifyMobileToken: async (token) => (token === "mobile-jwt" ? { userId: USER_ID } : null),
-    connector: { publicOrigin: ORIGIN, allowedUserIds, review },
+    connector: { publicOrigin: ORIGIN, allowedUserIds, review, geminiProjects },
   });
   return {
     app,
@@ -387,6 +392,7 @@ describe("Gradey as an MCP server for AI assistants", () => {
         ["/.well-known/oauth-authorization-server", {}],
         ["/api/oauth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }],
         ["/api/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token" }],
+        ["/api/oauth/revoke", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "token=x" }],
         ["/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }],
         ["/mcp", { method: "OPTIONS" }],
       ];
@@ -1133,4 +1139,417 @@ describe("Private ChatGPT sample account", () => {
       expect((await tokenRequest(h, exchange)).status).toBe(400);
     } finally { h.cleanup(); normal.cleanup(); }
   });
+});
+
+// Fictional project and school. The six addresses follow Google's guide:
+// https://developers.google.com/connected-apps/mcp/oauth
+describe("Gemini Apps", () => {
+  const PROJECT = "sample-project-web-gradey-app";
+  const HOST = "oauth-redirect.googleusercontent.com";
+  const google = (id = PROJECT) =>
+    [HOST, "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"]
+      .flatMap((host) => [`https://${host}/r/${id}`, `https://${host}/a/${id}`]);
+  const GEMINI = { redirect: google()[0]!, name: "Gemini", host: HOST };
+  const CLAUDE = { redirect: "https://claude.ai/api/mcp/auth_callback", name: "Claude", host: "claude.ai" };
+  const DAY = 24 * 60 * 60 * 1000;
+  const on = () => harness("all", fakeBakalari(), undefined, [PROJECT]);
+
+  const tryRegister = (h: Harness, metadata: Record<string, unknown>) =>
+    h.app.request(`${ORIGIN}/api/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(metadata),
+    });
+  const revoke = (h: Harness, params: Record<string, string>) =>
+    h.app.request(`${ORIGIN}/api/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(params).toString(),
+    });
+  const devices = async (h: Harness) => ((await (
+    await h.app.request(`${ORIGIN}/api/mobile/devices`, { headers: { Authorization: "Bearer mobile-jwt" } })
+  ).json()) as { devices: Array<Record<string, any>> }).devices;
+
+  /** Registers, pairs through the QR code and trades the code for tokens. */
+  async function link(h: Harness, assistant: typeof CHATGPT, metadata: Record<string, unknown>) {
+    const client = await register(h, metadata);
+    const { verifier, challenge } = pkce();
+    const completed = await connect(h, client.client_id, challenge, assistant);
+    expect(completed.status).toBe(200);
+    const redirect = new URL((await completed.json()).redirectTo);
+    expect(`${redirect.origin}${redirect.pathname}`).toBe(assistant.redirect);
+    const credentials: Record<string, string> = {
+      client_id: client.client_id,
+      ...(client.client_secret ? { client_secret: client.client_secret } : {}),
+    };
+    const exchange = {
+      grant_type: "authorization_code",
+      code: redirect.searchParams.get("code")!,
+      redirect_uri: assistant.redirect,
+      code_verifier: verifier,
+    };
+    const response = await tokenRequest(h, { ...exchange, ...credentials });
+    expect(response.status).toBe(200);
+    const tokens = (await response.json()) as Record<string, any>;
+    const refresh = (token: string = tokens.refresh_token) =>
+      tokenRequest(h, { grant_type: "refresh_token", refresh_token: token, ...credentials });
+    return { client, credentials, exchange, tokens, refresh };
+  }
+  const linkGemini = (h: Harness) =>
+    link(h, GEMINI, { client_name: "Google", redirect_uris: google(), token_endpoint_auth_method: "client_secret_post" });
+
+  it("is off until an operator lists an exact address", async () => {
+    const h = harness("all");
+    try {
+      for (const redirect_uris of [google(), google().slice(0, 1), google().slice(2, 3), [REDIRECT, google()[0]]]) {
+        const refused = await tryRegister(h, { client_name: "Gemini", redirect_uris });
+        expect(refused.status).toBe(400);
+        expect((await refused.json()).error).toBe("invalid_redirect_uri");
+      }
+      // A client registered while Gemini was on, or by an older server.
+      const { client } = new ConnectorKeys(CSRF_KEY).registerClient({
+        name: "Gemini", redirectUris: google(), authMethod: "client_secret_post", nowMs: Date.now(),
+      })!;
+      const authorize = await h.app.request(
+        authorizeUrl(client.clientId, pkce().challenge, { redirect_uri: GEMINI.redirect }),
+      );
+      expect(authorize.status).toBe(400);
+      expect(authorize.headers.get("Location")).toBeNull();
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("reads only complete production addresses from the setting", () => {
+    expect(parseGeminiRedirectUris(` ${google()[0]} , ${google()[1]},https://${HOST}/r/second-project`))
+      .toEqual([PROJECT, "second-project"]);
+    for (const value of [
+      undefined, "", "*", PROJECT, HOST, `https://${HOST}`, `https://${HOST}/r/`, `https://${HOST}/r/*`,
+      `https://${HOST}/*`, "https://*.googleusercontent.com/r/abc", `http://${HOST}/r/${PROJECT}`,
+      `https://${HOST}/r/${PROJECT}/more`, `https://${HOST}/r/${PROJECT}?x=1`, `https://${HOST}/r/.*`,
+      `https://${HOST}.example.org/r/${PROJECT}`, google()[2],
+    ]) {
+      expect(parseGeminiRedirectUris(value), String(value)).toEqual([]);
+    }
+  });
+
+  it("accepts Google's six addresses of the listed project and nothing around them", async () => {
+    const h = on();
+    try {
+      const registered = await register(h, {
+        client_name: "Google", redirect_uris: google(), token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
+      });
+      expect(registered).toMatchObject({
+        redirect_uris: google(), token_endpoint_auth_method: "client_secret_post",
+        client_secret_expires_at: 0, scope: "school:read",
+      });
+      expect(registered.client_secret).toMatch(/^[\w-]{43}$/);
+      // "Copy redirect URI" and a manual registration give a single address.
+      await register(h, { redirect_uris: [google()[0]] });
+
+      const [address] = google();
+      for (const redirect_uris of [
+        google("another-project-web-gradey-app"),
+        [...google(), google("another-project")[0]],
+        [...google(), "https://example.org/cb"],
+        [`${address}/`], [`${address}?next=x`], [`${address}-2`], [`https://${HOST}/r/*`], [`https://${HOST}/`],
+        [`https://${HOST}./r/${PROJECT}`], [`https://${HOST}:8443/r/${PROJECT}`], [`https://${HOST}/x/${PROJECT}`],
+      ]) {
+        const refused = await tryRegister(h, { redirect_uris });
+        expect(refused.status, String(redirect_uris)).toBe(400);
+        expect((await refused.json()).error).toBe("invalid_redirect_uri");
+      }
+
+      // The test environments may be registered, but never receive a code.
+      for (const redirect_uri of google().slice(2)) {
+        const response = await h.app.request(authorizeUrl(registered.client_id, pkce().challenge, { redirect_uri }));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("Location")).toBeNull();
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("pairs through the phone, reads only and keeps one refresh token", async () => {
+    const h = on();
+    try {
+      const { client, credentials, tokens, refresh } = await linkGemini(h);
+      expect(tokens).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "school:read" });
+      expect((await devices(h)).map((entry) => entry.deviceLabel)).toContain(`Gemini (${HOST})`);
+      for (const value of [client.client_id, tokens.access_token, tokens.refresh_token]) {
+        expect(value.length).toBeLessThan(2048);
+      }
+
+      const initialize = await mcp(h, tokens.access_token, "initialize", {
+        protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "sample-client", version: "1" },
+      });
+      expect((await initialize.json()).result.instructions).toContain("only reads");
+      const { tools } = ((await (await mcp(h, tokens.access_token, "tools/list")).json()) as any).result;
+      expect(tools.map((tool: any) => tool.name).sort()).toEqual([
+        "get_absence", "get_homework", "get_marks", "get_overview", "get_timetable", "simulate_marks",
+      ]);
+      for (const tool of tools) {
+        expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      }
+      expect((await callTool(h, tokens.access_token, "get_overview")).student.name).toBe("Jan Novák");
+
+      // Google sends the same refresh token every time, also twice at once.
+      for (let round = 0; round < 3; round += 1) {
+        h.advanceMs(2 * 60 * 60 * 1000);
+        for (const response of await Promise.all([refresh(), refresh()])) {
+          expect(response.status).toBe(200);
+          const next = (await response.json()) as Record<string, any>;
+          expect(next.refresh_token).toBe(tokens.refresh_token);
+          expect((await mcp(h, next.access_token, "tools/list")).status).toBe(200);
+        }
+      }
+      // Without rotation the secret is what protects a leaked token.
+      for (const client_secret of [undefined, "wrong"]) {
+        const stolen = await tokenRequest(h, {
+          grant_type: "refresh_token", refresh_token: tokens.refresh_token,
+          client_id: credentials.client_id!, ...(client_secret ? { client_secret } : {}),
+        });
+        expect(stolen.status).toBe(401);
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("still takes an authorization code once", async () => {
+    const h = on();
+    try {
+      const { credentials, exchange, tokens, refresh } = await linkGemini(h);
+      expect((await tokenRequest(h, { ...exchange, ...credentials })).status).toBe(400);
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+      expect((await (await refresh()).json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("ends after 14 idle days and after 30 days at the latest", async () => {
+    const active = on();
+    const idle = on();
+    try {
+      const used = await linkGemini(active);
+      for (const _ of [1, 2]) {
+        active.advanceMs(13 * DAY);
+        expect((await used.refresh()).status).toBe(200);
+      }
+      active.advanceMs(5 * DAY);
+      expect((await (await used.refresh()).json()).error).toBe("invalid_grant");
+
+      const unused = await linkGemini(idle);
+      idle.advanceMs(14 * DAY);
+      expect((await (await unused.refresh()).json()).error).toBe("invalid_grant");
+    } finally {
+      active.cleanup();
+      idle.cleanup();
+    }
+  });
+
+  it("stops at once when the connection is removed in Gradey", async () => {
+    const h = on();
+    try {
+      const { tokens, refresh } = await linkGemini(h);
+      const { id } = (await devices(h)).find((entry) => entry.connectorHost === HOST)!;
+      const removed = await h.app.request(`${ORIGIN}/api/mobile/devices/${id}`, {
+        method: "DELETE", headers: { Authorization: "Bearer mobile-jwt" },
+      });
+      expect(removed.status).toBe(200);
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+      expect((await (await refresh()).json()).error).toBe("invalid_grant");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it.each(["refresh_token", "access_token", "expired access_token"])(
+    "ends the connection when Google revokes its %s", async (kind) => {
+      const h = on();
+      try {
+        const { credentials, tokens, refresh } = await linkGemini(h);
+        const token = kind === "refresh_token" ? tokens.refresh_token : tokens.access_token;
+        expect((await revoke(h, { token, client_id: credentials.client_id! })).status).toBe(401);
+        expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(200);
+
+        if (kind.startsWith("expired")) h.advanceMs(2 * DAY);
+        expect((await revoke(h, { token, ...credentials })).status).toBe(200);
+        expect((await (await refresh()).json()).error).toBe("invalid_grant");
+        expect((await devices(h)).some((entry) => entry.connectorHost === HOST)).toBe(false);
+        // Repeating it, or sending something unknown, also counts as done.
+        expect((await revoke(h, { token, ...credentials })).status).toBe(200);
+        expect((await revoke(h, { token: "gyr_unknown", ...credentials })).status).toBe(200);
+      } finally {
+        h.cleanup();
+      }
+    });
+
+  it("asks Google to repeat a revocation that failed, and ignores another client's token", async () => {
+    const h = on();
+    try {
+      const first = await linkGemini(h);
+      h.advanceMs(1000);
+      const other = await linkGemini(h);
+      expect(other.client.client_id).not.toBe(first.client.client_id);
+      expect((await revoke(h, { token: first.tokens.refresh_token, ...other.credentials })).status).toBe(200);
+      expect((await mcp(h, first.tokens.access_token, "tools/list")).status).toBe(200);
+      const original = h.store.revokeSessionByBrowser.bind(h.store);
+      h.store.revokeSessionByBrowser = async () => { throw new Error("offline"); };
+      const failed = await revoke(h, { token: other.tokens.refresh_token, ...other.credentials });
+      expect(failed.status).toBe(503);
+      expect(Number(failed.headers.get("Retry-After"))).toBeGreaterThan(0);
+      h.store.revokeSessionByBrowser = original;
+      expect((await revoke(h, { token: other.tokens.refresh_token, ...other.credentials })).status).toBe(200);
+      expect((await mcp(h, other.tokens.access_token, "tools/list")).status).toBe(401);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("stops existing connections once the project leaves the list, and still lets Google revoke them", async () => {
+    const projects = [PROJECT];
+    const h = harness("all", fakeBakalari(), undefined, projects);
+    try {
+      const { credentials, tokens, refresh } = await linkGemini(h);
+      projects.length = 0;
+      expect((await mcp(h, tokens.access_token, "tools/list")).status).toBe(401);
+      expect((await refresh()).status).toBe(401);
+      expect((await revoke(h, { token: tokens.refresh_token, ...credentials })).status).toBe(200);
+      expect((await devices(h)).some((entry) => entry.connectorHost === HOST)).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  // MARK: ChatGPT and Claude next to it
+
+  it("leaves the public metadata as it was while Gemini is off", async () => {
+    const metadata = async (h: Harness) => {
+      try {
+        return await (await h.app.request(`${ORIGIN}/.well-known/oauth-authorization-server`)).json();
+      } finally {
+        h.cleanup();
+      }
+    };
+    const off = await metadata(harness());
+    expect(off).toEqual({
+      issuer: ORIGIN,
+      authorization_endpoint: `${ORIGIN}/api/oauth/authorize`,
+      token_endpoint: `${ORIGIN}/api/oauth/token`,
+      registration_endpoint: `${ORIGIN}/api/oauth/register`,
+      scopes_supported: ["school:read"],
+      response_types_supported: ["code"],
+      response_modes_supported: ["query"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+      authorization_response_iss_parameter_supported: true,
+      service_documentation: ORIGIN,
+    });
+    expect(await metadata(on())).toEqual({
+      ...off,
+      revocation_endpoint: `${ORIGIN}/api/oauth/revoke`,
+      revocation_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+    });
+  });
+
+  it.each([
+    ["ChatGPT", false], ["ChatGPT", true], ["Claude", false], ["Claude", true],
+  ] as const)("keeps %s rotating its refresh token (Gemini on: %s)", async (name, enabled) => {
+    const h = enabled ? on() : harness("all");
+    try {
+      const assistant = name === "Claude" ? CLAUDE : CHATGPT;
+      const metadata = name === "Claude"
+        ? { client_name: "claudeai", redirect_uris: [CLAUDE.redirect, "https://claude.com/api/mcp/auth_callback"],
+            token_endpoint_auth_method: "client_secret_post" }
+        : {};
+      const { client, credentials, tokens, refresh } = await link(h, assistant, metadata);
+      expect(client.token_endpoint_auth_method).toBe(name === "Claude" ? "client_secret_post" : "none");
+      expect((await callTool(h, tokens.access_token, "get_overview")).student.name).toBe("Jan Novák");
+
+      const second = (await (await refresh()).json()) as Record<string, any>;
+      expect(second.refresh_token).not.toBe(tokens.refresh_token);
+      // Tidying up an access token must not end a working connection.
+      const tidy = await revoke(h, { token: tokens.access_token, ...credentials });
+      expect((await tidy.json()).error).toBe("unsupported_token_type");
+      expect((await mcp(h, second.access_token, "tools/list")).status).toBe(200);
+
+      expect((await (await refresh(tokens.refresh_token)).json()).error).toBe("invalid_grant");
+      expect((await mcp(h, second.access_token, "tools/list")).status).toBe(401);
+
+      const again = await link(h, assistant, metadata);
+      expect((await revoke(h, { token: again.tokens.refresh_token, ...again.credentials })).status).toBe(200);
+      expect((await mcp(h, again.tokens.access_token, "tools/list")).status).toBe(401);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("client registration", () => {
+  const send = (h: Harness, metadata: Record<string, unknown>) =>
+    h.app.request(`${ORIGIN}/api/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ redirect_uris: ["https://example.org/cb"], ...metadata }),
+    });
+
+  it("takes up to ten addresses that still fit through the whole sign-in", async () => {
+    const h = harness();
+    try {
+      const uris = (count: number, length: number) =>
+        Array.from({ length: count }, (_, i) => `https://example.org/${i}`.padEnd(length, "x"));
+      const redirect_uris = uris(10, 280);
+      const client = await register(h, { client_name: "Notes Helper", redirect_uris, token_endpoint_auth_method: "none" });
+      const redirect = redirect_uris[9]!;
+      const completed = await connect(h, client.client_id, pkce().challenge, {
+        redirect, name: "Notes Helper", host: "example.org", verified: false,
+      });
+      expect(completed.status).toBe(200);
+      expect((await send(h, { redirect_uris: uris(11, 40) })).status).toBe(400);
+      expect((await (await send(h, { redirect_uris: uris(10, 500) })).json()).error).toBe("invalid_client_metadata");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("registers what Gradey offers when a client asks for more", async () => {
+    const h = harness();
+    try {
+      const wider = await send(h, {
+        grant_types: ["authorization_code", "refresh_token", "client_credentials"],
+        response_types: ["code", "token"], scope: "school:read school:write openid", application_type: "web",
+      });
+      expect(wider.status).toBe(201);
+      expect(await wider.json()).toMatchObject({
+        grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: "school:read",
+      });
+      for (const metadata of [
+        { grant_types: ["client_credentials"] }, { response_types: ["token"] },
+        { token_endpoint_auth_method: "private_key_jwt" },
+      ]) {
+        expect((await (await send(h, metadata)).json()).error).toBe("invalid_client_metadata");
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it.each(["Gemini", "Google Gemini", "G e m i n i", "Gem1ni", "G00gle Apps"])(
+    "never shows %s for an unknown return address", async (client_name) => {
+      const h = harness();
+      try {
+        const client = await register(h, { client_name, redirect_uris: ["https://example.org/cb"] });
+        const completed = await connect(h, client.client_id, pkce().challenge, {
+          redirect: "https://example.org/cb", name: "AI assistant", host: "example.org", verified: false,
+        });
+        expect(completed.status).toBe(200);
+      } finally {
+        h.cleanup();
+      }
+    });
 });

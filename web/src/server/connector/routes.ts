@@ -25,7 +25,13 @@ import {
   AUTHORIZATION_REQUEST_TTL_MS,
   ConnectorKeys,
   connectorRefreshJtiHash,
+  FIXED_REFRESH_TOKEN_TTL_MS,
+  isClientAllowed,
+  isGoogleClient,
   isValidCodeChallenge,
+  MAX_REDIRECT_URIS,
+  mayReceiveCode,
+  mayRegisterRedirects,
   newConnectorJti,
   normalizeRedirectUris,
   parseClientAuthMethod,
@@ -47,8 +53,9 @@ import { reviewContext } from "./review-data.ts";
 
 // Gradey as a remote MCP server for ChatGPT, Claude and other AI assistants.
 //
-// OAuth 2.1 with PKCE, stateless client registration (RFC 7591), protected
-// resource metadata (RFC 9728) and authorization server metadata (RFC 8414).
+// OAuth 2.1 with PKCE, stateless client registration (RFC 7591), revocation
+// (RFC 7009), protected resource metadata (RFC 9728) and authorization server
+// metadata (RFC 8414).
 // The consent step is the QR pairing the web app already uses: the phone
 // approves a challenge labelled with the assistant's name, mints a dedicated
 // Bakaláři token family for it, and the result is one more linked device
@@ -59,6 +66,8 @@ export interface ConnectorOptions {
   publicOrigin?: string;
   /** Gradey user ids that may finish connecting, or "all". Separate from individually verified TestFlight sessions. */
   allowedUserIds?: string[] | "all";
+  /** Gemini's Google project ids, see parseGeminiRedirectUris. Empty keeps Gemini off. */
+  geminiProjects?: string[];
   review?: ReviewOptions;
 }
 
@@ -89,10 +98,12 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
     : undefined;
   const store = options.store;
   const allowedUsers = options.allowedUserIds ?? [];
+  const geminiProjects = options.geminiProjects ?? [];
   const registerLimiter = new SlidingWindowRateLimiter(20, 60_000);
   const startLimiter = new SlidingWindowRateLimiter(25, 60_000);
   const completeLimiter = new SlidingWindowRateLimiter(30, 60_000);
   const tokenLimiter = new SlidingWindowRateLimiter(60, 60_000);
+  const revokeLimiter = new SlidingWindowRateLimiter(60, 60_000);
   const mcpLimiter = new SlidingWindowRateLimiter(120, 60_000);
 
   const originFor = (c: Context): string => {
@@ -111,6 +122,13 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const isAllowedSession = (session: StoredWebSession) =>
     allowedUsers === "all" || allowedUsers.includes(session.userId) ||
     (session.userAgentFamily === CONNECTOR_USER_AGENT_FAMILY && session.connectorTestFlight === true);
+
+  // The only way routes open a client: a Google one counts while its project
+  // is on the list, so every step and every existing grant follows the switch.
+  const openClient = (clientId: unknown): ConnectorClient | null => {
+    const client = keys.openClient(clientId);
+    return client && isClientAllowed(client, geminiProjects) ? client : null;
+  };
 
   // Builds a new response instead of editing the given one: on Vercel the
   // Node adapter writes a c.json() response from the headers it was created
@@ -149,6 +167,14 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         authorization_endpoint: `${origin}/api/oauth/authorize`,
         token_endpoint: `${origin}/api/oauth/token`,
         registration_endpoint: `${origin}/api/oauth/register`,
+        // Announced along with Gemini, so ChatGPT and Claude keep seeing the
+        // same metadata until then. The endpoint itself always works.
+        ...(geminiProjects.length > 0
+          ? {
+              revocation_endpoint: `${origin}/api/oauth/revoke`,
+              revocation_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+            }
+          : {}),
         scopes_supported: [CONNECTOR_SCOPE],
         response_types_supported: ["code"],
         response_modes_supported: ["query"],
@@ -194,33 +220,40 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         registrationError(
           c,
           "invalid_redirect_uri",
-          "Give 1 to 5 redirect URIs, each https or a loopback http address, without a fragment",
+          `Give 1 to ${MAX_REDIRECT_URIS} redirect URIs, each https or a loopback http address, without a fragment`,
         ),
       );
     }
-    const authMethod = parseClientAuthMethod(body.token_endpoint_auth_method);
+    if (!mayRegisterRedirects(redirectUris, geminiProjects)) {
+      return withCors(registrationError(c, "invalid_redirect_uri", "Gradey doesn't accept this Google project"));
+    }
+    let authMethod = parseClientAuthMethod(body.token_endpoint_auth_method);
     if (!authMethod) {
       return withCors(registrationError(c, "invalid_client_metadata", "Unsupported token_endpoint_auth_method"));
     }
-    const grantTypes = body.grant_types ?? ["authorization_code", "refresh_token"];
-    if (
-      !Array.isArray(grantTypes) ||
-      !grantTypes.includes("authorization_code") ||
-      !grantTypes.every((grant) => grant === "authorization_code" || grant === "refresh_token")
-    ) {
-      return withCors(registrationError(c, "invalid_client_metadata", "Only authorization_code and refresh_token"));
+    // RFC 7591 3.2.1: the response says which method the client got. Google
+    // sends its secret in the form body and needs one, see isGoogleClient.
+    if (authMethod === "none" && isGoogleClient({ redirectUris })) authMethod = "client_secret_post";
+    // A client may ask for more than Gradey offers; the response lists what it got.
+    const grantTypes = body.grant_types ?? ["authorization_code"];
+    if (!Array.isArray(grantTypes) || !grantTypes.includes("authorization_code")) {
+      return withCors(registrationError(c, "invalid_client_metadata", "authorization_code is required"));
     }
     const responseTypes = body.response_types ?? ["code"];
-    if (!Array.isArray(responseTypes) || !responseTypes.every((type) => type === "code")) {
-      return withCors(registrationError(c, "invalid_client_metadata", "Only the code response type"));
+    if (!Array.isArray(responseTypes) || (responseTypes.length > 0 && !responseTypes.includes("code"))) {
+      return withCors(registrationError(c, "invalid_client_metadata", "The code response type is required"));
     }
 
-    const { client, clientSecret } = keys.registerClient({
+    const registered = keys.registerClient({
       name: sanitizeClientName(body.client_name),
       redirectUris,
       authMethod,
       nowMs: now.getTime(),
     });
+    if (!registered) {
+      return withCors(registrationError(c, "invalid_client_metadata", "The redirect URIs are too long"));
+    }
+    const { client, clientSecret } = registered;
     return withCors(
       c.json(
         {
@@ -243,7 +276,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
 
   app.get("/api/oauth/authorize", (c) => {
     const query = c.req.query();
-    const client = keys.openClient(query.client_id);
+    const client = openClient(query.client_id);
     if (!client) {
       return authorizePage(c, 400, "This app isn't registered with Gradey. Go back and connect it again.");
     }
@@ -251,6 +284,9 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
     if (!redirectUri && client.redirectUris.length === 1) redirectUri = client.redirectUris[0];
     if (!redirectUri || !redirectUriMatches(client.redirectUris, redirectUri)) {
       return authorizePage(c, 400, "The return address doesn't match what this app registered.");
+    }
+    if (!mayReceiveCode(redirectUri)) {
+      return authorizePage(c, 400, "Gradey doesn't connect to Google's test environment.");
     }
 
     // Nothing here has been approved yet and anyone can register a client
@@ -289,7 +325,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const openRequest = (value: unknown): { request: AuthorizationRequest; client: ConnectorClient } | null => {
     const request = keys.openAuthorizationRequest(value, options.now().getTime());
     if (!request) return null;
-    const client = keys.openClient(request.clientId);
+    const client = openClient(request.clientId);
     return client ? { request, client } : null;
   };
 
@@ -463,7 +499,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       const params = await readTokenParams(c);
       const basic = parseBasicAuth(c.req.header("authorization"));
       const clientId = basic?.clientId ?? params.client_id;
-      const client = keys.openClient(clientId);
+      const client = openClient(clientId);
       if (!client || (params.client_id && params.client_id !== client.clientId)) {
         return withCors(tokenError(c, "invalid_client", "Unknown client", 401, !!basic));
       }
@@ -471,6 +507,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       if (client.authMethod !== "none" && !keys.verifyClientSecret(client, secret)) {
         return withCors(tokenError(c, "invalid_client", "Client authentication failed", 401, !!basic));
       }
+      const keepsRefreshToken = isGoogleClient(client);
 
       let grant: GrantClaims;
       let presentedJti: string | null;
@@ -515,8 +552,10 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       }
 
       // A replayed code or refresh token means someone else holds it, so the
-      // store ends the whole connection (RFC 9700 4.14.2).
-      const nextJti = newConnectorJti();
+      // store ends the whole connection (RFC 9700 4.14.2). Google repeats its
+      // refresh token on purpose: the store swaps that jti for itself, which
+      // still fails once the token isn't the session's current one.
+      const nextJti = keepsRefreshToken && presentedJti ? presentedJti : newConnectorJti();
       const previous = presentedJti === null ? null : connectorRefreshJtiHash(presentedJti);
       const next = connectorRefreshJtiHash(nextJti);
       let rotated: boolean;
@@ -545,7 +584,9 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
           access_token: issuer.issueAccessToken(grant, nowMs),
           token_type: "Bearer",
           expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
-          refresh_token: issuer.issueRefreshToken(grant, nextJti, nowMs),
+          refresh_token: keepsRefreshToken && presentedJti
+            ? params.refresh_token
+            : issuer.issueRefreshToken(grant, nextJti, nowMs, keepsRefreshToken ? FIXED_REFRESH_TOKEN_TTL_MS : undefined),
           scope: grant.scope,
         }),
       );
@@ -559,7 +600,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   // Synthetic review grants use separate keys and never access school records.
   const ageRequirementMet = (session: StoredWebSession, grant: GrantClaims): boolean => {
     if (grant.chatgpt13Plus === true) return true;
-    const client = keys.openClient(grant.clientId);
+    const client = openClient(grant.clientId);
     if (!client || client.redirectUris.every(isChatGPTCallback)) return false;
     const host = connectionDetails(session).connectorHost;
     if (host) return !isChatGPTCallback("https://" + host);
@@ -575,6 +616,52 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
     });
     return auth?.record ?? null;
   };
+
+  // MARK: - Revocation (RFC 7009)
+
+  app.options("/api/oauth/revoke", preflight);
+  app.post("/api/oauth/revoke", async (c) => {
+    try {
+      const now = options.now();
+      if (!revokeLimiter.allow(clientIpHash(c.req.raw), now.getTime())) return withCors(revocationBusy(c));
+      const params = await readTokenParams(c);
+      const basic = parseBasicAuth(c.req.header("authorization"));
+      // Turning Gemini off must not keep Google from ending a connection.
+      const client = keys.openClient(basic?.clientId ?? params.client_id);
+      const secret = basic?.clientSecret ?? params.client_secret;
+      if (
+        !client || (params.client_id && params.client_id !== client.clientId) ||
+        !keys.verifyClientSecret(client, secret)
+      ) {
+        return withCors(tokenError(c, "invalid_client", "Client authentication failed", 401, !!basic));
+      }
+      if (!params.token) return withCors(tokenError(c, "invalid_request", "token is required"));
+
+      // Both kinds carry their own prefix, so token_type_hint adds nothing.
+      const refresh = keys.openRefreshToken(params.token, now.getTime());
+      // By the time someone disconnects, the access token has usually expired.
+      // It still says which connection to end, so its age doesn't matter here.
+      const access = refresh ? null : keys.openAccessToken(params.token, 0);
+      const grant = refresh ?? access;
+      if (review?.keys.openRefreshToken(params.token, 0) || review?.keys.openAccessToken(params.token, 0)) {
+        return withCors(tokenError(c, "unsupported_token_type", "Sample connections can't be revoked here"));
+      }
+      if (grant && grant.clientId === client.clientId) {
+        // Google sends whichever token it holds and means the connection. For
+        // others, an access token alone may be routine clean-up.
+        if (access && !isGoogleClient(client)) {
+          return withCors(tokenError(c, "unsupported_token_type", "Send the refresh token to disconnect"));
+        }
+        const session = await connectorSession(grant.sessionToken, now);
+        if (session) await store.revokeSessionByBrowser(session, "connector_revoked", now);
+      }
+      // An unknown or already ended token counts as revoked (RFC 7009 2.2).
+      return withCors(new Response(null, { status: 200 }));
+    } catch (error) {
+      console.error("[gradey-connector] revocation failed:", error instanceof Error ? error.message : error);
+      return withCors(revocationBusy(c));
+    }
+  });
 
   // MARK: - MCP endpoint (Streamable HTTP, stateless, JSON responses)
 
@@ -694,6 +781,11 @@ function tokenError(
     status,
     basicChallenge ? { "WWW-Authenticate": 'Basic realm="gradey"' } : undefined,
   );
+}
+
+/** Clients repeat a revocation after a 503 (RFC 7009 2.2.1), so it isn't lost. */
+function revocationBusy(c: Context) {
+  return c.json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "60" });
 }
 
 function connectError(c: Context, error: unknown) {

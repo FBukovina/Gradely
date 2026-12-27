@@ -1,6 +1,7 @@
 import { hkdfSync } from "node:crypto";
 import { resolve } from "node:path";
 import { reviewConfig } from "./connector/review.ts";
+import { parseGeminiRedirectUris } from "./connector/tokens.ts";
 import {
   createGradeyWebApp,
   createSupabaseMobileVerifier,
@@ -90,6 +91,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
       allowedUserIds: env.GRADEY_CONNECTOR_PUBLIC === "true"
         ? "all"
         : parseConnectorUsers(env.GRADEY_CONNECTOR_USER_IDS),
+      geminiProjects: parseGeminiRedirectUris(env.GRADEY_GEMINI_REDIRECT_URIS),
     },
   });
 

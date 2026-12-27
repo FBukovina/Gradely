@@ -21,12 +21,20 @@ export const AUTHORIZATION_CODE_TTL_MS = 2 * 60 * 1000;
 export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
 /** Same as the web session's idle lifetime; every refresh starts it again. */
 export const REFRESH_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * A refresh token that stays the same can't restart its own clock, so it gets
+ * the web session's 30-day maximum. The session still ends it sooner, after
+ * 14 idle days or when the user removes the connection.
+ */
+export const FIXED_REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Connector sessions present this instead of a browser's user agent. */
 export const CONNECTOR_USER_AGENT_FAMILY = "connector:desktop";
 
-const MAX_SEALED_LENGTH = 4096;
+// A sealed value carries the client id, so it needs room for the longest one.
+const MAX_SEALED_LENGTH = 8192;
 const MAX_CLIENT_ID_LENGTH = 4096;
-const MAX_REDIRECT_URIS = 5;
+/** Google registers six at once: two paths on three hosts. */
+export const MAX_REDIRECT_URIS = 10;
 const MAX_REDIRECT_URI_LENGTH = 512;
 const MAX_CLIENT_NAME_LENGTH = 40;
 
@@ -177,8 +185,9 @@ export class ConnectorKeys {
    * A refresh token is good for one use: the session stores the hash of its
    * jti (see connectorRefreshJtiHash) and the token endpoint swaps it for the
    * next one, so a replayed token no longer matches and ends the session.
+   * Gemini is the exception, see isGoogleClient.
    */
-  issueRefreshToken(grant: GrantClaims, jti: string, nowMs: number): string {
+  issueRefreshToken(grant: GrantClaims, jti: string, nowMs: number, ttlMs = REFRESH_TOKEN_TTL_MS): string {
     const claims: RefreshClaims = {
       chatgpt13Plus: grant.chatgpt13Plus,
       sessionToken: grant.sessionToken,
@@ -186,7 +195,7 @@ export class ConnectorKeys {
       resource: grant.resource,
       scope: grant.scope,
       jti,
-      exp: nowMs + REFRESH_TOKEN_TTL_MS,
+      exp: nowMs + ttlMs,
     };
     return this.seal("refresh", claims);
   }
@@ -219,12 +228,13 @@ export class ConnectorKeys {
 
   // MARK: - Stateless client registration (RFC 7591)
 
+  /** Null when the metadata is too long to fit a client id we would accept back. */
   registerClient(params: {
     name: string;
     redirectUris: string[];
     authMethod: ClientAuthMethod;
     nowMs: number;
-  }): { client: ConnectorClient; clientSecret: string | null } {
+  }): { client: ConnectorClient; clientSecret: string | null } | null {
     const body = Buffer.from(
       JSON.stringify({
         v: 1,
@@ -236,6 +246,7 @@ export class ConnectorKeys {
       "utf8",
     ).toString("base64url");
     const clientId = `gcl_${body}.${this.mac(`client:${body}`)}`;
+    if (clientId.length > MAX_CLIENT_ID_LENGTH) return null;
     return {
       client: {
         clientId,
@@ -403,14 +414,78 @@ export function redirectHost(redirectUri: string): string {
 /**
  * Assistants we know by the host their authorization codes return to. The
  * name a client registers is its own choice (Claude registers as "claudeai"),
- * while the redirect host is where the code actually goes.
+ * while the redirect host is where the code actually goes. Gemini's host is
+ * shared, so it counts only because routes.ts turns away any other project.
  */
 const KNOWN_ASSISTANT_HOSTS: Record<string, string> = {
   "claude.ai": "Claude",
   "claude.com": "Claude",
   "chatgpt.com": "ChatGPT",
   "chat.openai.com": "ChatGPT",
+  "oauth-redirect.googleusercontent.com": "Gemini",
 };
+
+// MARK: - Gemini
+//
+// Gemini returns to a host that every Google account-linking project shares,
+// and only the last path segment says whose project it is. Trusting the host,
+// or a pattern on it, would show "Gemini" for a stranger's project. So Gradey
+// takes only the exact return addresses an operator copied from Gemini's own
+// dialog into GRADEY_GEMINI_REDIRECT_URIS. Without any, Google is refused.
+
+/** The only Google host that may receive an authorization code. */
+export const GEMINI_REDIRECT_HOST = "oauth-redirect.googleusercontent.com";
+/** Google registers its test environments along with production. */
+const GOOGLE_REDIRECT_HOSTS = [
+  GEMINI_REDIRECT_HOST,
+  "oauth-redirect-sandbox.googleusercontent.com",
+  "oauth-redirect-test.googleusercontent.com",
+];
+const GEMINI_REDIRECT_URI =
+  /^https:\/\/oauth-redirect\.googleusercontent\.com\/[ra]\/([A-Za-z0-9][A-Za-z0-9._~-]{2,199})$/;
+
+/** Project ids from a comma list of complete production addresses; anything else is dropped. */
+export function parseGeminiRedirectUris(value: string | undefined): string[] {
+  const ids = (value ?? "").split(",").flatMap((entry) => GEMINI_REDIRECT_URI.exec(entry.trim())?.[1] ?? []);
+  return [...new Set(ids)];
+}
+
+function isGoogleRedirect(redirectUri: string): boolean {
+  return GOOGLE_REDIRECT_HOSTS.includes(redirectHost(redirectUri));
+}
+
+/**
+ * A client registered with Google's addresses. Google repeats one refresh
+ * token for the whole connection and treats a new one as optional, so for
+ * these clients the token stays the same. RFC 9700 4.14.2 allows that only
+ * for a client that proves itself with a secret.
+ */
+export function isGoogleClient(client: Pick<ConnectorClient, "redirectUris">): boolean {
+  return client.redirectUris.some(isGoogleRedirect);
+}
+
+/**
+ * True for a client that has nothing to do with Google, and for a Google one
+ * whose every address belongs to a single project from the list.
+ */
+export function mayRegisterRedirects(redirectUris: string[], geminiProjects: string[]): boolean {
+  if (!redirectUris.some(isGoogleRedirect)) return true;
+  return geminiProjects.some((id) => {
+    const known = GOOGLE_REDIRECT_HOSTS.flatMap((host) => [`https://${host}/r/${id}`, `https://${host}/a/${id}`]);
+    return redirectUris.every((uri) => known.includes(uri));
+  });
+}
+
+/** Checked on every step, so taking a project off the list also stops its existing connections. */
+export function isClientAllowed(client: ConnectorClient, geminiProjects: string[]): boolean {
+  return !isGoogleClient(client) ||
+    (client.authMethod !== "none" && mayRegisterRedirects(client.redirectUris, geminiProjects));
+}
+
+/** School data never goes to Google's sandbox or test environment. */
+export function mayReceiveCode(redirectUri: string): boolean {
+  return !isGoogleRedirect(redirectUri) || redirectHost(redirectUri) === GEMINI_REDIRECT_HOST;
+}
 
 export function isChatGPTCallback(redirectUri: string): boolean {
   return KNOWN_ASSISTANT_HOSTS[redirectHost(redirectUri)] === "ChatGPT";
@@ -427,7 +502,9 @@ export const UNVERIFIED_CONNECTOR_NAME = "AI assistant";
  * name folded to ASCII letters, so "C l a u d e", "ChatGPT™" or "Cl4ude"
  * count too.
  */
-const RESERVED_NAME_FRAGMENTS = ["claude", "anthropic", "chatgpt", "openai", "gpt", "gradey", "gradely"];
+const RESERVED_NAME_FRAGMENTS = [
+  "claude", "anthropic", "chatgpt", "openai", "gpt", "gemini", "google", "gradey", "gradely",
+];
 
 const LOOKALIKE_DIGITS: Record<string, string> = {
   "0": "o",

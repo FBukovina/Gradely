@@ -96,6 +96,7 @@ sequenceDiagram
 | `GRADEY_CONNECTOR_USER_IDS` | Optional | Comma-separated Gradey user IDs for restricted rollout. The legacy wildcard `*` also enables all accounts. |
 | `GRADEY_GEMINI_REDIRECT_URIS` | Optional | Complete return addresses copied from Gemini, comma-separated. Empty keeps Gemini off. |
 | `GRADEY_WEB_PUBLIC_ORIGIN` | Optional | Public origin used as the OAuth issuer and MCP resource; defaults to the first `GRADEY_WEB_ALLOWED_ORIGINS` entry. |
+| `GRADEY_CONNECTOR_OTHER_ORIGINS` | Optional | Further origins of the same server that use their own address as issuer and resource (production: `https://gradey.eu`). |
 
 ### iOS / macOS App (`Config/Secrets.xcconfig`)
 
@@ -166,7 +167,7 @@ deno check supabase/functions/web-linked-devices/index.ts
 
 ## 6. AI Assistants (MCP Connector)
 
-ChatGPT, Claude and other MCP clients can read the student's school data through `https://gradey.openside.tech/mcp` (Streamable HTTP, stateless, JSON responses). The code lives in `web/src/server/connector/`.
+ChatGPT, Claude and other MCP clients can read the student's school data through `https://gradey.eu/mcp` or `https://gradey.openside.tech/mcp` (Streamable HTTP, stateless, JSON responses). Both lead to the same server. Each names itself in the metadata, and a connection made at one works at the other, so neither can be dropped while assistants use it. The code lives in `web/src/server/connector/`.
 
 - **Discovery**: `/.well-known/oauth-protected-resource[/mcp]` (RFC 9728) names the resource `<origin>/mcp` and this origin as its authorization server; `/.well-known/oauth-authorization-server` (RFC 8414) lists the endpoints. A request without a token gets `401` with `WWW-Authenticate: Bearer resource_metadata=…`.
 - **Registration**: `POST /api/oauth/register` (RFC 7591) is stateless. The client id is the signed registration (name, redirect URIs, auth method); a confidential client's secret is an HMAC of its id. Redirect URIs must be `https` or loopback `http` (any port, RFC 8252), at most 10 per client. Google's redirect hosts are refused unless the exact project is listed in `GRADEY_GEMINI_REDIRECT_URIS`.

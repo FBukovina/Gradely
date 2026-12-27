@@ -115,6 +115,7 @@ function harness(
   bakalari: typeof fetch = fakeBakalari(),
   review?: ReviewOptions,
   geminiProjects?: string[],
+  otherOrigins?: string[],
 ) {
   let now = new Date("2026-11-25T07:00:00.000Z");
   const dir = mkdtempSync(join(tmpdir(), "gradey-connector-"));
@@ -127,7 +128,7 @@ function harness(
     allowedOrigins: [ORIGIN],
     now: () => now,
     verifyMobileToken: async (token) => (token === "mobile-jwt" ? { userId: USER_ID } : null),
-    connector: { publicOrigin: ORIGIN, allowedUserIds, review, geminiProjects },
+    connector: { publicOrigin: ORIGIN, otherOrigins, allowedUserIds, review, geminiProjects },
   });
   return {
     app,
@@ -1487,6 +1488,170 @@ describe("Gemini Apps", () => {
     } finally {
       h.cleanup();
     }
+  });
+});
+
+describe("further addresses of the same server", () => {
+  const EU = "https://gradey.eu";
+  const HOST = "oauth-redirect.googleusercontent.com";
+  const GEMINI = { redirect: `https://${HOST}/r/sample-project`, name: "Gemini", host: HOST };
+  const CLAUDE = { redirect: "https://claude.ai/api/mcp/auth_callback", name: "Claude", host: "claude.ai" };
+  const both = () => harness("all", fakeBakalari(), undefined, ["sample-project"], [EU]);
+
+  /** The same app and store, with every request of the helpers sent to gradey.eu. */
+  const atEU = (h: Harness): Harness => {
+    const move = (text: string) => text.replaceAll(new URL(ORIGIN).host, new URL(EU).host);
+    const request = (url: string, init: RequestInit = {}) => h.app.request(move(url), {
+      ...init,
+      headers: Object.fromEntries([...new Headers(init.headers)].map(([name, value]) => [name, move(value)])),
+      body: typeof init.body === "string" ? move(init.body) : init.body,
+    });
+    return { ...h, app: { request } as unknown as Harness["app"] };
+  };
+  const names = async (h: Harness, origin: string, headers: Record<string, string> = {}) => {
+    const read = async (path: string) => (await h.app.request(origin + path, { headers })).json();
+    const resource = await read("/.well-known/oauth-protected-resource/mcp");
+    const server = await read("/.well-known/oauth-authorization-server");
+    const anonymous = await h.app.request(`${origin}/mcp`, { method: "POST", headers });
+    return { resource, server, challenge: anonymous.headers.get("WWW-Authenticate") };
+  };
+
+  async function link(h: Harness, assistant: typeof CHATGPT) {
+    const client = await register(h, {
+      client_name: assistant.name, redirect_uris: [assistant.redirect], token_endpoint_auth_method: "client_secret_post",
+    });
+    const { verifier, challenge } = pkce();
+    const completed = await connect(h, client.client_id, challenge, assistant);
+    expect(completed.status).toBe(200);
+    const redirect = new URL((await completed.json()).redirectTo);
+    const credentials = { client_id: client.client_id as string, client_secret: client.client_secret as string };
+    const response = await tokenRequest(h, {
+      grant_type: "authorization_code", code: redirect.searchParams.get("code")!, redirect_uri: assistant.redirect,
+      code_verifier: verifier, resource: `${ORIGIN}/mcp`, ...credentials,
+    });
+    expect(response.status).toBe(200);
+    return { iss: redirect.searchParams.get("iss"), credentials, tokens: (await response.json()) as Record<string, any> };
+  }
+
+  it("names itself after the listed address it was asked at", async () => {
+    const h = both();
+    try {
+      for (const origin of [ORIGIN, EU]) {
+        const { resource, server, challenge } = await names(h, origin);
+        expect(resource).toMatchObject({ resource: `${origin}/mcp`, authorization_servers: [origin], resource_name: "Gradey" });
+        expect(server.issuer).toBe(origin);
+        for (const endpoint of ["authorization", "token", "registration", "revocation"]) {
+          expect(new URL(server[`${endpoint}_endpoint`]).origin, endpoint).toBe(origin);
+        }
+        expect(challenge).toContain(`resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`);
+      }
+      // Vercel passes the visitor's host on in this header.
+      const proxied = { "x-forwarded-host": "gradey.eu", "x-forwarded-proto": "https" };
+      expect((await names(h, "http://127.0.0.1:3000", proxied)).server.issuer).toBe(EU);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("never takes its name from an unlisted host", async () => {
+    const h = both();
+    const single = harness("all");
+    try {
+      for (const host of ["evil.example", "gradey.eu.evil.example", "www.gradey.eu", "gradey.eu:8443"]) {
+        expect((await names(h, `https://${host}`)).resource.resource, host).toBe(`${ORIGIN}/mcp`);
+        expect((await names(h, EU, { "x-forwarded-host": host })).server.issuer, host).toBe(ORIGIN);
+      }
+      expect((await names(h, "http://gradey.eu")).server.issuer).toBe(ORIGIN);
+      // Without the setting everything stays on the one public address.
+      expect((await names(single, EU)).resource.resource).toBe(`${ORIGIN}/mcp`);
+    } finally {
+      h.cleanup();
+      single.cleanup();
+    }
+  });
+
+  it("connects Gemini at gradey.eu from discovery to reading and removal", async () => {
+    const h = both();
+    try {
+      const eu = atEU(h);
+      const { iss, credentials, tokens } = await link(eu, GEMINI);
+      expect(iss).toBe(EU);
+      expect((await callTool(eu, tokens.access_token, "get_overview")).student.name).toBe("Jan Novák");
+      const refreshed = await tokenRequest(eu, {
+        grant_type: "refresh_token", refresh_token: tokens.refresh_token, resource: `${ORIGIN}/mcp`, ...credentials,
+      });
+      expect(refreshed.status).toBe(200);
+      expect((await refreshed.json()).refresh_token).toBe(tokens.refresh_token);
+
+      const revoked = await eu.app.request(`${ORIGIN}/api/oauth/revoke`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: tokens.refresh_token, ...credentials }).toString(),
+      });
+      expect(revoked.status).toBe(200);
+      expect((await mcp(eu, tokens.access_token, "tools/list")).status).toBe(401);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it.each([CHATGPT, CLAUDE])("keeps a $name connection from the first address working at both", async (assistant) => {
+    const h = both();
+    try {
+      const { iss, credentials, tokens } = await link(h, assistant);
+      expect(iss).toBe(ORIGIN);
+      let refresh_token = tokens.refresh_token as string;
+      for (const place of [h, atEU(h), h]) {
+        const refreshed = await tokenRequest(place, {
+          grant_type: "refresh_token", refresh_token, resource: `${ORIGIN}/mcp`, ...credentials,
+        });
+        expect(refreshed.status).toBe(200);
+        const next = (await refreshed.json()) as Record<string, any>;
+        for (const reader of [h, atEU(h)]) {
+          expect((await callTool(reader, next.access_token, "get_overview")).student.name).toBe("Jan Novák");
+        }
+        refresh_token = next.refresh_token;
+      }
+      const foreign = await tokenRequest(h, {
+        grant_type: "refresh_token", refresh_token, resource: "https://gradey.eu.evil.example/mcp", ...credentials,
+      });
+      expect((await foreign.json()).error).toBe("invalid_target");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("refuses a sign-in for someone else's resource at either address", async () => {
+    const h = both();
+    try {
+      const client = await register(h);
+      for (const place of [h, atEU(h)]) {
+        for (const resource of ["https://evil.example/mcp", `${EU}/other`, "https://gradey.eu.evil.example/mcp"]) {
+          const response = await place.app.request(authorizeUrl(client.client_id, pkce().challenge, { resource }));
+          expect(response.status, resource).toBe(400);
+          expect(response.headers.get("Location")).toBeNull();
+        }
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("reads the addresses from the production setting", async () => {
+    const issuerAtEU = async (value?: string) => {
+      const { app } = createProductionApp({
+        NODE_ENV: "production",
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_ANON_KEY: "test-key",
+        WEB_BFF_GATEWAY_SECRET: MASTER_KEY,
+        GRADEY_WEB_ALLOWED_ORIGINS: ORIGIN,
+        GRADEY_CONNECTOR_OTHER_ORIGINS: value,
+      });
+      return (await (await app.request(`${EU}/.well-known/oauth-authorization-server`)).json()).issuer;
+    };
+    expect(await issuerAtEU()).toBe(ORIGIN);
+    expect(await issuerAtEU("")).toBe(ORIGIN);
+    expect(await issuerAtEU(`https://example.org, ${EU}/`)).toBe(EU);
   });
 });
 

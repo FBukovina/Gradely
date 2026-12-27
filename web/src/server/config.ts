@@ -45,10 +45,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     );
   }
 
-  const allowedOrigins = (env.GRADEY_WEB_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const allowedOrigins = parseOrigins(env.GRADEY_WEB_ALLOWED_ORIGINS);
 
   let store: WebDeviceStore;
   let storeMode: string;
@@ -87,6 +84,7 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
     connector: {
       review: reviewConfig(env.GRADEY_MCP_REVIEW_HASH, supabaseUrl, gatewaySecret),
       publicOrigin: env.GRADEY_WEB_PUBLIC_ORIGIN || undefined,
+      otherOrigins: parseOrigins(env.GRADEY_CONNECTOR_OTHER_ORIGINS),
       // Keep the private rollout list intact so turning off public enrolment restores it.
       allowedUserIds: env.GRADEY_CONNECTOR_PUBLIC === "true"
         ? "all"
@@ -96,6 +94,13 @@ export function createProductionApp(env: NodeJS.ProcessEnv = process.env) {
   });
 
   return { app, port, storeMode };
+}
+
+function parseOrigins(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function deriveCsrfSecret(rootSecret: string): string {

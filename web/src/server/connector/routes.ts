@@ -64,6 +64,12 @@ import { reviewContext } from "./review-data.ts";
 export interface ConnectorOptions {
   /** The public origin, e.g. https://gradey.openside.tech. Issuer and resource derive from it. */
   publicOrigin?: string;
+  /**
+   * Further addresses of this same server, e.g. https://gradey.eu. A request
+   * to one of them gets that address as its issuer and resource, any other
+   * host gets publicOrigin.
+   */
+  otherOrigins?: string[];
   /** Gradey user ids that may finish connecting, or "all". Separate from individually verified TestFlight sessions. */
   allowedUserIds?: string[] | "all";
   /** Gemini's Google project ids, see parseGeminiRedirectUris. Empty keeps Gemini off. */
@@ -106,16 +112,23 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
   const revokeLimiter = new SlidingWindowRateLimiter(60, 60_000);
   const mcpLimiter = new SlidingWindowRateLimiter(120, 60_000);
 
+  const mainOrigin = trimSlash(options.publicOrigin || [...options.allowedOrigins][0] || "");
+  const otherOrigins = (options.otherOrigins ?? []).map(trimSlash);
+
   const originFor = (c: Context): string => {
-    if (options.publicOrigin) return options.publicOrigin.replace(/\/+$/, "");
-    const first = [...options.allowedOrigins][0];
-    if (first) return first.replace(/\/+$/, "");
     const url = new URL(c.req.url);
     const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim() || url.protocol.replace(":", "");
     const host = c.req.header("x-forwarded-host") ?? c.req.header("host") ?? url.host;
-    return `${proto}://${host}`;
+    const requested = `${proto}://${host}`;
+    // The host comes from the request, so only a listed one may name the server.
+    if (otherOrigins.includes(requested)) return requested;
+    return mainOrigin || requested;
   };
   const resourceFor = (c: Context) => `${originFor(c)}/mcp`;
+  // The addresses lead to one server with the same data and permissions, so a
+  // connection made through one keeps working through the others.
+  const isOwnResource = (c: Context, resource: string) =>
+    [originFor(c), mainOrigin, ...otherOrigins].some((origin) => trimSlash(resource) === `${origin}/mcp`);
   const resourceMetadataUrl = (c: Context) =>
     `${originFor(c)}/.well-known/oauth-protected-resource/mcp`;
 
@@ -304,7 +317,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
       return fail("state is too long");
     }
     const resource = resourceFor(c);
-    if (query.resource && trimSlash(query.resource) !== resource) {
+    if (query.resource && !isOwnResource(c, query.resource)) {
       return fail(`The resource is ${resource}`);
     }
 
@@ -461,7 +474,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         redirectTo: withParams(request.redirectUri, {
           code,
           state: request.state ?? undefined,
-          iss: originFor(c),
+          iss: new URL(request.resource).origin,
         }),
       });
     } catch (error) {
@@ -481,7 +494,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         error: "access_denied",
         error_description: "The user canceled",
         state: opened.request.state ?? undefined,
-        iss: originFor(c),
+        iss: new URL(opened.request.resource).origin,
       }),
     });
   });
@@ -526,7 +539,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         if (!verifyPkce(params.code_verifier, code.codeChallenge)) {
           return withCors(tokenError(c, "invalid_grant", "PKCE verification failed"));
         }
-        if (params.resource && trimSlash(params.resource) !== code.resource) {
+        if (params.resource && !isOwnResource(c, params.resource)) {
           return withCors(tokenError(c, "invalid_target", "Unknown resource"));
         }
         grant = { sessionToken: code.sessionToken, clientId: code.clientId, resource: code.resource, scope: code.scope,
@@ -541,7 +554,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
         if (!refresh || refresh.clientId !== client.clientId) {
           return withCors(tokenError(c, "invalid_grant", "The refresh token is invalid"));
         }
-        if (params.resource && trimSlash(params.resource) !== refresh.resource) {
+        if (params.resource && !isOwnResource(c, params.resource)) {
           return withCors(tokenError(c, "invalid_target", "Unknown resource"));
         }
         grant = { sessionToken: refresh.sessionToken, clientId: refresh.clientId, resource: refresh.resource, scope: refresh.scope,
@@ -684,7 +697,7 @@ export function mountConnectorRoutes(app: Hono, options: MountOptions): void {
     if (!match?.[1]) return unauthorized();
     const demo = review?.keys.openAccessToken(match[1], now.getTime());
     const claims = demo ?? keys.openAccessToken(match[1], now.getTime());
-    if (!claims || claims.resource !== resourceFor(c)) return unauthorized("invalid_token");
+    if (!claims || !isOwnResource(c, claims.resource)) return unauthorized("invalid_token");
 
     try {
       let context;

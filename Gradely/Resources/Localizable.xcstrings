@@ -436,6 +436,151 @@
         }
       }
     },
+    "mcp.guide.gemini.start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na počítači otevři v Gemini Settings → Connected Apps → Custom apps a vyber Add a custom app."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na počítači otevři v Gemini Settings → Connected Apps → Custom apps a vyber Add a custom app."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On your computer, open Settings → Connected Apps → Custom apps in Gemini and choose Add a custom app."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On your computer, open Settings → Connected Apps → Custom apps in Gemini and choose Add a custom app."
+          }
+        }
+      }
+    },
+    "mcp.guide.gemini.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít Gemini"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít Gemini"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Gemini"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Gemini"
+          }
+        }
+      }
+    },
+    "mcp.guide.gemini.auth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vlož adresu a klikni na Next. Client ID ani Client secret nevyplňuj."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vlož adresu a klikni na Next. Client ID ani Client secret nevyplňuj."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the address and select Next. Leave Client ID and Client secret empty."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the address and select Next. Leave Client ID and Client secret empty."
+          }
+        }
+      }
+    },
+    "mcp.guide.gemini.approve" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naskenuj QR kód nebo klepni na Otevřít Gradey. Schval jen oauth-redirect.googleusercontent.com. Pokud web vyžádá kód, opiš ho z Gradey."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naskenuj QR kód nebo klepni na Otevřít Gradey. Schval jen oauth-redirect.googleusercontent.com. Pokud web vyžádá kód, opiš ho z Gradey."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code or tap Open Gradey. Approve only oauth-redirect.googleusercontent.com. If the website asks for a code, enter the one shown in Gradey."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code or tap Open Gradey. Approve only oauth-redirect.googleusercontent.com. If the website asks for a code, enter the one shown in Gradey."
+          }
+        }
+      }
+    },
+    "mcp.guide.gemini.limits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google vlastní aplikace v Gemini nabízí jen od 18 let, v angličtině a s osobním účtem Google. Historie Gemini musí být zapnutá."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google vlastní aplikace v Gemini nabízí jen od 18 let, v angličtině a s osobním účtem Google. Historie Gemini musí být zapnutá."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google offers custom apps in Gemini only to adults aged 18+, in English and with a personal Google Account. Gemini history must be on."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google offers custom apps in Gemini only to adults aged 18+, in English and with a personal Google Account. Gemini history must be on."
+          }
+        }
+      }
+    },
     "mcp.setup.copy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33707,25 +33852,25 @@
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nově popisujeme propojení se školním účtem v ChatGPT a dalších asistentech."
+            "value" : "Nově popisujeme, jak můžeš Gradey propojit s Gemini."
           }
         },
         "cs-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nově popisujeme propojení se školním účtem v ChatGPT a dalších asistentech."
+            "value" : "Nově popisujeme, jak můžeš Gradey propojit s Gemini."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "We now explain how you can connect your school account to ChatGPT and other assistants."
+            "value" : "We now explain how you can connect Gradey to Gemini."
           }
         },
         "en-CO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "We now explain how you can connect your school account to ChatGPT and other assistants."
+            "value" : "We now explain how you can connect Gradey to Gemini."
           }
         }
       }
@@ -33929,6 +34074,180 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirm eligibility before the QR code appears. No date of birth is required. A parent cannot connect a child’s school records if the child is under 13."
+          }
+        }
+      }
+    },
+    "privacy.update.change.gemini.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co dostane Google"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co dostane Google"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Google receives"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Google receives"
+          }
+        }
+      }
+    },
+    "privacy.update.change.gemini.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Když propojíš Gemini, výsledky dostane Google a část konverzací můžou číst lidé."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Když propojíš Gemini, výsledky dostane Google a část konverzací můžou číst lidé."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you connect Gemini, Google receives the results and people may review some conversations."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you connect Gemini, Google receives the results and people may review some conversations."
+          }
+        }
+      }
+    },
+    "privacy.update.change.gemini.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey na žádost Gemini načte údaje ze školy a předá výsledek Googlu. Může jít o jméno, školu, třídu, známky, rozvrh, absenci a úkoly. Gemini přitom může Gradey poslat i informace z tvého chatu. Přístup zrušíš v Nastavení → Web a aplikace, starší konverzace smažeš přímo v Gemini. Bez propojení se nic z toho neděje."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey na žádost Gemini načte údaje ze školy a předá výsledek Googlu. Může jít o jméno, školu, třídu, známky, rozvrh, absenci a úkoly. Gemini přitom může Gradey poslat i informace z tvého chatu. Přístup zrušíš v Nastavení → Web a aplikace, starší konverzace smažeš přímo v Gemini. Bez propojení se nic z toho neděje."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey fetches school data when Gemini requests it and sends the result to Google. This can include your name, school, class, marks, timetable, attendance and homework. Gemini may also send Gradey information from your chat. Disconnect under Settings → Web & Apps and manage previous conversations in Gemini. None of this happens unless you connect it."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gradey fetches school data when Gemini requests it and sends the result to Google. This can include your name, school, class, marks, timetable, attendance and homework. Gemini may also send Gradey information from your chat. Disconnect under Settings → Web & Apps and manage previous conversations in Gemini. None of this happens unless you connect it."
+          }
+        }
+      }
+    },
+    "privacy.update.change.geminiAge.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini od 18 let"
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini od 18 let"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini is for ages 18+"
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini is for ages 18+"
+          }
+        }
+      }
+    },
+    "privacy.update.change.geminiAge.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vlastní aplikace v Gemini povoluje Google jen dospělým."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vlastní aplikace v Gemini povoluje Google jen dospělým."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google allows custom apps in Gemini only for adults."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google allows custom apps in Gemini only for adults."
+          }
+        }
+      }
+    },
+    "privacy.update.change.geminiAge.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potřebuješ osobní účet Google a zapnutou historii Gemini. Funkce je v angličtině a dostupnost se může lišit podle země. ChatGPT je dál od 13 let."
+          }
+        },
+        "cs-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potřebuješ osobní účet Google a zapnutou historii Gemini. Funkce je v angličtině a dostupnost se může lišit podle země. ChatGPT je dál od 13 let."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You need a personal Google Account with Gemini history turned on. The feature is in English and availability may vary by country. ChatGPT is still for ages 13+."
+          }
+        },
+        "en-CO" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You need a personal Google Account with Gemini history turned on. The feature is in English and availability may vary by country. ChatGPT is still for ages 13+."
           }
         }
       }

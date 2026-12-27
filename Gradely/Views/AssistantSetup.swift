@@ -6,12 +6,46 @@ import AppKit
 #endif
 
 extension AssistantLogo {
-    var name: String { self == .chatGPT ? "ChatGPT" : "Claude" }
+    var name: String {
+        switch self {
+        case .chatGPT: "ChatGPT"
+        case .claude: "Claude"
+        case .gemini: "Gemini"
+        }
+    }
 
     var settingsURL: URL {
         switch self {
         case .chatGPT: URL(string: "https://chatgpt.com/plugins")!
         case .claude: URL(string: "https://claude.ai/customize/connectors")!
+        case .gemini: URL(string: "https://gemini.google.com/")!
+        }
+    }
+
+    /// Both addresses lead to the same server. Google appears to name a custom
+    /// app after its domain, so Gemini gets the one that says Gradey.
+    var address: String {
+        switch self {
+        case .chatGPT, .claude: "https://gradey.openside.tech/mcp"
+        case .gemini: "https://gradey.eu/mcp"
+        }
+    }
+
+    fileprivate struct Steps {
+        let start, open, auth, approve: LocalizedStringKey
+    }
+
+    fileprivate var steps: Steps {
+        switch self {
+        case .chatGPT:
+            Steps(start: "mcp.guide.chatGPT.start", open: "mcp.guide.chatGPT.open",
+                  auth: "mcp.guide.chatGPT.auth", approve: "mcp.guide.chatGPT.approve")
+        case .claude:
+            Steps(start: "mcp.guide.claude.start", open: "mcp.guide.claude.open",
+                  auth: "mcp.guide.claude.auth", approve: "mcp.guide.claude.approve")
+        case .gemini:
+            Steps(start: "mcp.guide.gemini.start", open: "mcp.guide.gemini.open",
+                  auth: "mcp.guide.gemini.auth", approve: "mcp.guide.gemini.approve")
         }
     }
 
@@ -36,19 +70,14 @@ struct AssistantSetup: View {
     let model: LinkedDevicesViewModel
     @Binding var selected: AssistantLogo?
     let scan: () -> Void
-    static let address = "https://gradey.openside.tech/mcp"
-
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             DetailSectionHeader(title: "mcp.guide.title")
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: Spacing.sm))
-                : AnyLayout(HStackLayout(spacing: Spacing.sm))
-            layout {
+            VStack(spacing: Spacing.sm) {
                 choice(.chatGPT)
                 choice(.claude)
+                choice(.gemini)
             }
             if let assistant = selected {
                 if assistant == .chatGPT {
@@ -56,7 +85,12 @@ struct AssistantSetup: View {
                         .font(.gradely(.subheadline))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if assistant != .chatGPT || AgeAttestationStore.shared.allowsChatGPT {
+                if assistant == .gemini {
+                    Text("mcp.guide.gemini.limits")
+                        .font(.gradely(.subheadline))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if isOldEnough(for: assistant) {
                     instructions(assistant)
                 }
                 Text("mcp.setup.privacy")
@@ -77,10 +111,21 @@ struct AssistantSetup: View {
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-uiTestingMockAPI"), args.contains("-uiTestingMCPGuide") {
-                selected = args.contains("-uiTestingClaudeGuide") ? .claude : .chatGPT
+                selected = args.contains("-uiTestingClaudeGuide") ? .claude
+                    : args.contains("-uiTestingGeminiGuide") ? .gemini : .chatGPT
             }
         }
         #endif
+    }
+
+    private func isOldEnough(for assistant: AssistantLogo) -> Bool {
+        switch assistant {
+        case .chatGPT: AgeAttestationStore.shared.allowsChatGPT
+        // Google asks for 18 and checks it on the Google Account. Gradey only
+        // knows about 16, which is enough to skip steps that can't work.
+        case .gemini: AgeAttestationStore.shared.kind == .sixteenOrOlder
+        case .claude: true
+        }
     }
 
     private func choice(_ assistant: AssistantLogo) -> some View {
@@ -122,22 +167,21 @@ struct AssistantSetup: View {
 
     private func instructions(_ assistant: AssistantLogo) -> some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
-            step(1, assistant == .chatGPT ? "mcp.guide.chatGPT.start" : "mcp.guide.claude.start") {
+            step(1, assistant.steps.start) {
                 Link(destination: assistant.settingsURL) {
-                    Label(assistant == .chatGPT ? "mcp.guide.chatGPT.open" : "mcp.guide.claude.open",
-                          systemImage: "arrow.up.right")
+                    Label(assistant.steps.open, systemImage: "arrow.up.right")
                         .font(.gradely(.subheadline).weight(.semibold))
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("mcpOpenSettings")
             }
-            step(2, assistant == .chatGPT ? "mcp.guide.chatGPT.auth" : "mcp.guide.claude.auth") {
-                MCPAddressButton()
+            step(2, assistant.steps.auth) {
+                MCPAddressButton(value: assistant.address)
                     .padding(.horizontal, Spacing.sm)
                     .background(Color.gradelyTertiaryFill, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityIdentifier("copyMCPAddress")
             }
-            step(3, assistant == .chatGPT ? "mcp.guide.chatGPT.approve" : "mcp.guide.claude.approve") {
+            step(3, assistant.steps.approve) {
                 #if os(iOS)
                 Button(action: scan) {
                     GradelyLabel("settings.linkedDevices.linkAction", systemImage: "qr-code-scan")
@@ -174,7 +218,7 @@ struct AssistantSetup: View {
 }
 
 private struct MCPAddressButton: View {
-    private let value = AssistantSetup.address
+    let value: String
     @State private var copies = 0
     @State private var copied = false
 

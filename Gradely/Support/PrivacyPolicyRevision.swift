@@ -29,13 +29,13 @@ struct PrivacyPolicyChange: Identifiable, Hashable, Sendable {
 /// release that does not touch the policy must not re-prompt. Bump it only when
 /// the published policy materially changes, and refresh `changes` when you do.
 enum PrivacyPolicyRevision {
-    /// Published at gradey.openside.tech/privacy in Czech and English.
-    static let current = 5
-    static let effectiveDate = pragueDate(year: 2026, month: 12, day: 15, fallback: 1_797_289_200)
+    /// Published at gradey.eu/privacy in Czech and English.
+    static let current = 6
+    static let effectiveDate = pragueDate(year: 2026, month: 12, day: 27, fallback: 1_798_326_000)
 
     static let changes = [
-        PrivacyPolicyChange(id: "assistants", iconName: "ai-chat-02"),
-        PrivacyPolicyChange(id: "chatGPTAge", iconName: "security-check"),
+        PrivacyPolicyChange(id: "gemini", iconName: "ai-chat-02"),
+        PrivacyPolicyChange(id: "geminiAge", iconName: "security-check"),
     ]
 
     private static func pragueDate(year: Int, month: Int, day: Int, fallback: TimeInterval) -> Date {

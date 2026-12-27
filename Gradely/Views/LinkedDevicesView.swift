@@ -6,24 +6,34 @@ import UIKit
 
 /// The server verifies the redirect host. Display names alone never select a logo.
 enum AssistantLogo {
-    case claude, chatGPT
+    case claude, chatGPT, gemini
 
     init?(host: String?, verified: Bool?) {
         guard verified == true else { return nil }
         switch host {
         case "claude.ai", "claude.com": self = .claude
         case "chatgpt.com", "chat.openai.com": self = .chatGPT
+        // Many Google projects share this host. The server marks a connection
+        // verified only after matching a Gemini custom app's address.
+        case "oauth-redirect.googleusercontent.com": self = .gemini
         default: return nil
         }
     }
 
+    @ViewBuilder
     func image(size: CGFloat) -> some View {
-        Image(self == .claude ? "AssistantClaude" : "AssistantChatGPT")
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.primary)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        if self == .gemini {
+            // Google's mark needs its own permission before Gradey bundles it.
+            GradelyIcon("ai-chat-02", size: size)
+                .foregroundStyle(Brand.primary)
+        } else {
+            Image(self == .claude ? "AssistantClaude" : "AssistantChatGPT")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.primary)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
     }
 }
 

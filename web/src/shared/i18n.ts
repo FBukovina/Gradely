@@ -116,6 +116,8 @@ const catalogs = {
     "connect.expired.title": "This link expired",
     "connect.expired.body": "Start connecting Gradey again in your AI assistant.",
     "connect.revokeNote": "You can disconnect anytime under Settings → Web & Apps.",
+    "connect.startedByYou": "Approve this only if you started it yourself just now. If someone sent you the link, cancel.",
+    "connect.gemini": "Google receives the results, and people may review some conversations. Google allows custom apps in Gemini only from age 18. Our privacy policy now covers Gemini.",
     "connect.unverified": "Gradey doesn't know this assistant. Your data would go to {host}. Continue only if you started this yourself and trust that address.",
 
     // Today / Dashboard
@@ -554,6 +556,8 @@ const catalogs = {
     "connect.expired.title": "Odkaz vypršel",
     "connect.expired.body": "Začni připojení Gradey znovu ve svém AI asistentovi.",
     "connect.revokeNote": "Přístup můžeš kdykoli zrušit v Nastavení → Web a aplikace.",
+    "connect.startedByYou": "Schval to jen tehdy, když jsi připojení právě sám spustil. Pokud ti odkaz někdo poslal, zruš to.",
+    "connect.gemini": "Výsledky dostane Google a část konverzací můžou číst lidé. Vlastní aplikace v Gemini povoluje Google jen od 18 let. V zásadách soukromí nově popisujeme i Gemini.",
     "connect.unverified": "Gradey tohoto asistenta nezná. Tvoje data by šla na {host}. Pokračuj, jen pokud jsi připojení spustil sám a té adrese věříš.",
 
     // Today / Dashboard

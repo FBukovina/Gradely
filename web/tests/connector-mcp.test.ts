@@ -10,7 +10,7 @@ import { createGradeyWebApp } from "../src/server/app.ts";
 import { createProductionApp } from "../src/server/config.ts";
 import { SchoolProviderProxy } from "../src/server/schoolClient.ts";
 import { SqliteWebDeviceStore } from "../src/server/store.ts";
-import { ConnectorKeys, parseGeminiRedirectUris, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
+import { ConnectorKeys, GEMINI_CUSTOM_APPS, parseGeminiRedirectUris, REFRESH_TOKEN_TTL_MS } from "../src/server/connector/tokens.ts";
 import type { ReviewOptions } from "../src/server/connector/review.ts";
 
 const MASTER_KEY = "test-master-encryption-key-with-more-than-32-chars!!";
@@ -1421,6 +1421,75 @@ describe("Gemini Apps", () => {
       expect((await refresh()).status).toBe(401);
       expect((await revoke(h, { token: tokens.refresh_token, ...credentials })).status).toBe(200);
       expect((await devices(h)).some((entry) => entry.connectorHost === HOST)).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  // MARK: Everyone's custom apps
+
+  const customApp = (id: string) => google(`user_bound_custom-mcp-${id}`);
+  const open = () => harness("all", fakeBakalari(), undefined, parseGeminiRedirectUris(GEMINI_CUSTOM_APPS));
+
+  it("reads the one pattern for custom apps and no variation of it", () => {
+    expect(GEMINI_CUSTOM_APPS).toBe(`https://${HOST}/r/user_bound_custom-mcp-*`);
+    expect(parseGeminiRedirectUris(`${google()[0]}, ${GEMINI_CUSTOM_APPS} `)).toEqual([PROJECT, GEMINI_CUSTOM_APPS]);
+    for (const value of [
+      `https://${HOST}/r/user_bound_*`, `https://${HOST}/r/user_bound_custom-mcp*`, `https://${HOST}/*/user_bound_custom-mcp-*`,
+      `https://${HOST}/r/*`, "user_bound_custom-mcp-*", `${GEMINI_CUSTOM_APPS}*`, GEMINI_CUSTOM_APPS.replace("https", "http"),
+      GEMINI_CUSTOM_APPS.replace(HOST, "oauth-redirect-test.googleusercontent.com"),
+    ]) {
+      expect(parseGeminiRedirectUris(value), value).toEqual([]);
+    }
+  });
+
+  it("connects different people's custom apps once the pattern is on", async () => {
+    const h = open();
+    try {
+      // The id alone, and the longer form with the server's host behind it.
+      for (const id of ["0123456789abcdef01234567", "fedcba9876543210fedcba98", "0123456789abcdef01234567-gradey.eu"]) {
+        const uris = customApp(id);
+        const { tokens, refresh } = await link(h, { ...GEMINI, redirect: uris[0]! }, {
+          client_name: "Google", redirect_uris: uris, token_endpoint_auth_method: "client_secret_post",
+        });
+        expect((await callTool(h, tokens.access_token, "get_overview")).student.name).toBe("Jan Novák");
+        expect((await (await refresh()).json()).refresh_token).toBe(tokens.refresh_token);
+      }
+      // "Copy redirect URI" gives a single address.
+      await register(h, { redirect_uris: customApp("0123456789abcdef01234567").slice(0, 1) });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("keeps other Google projects and look-alikes out while the pattern is on", async () => {
+    const h = open();
+    try {
+      const [mine] = customApp("0123456789abcdef01234567");
+      for (const redirect_uris of [
+        google(), google("user-bound-custom-mcp-0123456789abcdef"), google("custom-mcp-0123456789abcdef"),
+        google("my_user_bound_custom-mcp-0123456789abcdef"), google("user_bound_other-0123456789abcdef"),
+        google("User_bound_custom-mcp-0123456789abcdef"),
+        customApp("*"), customApp(""), customApp("short"), customApp("0123456789abcdef%2F.."), customApp("a".repeat(151)),
+        // One client, two people.
+        [mine, customApp("fedcba9876543210fedcba98")[0]], [mine, google()[0]], [mine, "https://example.org/cb"],
+        [`${mine}/`], [`${mine}/more`], [`${mine}?next=x`], [mine!.replace("/r/", "/x/")],
+        [mine!.replace("https:", "http:")],
+        [mine!.replace(HOST, `${HOST}:8443`)], [mine!.replace(HOST, `${HOST}.`)],
+      ]) {
+        h.advanceMs(10_000); // Stays under the registration limit.
+        const response = await tryRegister(h, { redirect_uris });
+        expect(response.status, String(redirect_uris)).toBe(400);
+        expect((await response.json()).error).toBe("invalid_redirect_uri");
+      }
+
+      // The test environments may be registered, but never receive a code.
+      const client = await register(h, { redirect_uris: customApp("0123456789abcdef01234567") });
+      for (const redirect_uri of customApp("0123456789abcdef01234567").slice(2)) {
+        const response = await h.app.request(authorizeUrl(client.client_id, pkce().challenge, { redirect_uri }));
+        expect(response.status).toBe(400);
+        expect(response.headers.get("Location")).toBeNull();
+      }
     } finally {
       h.cleanup();
     }

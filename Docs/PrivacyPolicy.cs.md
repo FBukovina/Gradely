@@ -1,8 +1,8 @@
 # Zásady ochrany soukromí
 
-**Zveřejněno s účinností od 23. prosince 2026.**
+**Zveřejněno s účinností od 27. prosince 2026.**
 
-V oddílu 3.5 vysvětlujeme, jak můžete sdílet školní údaje s externím asistentem a přístup zrušit. Pro ChatGPT musí být uživateli i žákovi, jehož účet se připojuje, alespoň 13 let. Podrobnosti najdete v oddílu 8.
+V oddílu 3.5 vysvětlujeme, jak můžete sdílet školní údaje s externím asistentem a přístup zrušit. Pro ChatGPT musí být uživateli i žákovi, jehož účet se připojuje, alespoň 13 let. Vlastní aplikace v Gemini povoluje Google jen od 18 let. Podrobnosti najdete v oddílu 8.
 
 Tyto Zásady ochrany soukromí vysvětlují, jak **Open Side**, které provozuje **Filip Bukovina** („my“, „nás“), zpracovává osobní údaje prostřednictvím aplikace **Gradey** a souvisejících služeb.
 
@@ -66,11 +66,13 @@ Widgety používají místně sdílená data k zobrazení podporovaných funkcí
 
 Propojení přes MCP je volitelné. V asistentovi zahájíte připojení a v Gradey na iPhonu zkontrolujete název a doménu služby i zvolený školní účet. Po schválení může služba opakovaně číst údaje tohoto účtu, dokud přístup neskončí. Nedostane školní heslo ani školní přístupové tokeny. Nemůže měnit známky, docházku ani stav úkolů.
 
-Na žádost asistenta server Gradey načte údaje ze školního systému, provede potřebné výpočty a pošle výsledek poskytovateli asistenta. U ChatGPT jej dostává OpenAI, u Claude společnost Anthropic. Podle funkce může odpověď obsahovat jméno žáka, třídu, školu, známky, váhy, komentáře, průměry, rozvrh a jeho změny, předměty, skupiny, učitele, učebny, absenci včetně stavu omluvení, zadání úkolů, termíny, stav splnění a názvy příloh. I souhrnný dotaz může vrátit několik těchto kategorií najednou.
+Na žádost asistenta server Gradey načte údaje ze školního systému, provede potřebné výpočty a pošle výsledek poskytovateli asistenta. U ChatGPT jej dostává OpenAI, u Claude společnost Anthropic a u Gemini Google. Podle funkce může odpověď obsahovat jméno žáka, třídu, školu, známky, váhy, komentáře, průměry, rozvrh a jeho změny, předměty, skupiny, učitele, učebny, absenci včetně stavu omluvení, zadání úkolů, termíny, stav splnění a názvy příloh. I souhrnný dotaz může vrátit několik těchto kategorií najednou.
 
 Asistent může Gradey předat například název předmětu, období, hypotetické známky a jejich váhy. Gradey tak může odhadnout průměr nebo upozornit na blížící se limit absence. Tyto nástroje nesdílejí obsah zpráv z Komensu, vysvědčení, osobní poznámky Plánovače ani rozvrhy kamarádů. Do zadání nevkládejte hesla ani údaje jiných žáků.
 
-**Odpojení.** V Gradey otevřete Nastavení → Web a aplikace a odeberte připojení. Tím ukončíte další přístup. Dříve předané údaje a konverzace můžete spravovat u poskytovatele asistenta podle jeho pravidel, například v [ChatGPT](https://openai.com/policies/privacy-policy/) nebo [Claude](https://www.anthropic.com/legal/privacy). Odpojení je samo nesmaže.
+**Gemini.** Gemini může při dotazu předat Gradey i informace z vašeho chatu nebo dalších připojených služeb. Podle [zásad Googlu](https://support.google.com/gemini/answer/13594961?hl=cs) mohou část konverzací kontrolovat lidé. Před připojením zvažte, jaké údaje o vás nebo žákovi může odpověď obsahovat.
+
+**Odpojení.** V Gradey otevřete Nastavení → Web a aplikace a odeberte připojení. Tím ukončíte další přístup. Dříve předané údaje a konverzace můžete spravovat u poskytovatele asistenta podle jeho pravidel, například v [ChatGPT](https://openai.com/policies/privacy-policy/), [Claude](https://www.anthropic.com/legal/privacy) nebo [Gemini](https://support.google.com/gemini/answer/13594961?hl=cs). Odpojení je samo nesmaže.
 
 Dřívější vestavěná funkce Gradey AI už v aktuální aplikaci není dostupná. Pokud jste ji používali, můžete nás požádat o odstranění dřívějších konverzací a souvisejících záznamů na **filip@openside.tech**.
 
@@ -153,7 +155,7 @@ Podle funkcí, které používáte, mezi příjemce patří:
 - **Apple:** přihlášení, platby, oznámení, služby zařízení a cloudové služby Apple, které používáte.
 - **Supabase:** Gradey ID, propojené účty, šifrované tokeny relací a push oznámení, předvolby a školní údaje používané pro známky na pozadí, historii a oznámení.
 - **Vercel a Supabase** zajišťují provoz webu, zpracování požadavků, správu propojení a zabezpečení relací.
-- **Poskytovatel zvoleného asistenta**, například OpenAI u ChatGPT nebo Anthropic u Claude, dostává po schválení výsledky podle oddílu 3.5.
+- **Poskytovatel zvoleného asistenta**, například OpenAI u ChatGPT, Anthropic u Claude nebo Google u Gemini, dostává po schválení výsledky podle oddílu 3.5.
 - **Google Firebase** může uchovávat záznamy dřívější funkce Gradey AI, včetně konverzací, využití a souhlasů.
 - **Intercom:** relace podpory, zprávy, přílohy a související technické údaje.
 - **RevenueCat:** zpracování nákupů a nároků.
@@ -188,6 +190,8 @@ Gradey zpracovává školní informace, které se mohou týkat dětí. Připojte
 Aplikace žádá uživatele o výběr věkové skupiny. Uživatelé mladší 16 let, včetně mladších 13 let, jsou před pokračováním požádáni o potvrzení souhlasu rodiče nebo zákonného zástupce. Jde o prohlášení uložené v zařízení; kontrola věku nezjišťuje celé datum narození ani neověřuje totožnost zákonného zástupce.
 
 **ChatGPT je od 13 let.** Před zobrazením QR kódu potvrzujete, že vám i žákovi, jehož údaje připojujete, je alespoň 13 let. Účet dítěte mladšího 13 let nelze připojit ani přes účet rodiče. Jde o vaše prohlášení bez zadávání data narození. Musíte také splňovat minimální věk podle pravidel platných ve vaší zemi. Uživatelé mladší 18 let potřebují podle [podmínek OpenAI](https://openai.com/policies/terms-of-use/) svolení rodiče nebo zákonného zástupce. Pokud zjistíte chybné propojení, ihned jej zrušte a kontaktujte nás.
+
+**Gemini je od 18 let.** Vlastní aplikace v Gemini povoluje Google jen uživatelům od 18 let s osobním účtem Google a zapnutou historií Gemini. Funkce je v angličtině a dostupnost se může lišit podle země. Podrobnosti uvádí [nápověda Googlu](https://support.google.com/gemini/answer/17209137?hl=en).
 
 Kde je pro určité použití nebo zpracování na základě souhlasu ze zákona vyžadován souhlas rodičů, musí být tento souhlas získán. Pokud se domníváte, že se údaje dítěte zpracovávají bez potřebného souhlasu, kontaktujte nás, abychom mohli přístup a případnou žádost o výmaz posoudit.
 

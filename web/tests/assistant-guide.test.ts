@@ -39,6 +39,13 @@ describe("Assistant setup", () => {
     expect(hasApproval(chatGPT, [{ ...grant, connectorVerified: false }], now)).toBe(false);
   });
 
+  it("warns before every approval and says what connecting Gemini means", () => {
+    for (const locale of ["en", "cs"] as const) {
+      expect(translate(locale, "connect.startedByYou")).toMatch(locale === "cs" ? /sám spustil.*zruš/ : /started it yourself.*cancel/);
+      expect(translate(locale, "connect.gemini")).toMatch(/Google.*18.*Gemini/);
+    }
+  });
+
   it("explains the ChatGPT age restriction and keeps the iPhone approval requirement", () => {
     const entry = RELEASES.find((release) => releaseAnchor(release) === "web-2026-12-14");
     expect(entry?.kind).toBe("web");

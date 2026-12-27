@@ -1,8 +1,8 @@
 # Privacy Policy
 
-**Published and effective on 23 December 2026.**
+**Published and effective on 27 December 2026.**
 
-Section 3.5 explains how to share school data with an external assistant and how to disconnect it. To use ChatGPT, both the user and the student whose records are connected must be at least 13. See section 8 for details.
+Section 3.5 explains how to share school data with an external assistant and how to disconnect it. To use ChatGPT, both the user and the student whose records are connected must be at least 13. Google allows custom apps in Gemini only from age 18. See section 8 for details.
 
 This Privacy Policy explains how **Open Side**, operated by **Filip Bukovina** ("we", "us" or "our"), processes personal data through **Gradey** and its related services.
 
@@ -66,11 +66,13 @@ Widgets use locally shared data to display their supported features. Protect you
 
 Connecting via MCP is optional. Start in your assistant and check the service name, domain and selected school account in Gradey on your iPhone. After approval, the service can read data from that account repeatedly until access ends. It does not receive your school password or school access tokens. It cannot change marks, attendance or homework status.
 
-When the assistant requests data, Gradey’s server reads the school system, performs the requested calculations and sends the result to the assistant provider. OpenAI receives results for ChatGPT and Anthropic for Claude. Depending on the tool, results can include the student’s name, class, school, marks, weights, comments, averages, timetable changes, subjects, groups, teachers, rooms, attendance and excuse status, homework text, deadlines, completion status and attachment names. An overview can return several categories at once.
+When the assistant requests data, Gradey’s server reads the school system, performs the requested calculations and sends the result to the assistant provider. OpenAI receives results for ChatGPT, Anthropic for Claude and Google for Gemini. Depending on the tool, results can include the student’s name, class, school, marks, weights, comments, averages, timetable changes, subjects, groups, teachers, rooms, attendance and excuse status, homework text, deadlines, completion status and attachment names. An overview can return several categories at once.
 
 The assistant may send Gradey a subject, date range, hypothetical marks and their weights. Gradey can estimate a weighted average or flag when attendance is nearing a limit. These tools do not share Komens messages, report cards, personal Planner notes or friends’ timetables. Keep credentials and other students’ data out of your prompts.
 
-**Disconnecting.** In Gradey, go to Settings → Web & Apps and remove the connection to stop future access. This does not erase results and conversations already held by the provider. Manage them with that provider under its own policy, such as [ChatGPT](https://openai.com/policies/privacy-policy/) or [Claude](https://www.anthropic.com/legal/privacy).
+**Gemini.** When it makes a request, Gemini may also send Gradey information from your chat or other connected services. Under [Google’s privacy notice](https://support.google.com/gemini/answer/13594961?hl=en), people may review some conversations. Before connecting, consider what the results could reveal about you or the student.
+
+**Disconnecting.** In Gradey, go to Settings → Web & Apps and remove the connection to stop future access. This does not erase results and conversations already held by the provider. Manage them with that provider under its own policy, such as [ChatGPT](https://openai.com/policies/privacy-policy/), [Claude](https://www.anthropic.com/legal/privacy) or [Gemini](https://support.google.com/gemini/answer/13594961?hl=en).
 
 The former built-in Gradey AI feature is no longer available in the current app. If you used it, contact **filip@openside.tech** to request deletion of earlier conversations and related records.
 
@@ -153,7 +155,7 @@ Depending on the features you use, recipients include:
 - **Apple:** authentication, payments, notifications, device services and any Apple cloud services you use.
 - **Supabase:** Gradey ID, linked accounts, encrypted session and push tokens, preferences and school data used for background marks, history and notifications.
 - **Vercel and Supabase** host the web service, process requests and manage and secure connections.
-- **The assistant provider you choose**, such as OpenAI for ChatGPT or Anthropic for Claude, receives the results described in section 3.5 after approval.
+- **The assistant provider you choose**, such as OpenAI for ChatGPT, Anthropic for Claude or Google for Gemini, receives the results described in section 3.5 after approval.
 - **Google Firebase** may retain records from the former Gradey AI feature, including conversations, usage and consent.
 - **Intercom:** support sessions, messages, attachments and associated technical information.
 - **RevenueCat:** purchase and entitlement processing.
@@ -188,6 +190,8 @@ Gradey processes school information that may concern children. Only connect an a
 The app asks users to select an age group. Users under 16, including those under 13, are asked to confirm parent or guardian permission before continuing. This is a self-declaration stored on the device; the age check does not collect a full date of birth or verify a guardian's identity.
 
 **ChatGPT is for ages 13+.** Before seeing a QR code you must confirm that you and the student whose records you connect are both at least 13. Do not connect a child under 13, even through a parent account. This is a self-declaration without collecting birth dates. You must also meet the minimum age in your country. Under the [OpenAI terms](https://openai.com/policies/terms-of-use/), users under 18 need a parent’s or guardian’s permission. Disconnect and contact us immediately if an account was connected in error.
+
+**Gemini is for ages 18+.** Google allows custom apps in Gemini only for users aged 18 or over with a personal Google Account and Gemini history turned on. The feature is in English and availability may vary by country. See [Google’s help page](https://support.google.com/gemini/answer/17209137?hl=en) for details.
 
 Where parental authorisation is legally required for a particular use or consent-based processing, that authorisation must be obtained. If you believe a child's data is being processed without the required permission, contact us so we can review access and any removal request.
 

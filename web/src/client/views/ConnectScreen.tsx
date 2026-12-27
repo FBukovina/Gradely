@@ -259,6 +259,18 @@ export function ConnectScreen() {
                   <span>{t("assistants.checkHost", { host: client.host })}</span>
                 </div>
               )}
+              {client?.verified && (
+                <div className="assistant-origin" data-testid="connect-started-by-you">
+                  <Icon name="alert-circle" size={16} />
+                  <span>{t("connect.startedByYou")}</span>
+                </div>
+              )}
+              {client?.verified && client.host === "oauth-redirect.googleusercontent.com" && (
+                <div className="assistant-origin" data-testid="connect-gemini">
+                  <Icon name="information-circle" size={16} />
+                  <span>{t("connect.gemini")}</span>
+                </div>
+              )}
               {phase !== "eligibility" && <ol className="auth-steps">
                 <li className="auth-step">
                   <span className="auth-step-num">1</span>

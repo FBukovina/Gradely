@@ -428,10 +428,11 @@ const KNOWN_ASSISTANT_HOSTS: Record<string, string> = {
 // MARK: - Gemini
 //
 // Gemini returns to a host that every Google account-linking project shares,
-// and only the last path segment says whose project it is. Trusting the host,
-// or a pattern on it, would show "Gemini" for a stranger's project. So Gradey
-// takes only the exact return addresses an operator copied from Gemini's own
-// dialog into GRADEY_GEMINI_REDIRECT_URIS. Without any, Google is refused.
+// and only the last path segment says whose project it is. Trusting the host
+// would show "Gemini" for a stranger's project. So Gradey takes only what an
+// operator put into GRADEY_GEMINI_REDIRECT_URIS: exact return addresses copied
+// from Gemini's own dialog, or GEMINI_CUSTOM_APPS. Without any, Google is
+// refused.
 
 /** The only Google host that may receive an authorization code. */
 export const GEMINI_REDIRECT_HOST = "oauth-redirect.googleusercontent.com";
@@ -444,9 +445,19 @@ const GOOGLE_REDIRECT_HOSTS = [
 const GEMINI_REDIRECT_URI =
   /^https:\/\/oauth-redirect\.googleusercontent\.com\/[ra]\/([A-Za-z0-9][A-Za-z0-9._~-]{2,199})$/;
 
-/** Project ids from a comma list of complete production addresses; anything else is dropped. */
+/**
+ * The one pattern the setting understands: custom apps that people add in
+ * Gemini. Each user and app gets its own id after this prefix, so a list can't
+ * hold them. A Google Cloud project can't pass for one, because project ids
+ * have no underscore.
+ */
+export const GEMINI_CUSTOM_APPS = `https://${GEMINI_REDIRECT_HOST}/r/user_bound_custom-mcp-*`;
+const GEMINI_CUSTOM_APP_ID = /^user_bound_custom-mcp-[A-Za-z0-9][A-Za-z0-9._-]{7,149}$/;
+
+/** Project ids from a comma list of complete production addresses, or GEMINI_CUSTOM_APPS; anything else is dropped. */
 export function parseGeminiRedirectUris(value: string | undefined): string[] {
-  const ids = (value ?? "").split(",").flatMap((entry) => GEMINI_REDIRECT_URI.exec(entry.trim())?.[1] ?? []);
+  const ids = (value ?? "").split(",").map((entry) => entry.trim()).flatMap((entry) =>
+    entry === GEMINI_CUSTOM_APPS ? entry : GEMINI_REDIRECT_URI.exec(entry)?.[1] ?? []);
   return [...new Set(ids)];
 }
 
@@ -466,14 +477,15 @@ export function isGoogleClient(client: Pick<ConnectorClient, "redirectUris">): b
 
 /**
  * True for a client that has nothing to do with Google, and for a Google one
- * whose every address belongs to a single project from the list.
+ * whose every address belongs to a single project that the list allows.
  */
 export function mayRegisterRedirects(redirectUris: string[], geminiProjects: string[]): boolean {
   if (!redirectUris.some(isGoogleRedirect)) return true;
-  return geminiProjects.some((id) => {
-    const known = GOOGLE_REDIRECT_HOSTS.flatMap((host) => [`https://${host}/r/${id}`, `https://${host}/a/${id}`]);
-    return redirectUris.every((uri) => known.includes(uri));
-  });
+  const id = redirectUris[0]!.split("/").at(-1)!;
+  const allowed = geminiProjects.some((project) =>
+    project === GEMINI_CUSTOM_APPS ? GEMINI_CUSTOM_APP_ID.test(id) : project === id);
+  const known = GOOGLE_REDIRECT_HOSTS.flatMap((host) => [`https://${host}/r/${id}`, `https://${host}/a/${id}`]);
+  return allowed && redirectUris.every((uri) => known.includes(uri));
 }
 
 /** Checked on every step, so taking a project off the list also stops its existing connections. */

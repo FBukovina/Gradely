@@ -2057,6 +2057,11 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
 
 // MARK: - Supabase PostgreSQL Store (Production Cloud Integration)
 
+/** Linked browsers worth listing: live sessions and sleeping ones a passkey can wake. Same as the gateway. */
+function linkedSessionsFilter(nowIso: string): string {
+  return `expires_at.gt."${nowIso}",passkey_until.gt."${nowIso}"`;
+}
+
 export class SupabaseWebDeviceStore implements WebDeviceStore {
   public readonly events = new PairingEventBus();
   public readonly isDistributed = true;
@@ -2121,6 +2126,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       lastActiveAt: String(row.last_active_at),
       rotatedAt: String(row.rotated_at),
       expiresAt: String(row.expires_at),
+      passkeyUntil: row.passkey_until ?? null,
       revokedAt: row.revoked_at ?? null,
       revokeReason: row.revoke_reason ?? null,
     };
@@ -2726,10 +2732,10 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .select("*")
       .eq("user_id", userId)
       .is("revoked_at", null)
-      .gt("expires_at", now.toISOString())
+      .or(linkedSessionsFilter(now.toISOString()))
       .order("last_active_at", { ascending: false });
     if (error) throw new Error(error.message);
-    return (data ?? []).map((r) => toLinkedWebDevice(this.mapSession(r)));
+    return (data ?? []).map((r) => toLinkedWebDevice(this.mapSession(r), now));
   }
 
   async revokeSessionByBrowser(

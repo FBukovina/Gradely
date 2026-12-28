@@ -345,6 +345,30 @@ describe("passkey sign-in for a browser linked by QR", () => {
     expect((await status.json()).passkeys).toHaveLength(0);
   });
 
+  it("a web passkey only brings back the browser session it was saved in, never a new one", async () => {
+    const h = harness();
+    const safari = await h.signInByQr();
+    const authenticator = await SoftAuthenticator.create("web.gradey.app");
+    expect((await h.addPasskey(safari, authenticator)).status).toBe(200);
+
+    const chrome = await h.passkeyLogin(authenticator, CHROME_MAC);
+    expect(chrome.res.status).toBe(200);
+    expect((await chrome.res.json()).session.id).toBe(safari.sessionId);
+    expect(await h.devices()).toHaveLength(1);
+
+    const revoke = await h.app.request(`${ORIGIN}/api/mobile/devices/revoke`, {
+      method: "POST",
+      headers: { Authorization: "Bearer user-a-jwt", "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: safari.sessionId }),
+    });
+    expect(revoke.status).toBe(200);
+
+    const after = await h.passkeyLogin(authenticator, CHROME_MAC);
+    expect(after.res.status).toBe(404);
+    expect((await after.res.json()).code).toBe("passkey_unknown");
+    expect(await h.devices()).toHaveLength(0);
+  });
+
   it("deletes the passkeys of every browser when the app signs all browsers out", async () => {
     const h = harness();
     const safari = await h.signInByQr();

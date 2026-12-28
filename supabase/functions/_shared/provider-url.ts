@@ -211,20 +211,434 @@ export async function requirePublicProviderAddress(
   return addresses;
 }
 
+type ProviderConn = {
+  read(buffer: Uint8Array): Promise<number | null>;
+  write(data: Uint8Array): Promise<number>;
+  close(): void;
+};
+
+export type ProviderTransport = {
+  resolveDns: ResolveDns;
+  /**
+   * Opens a connection to an address that already passed the checks, with TLS
+   * naming `serverName` so SNI and certificate checks still use the school host.
+   */
+  connect(
+    address: string,
+    port: number,
+    serverName: string,
+  ): Promise<ProviderConn>;
+};
+
+const defaultTransport: ProviderTransport = {
+  resolveDns: defaultResolveDns,
+  async connect(address, port, serverName) {
+    const tcp = await Deno.connect({ hostname: address, port });
+    try {
+      return await Deno.startTls(tcp, { hostname: serverName });
+    } catch (error) {
+      try {
+        tcp.close();
+      } catch {
+        // startTls may already have closed it.
+      }
+      throw error;
+    }
+  },
+};
+
+const MAX_RESPONSE_HEAD_BYTES = 64 * 1024;
+const MAX_RESPONSE_HEADERS = 128;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const HOP_BY_HOP_HEADERS = new Set([
+  "accept-encoding",
+  "connection",
+  "content-length",
+  "host",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
 /**
- * `fetch` for user-supplied school URLs: checks the URL and the addresses its
- * host resolves to right before connecting.
+ * `fetch` for user-supplied school URLs. The host is resolved once, every
+ * address is checked, and the request goes over HTTP/1.1 to one of exactly
+ * those addresses, so DNS cannot answer differently between the check and the
+ * connection. Redirects are never followed; with `redirect: "manual"` the 3xx
+ * response is returned as is, otherwise it is an error.
  */
 export async function providerFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
+  transport: ProviderTransport = defaultTransport,
 ): Promise<Response> {
-  const url = new URL(input instanceof Request ? input.url : input);
-  url.search = "";
-  url.hash = "";
-  requireSafeProviderURL(url.toString(), "School URL");
-  await requirePublicProviderAddress(url, "School URL");
-  return await fetch(input, init);
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const checked = new URL(url);
+  checked.search = "";
+  checked.hash = "";
+  requireSafeProviderURL(checked.toString(), "School URL");
+  const addresses = await requirePublicProviderAddress(
+    url,
+    "School URL",
+    transport.resolveDns,
+  );
+
+  const signal = request.signal;
+  signal.throwIfAborted();
+  const body = request.body
+    ? new Uint8Array(await request.arrayBuffer())
+    : null;
+  const serverName = url.hostname.replace(/^\[/, "").replace(/\]$/, "");
+  const port = url.port ? Number(url.port) : 443;
+
+  const conn = await connectToFirst(
+    addresses,
+    port,
+    serverName,
+    transport,
+    signal,
+  );
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    signal.removeEventListener("abort", close);
+    try {
+      conn.close();
+    } catch {
+      // Already closed by the peer.
+    }
+  };
+  signal.addEventListener("abort", close, { once: true });
+
+  try {
+    await writeAll(conn, encodeRequest(request, url, body));
+    const reader = new ConnReader(conn);
+    let head = await readResponseHead(reader);
+    for (let informational = 0; head.status < 200; informational++) {
+      if (head.status === 101 || informational >= 8) {
+        throw new Error("provider_protocol_error");
+      }
+      head = await readResponseHead(reader);
+    }
+
+    if (REDIRECT_STATUSES.has(head.status) && request.redirect !== "manual") {
+      throw new TypeError("School URL redirect is not followed");
+    }
+
+    const hasBody = request.method !== "HEAD" && head.status !== 204 &&
+      head.status !== 304;
+    let stream: ReadableStream<Uint8Array> | null = null;
+    if (hasBody) {
+      stream = streamFrom(readBody(reader, head.headers), close, signal);
+      stream = decodeContent(stream, head.headers);
+    } else {
+      close();
+    }
+
+    let response: Response;
+    try {
+      response = new Response(stream, {
+        status: head.status,
+        statusText: head.statusText,
+        headers: head.headers,
+      });
+    } catch {
+      response = new Response(stream, {
+        status: head.status,
+        headers: head.headers,
+      });
+    }
+    return response;
+  } catch (error) {
+    close();
+    if (signal.aborted) throw signal.reason;
+    throw error;
+  }
+}
+
+async function connectToFirst(
+  addresses: string[],
+  port: number,
+  serverName: string,
+  transport: ProviderTransport,
+  signal: AbortSignal,
+) {
+  let lastError: unknown = new Error("School URL host could not be reached");
+  for (const address of addresses) {
+    signal.throwIfAborted();
+    const attempt = transport.connect(address, port, serverName);
+    try {
+      return await untilAborted(attempt, signal);
+    } catch (error) {
+      if (signal.aborted) {
+        attempt.then((conn) => conn.close(), () => {});
+        throw signal.reason;
+      }
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal) {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() =>
+      signal.removeEventListener("abort", onAbort)
+    );
+  });
+}
+
+function encodeRequest(
+  request: Request,
+  url: URL,
+  body: Uint8Array | null,
+) {
+  const lines = [`${request.method} ${url.pathname}${url.search} HTTP/1.1`];
+  lines.push(`Host: ${url.host}`);
+  for (const [name, value] of request.headers) {
+    if (!HOP_BY_HOP_HEADERS.has(name) && !name.startsWith("proxy-")) {
+      lines.push(`${name}: ${value}`);
+    }
+  }
+  if (!request.headers.has("accept")) lines.push("Accept: */*");
+  if (!request.headers.has("user-agent")) {
+    lines.push(`User-Agent: Deno/${globalThis.Deno?.version?.deno ?? "2"}`);
+  }
+  lines.push("Accept-Encoding: gzip, deflate");
+  lines.push("Connection: close");
+  if (body || ["POST", "PUT", "PATCH"].includes(request.method)) {
+    lines.push(`Content-Length: ${body?.byteLength ?? 0}`);
+  }
+  const head = latin1Bytes(lines.join("\r\n") + "\r\n\r\n");
+  if (!body) return head;
+  const bytes = new Uint8Array(head.byteLength + body.byteLength);
+  bytes.set(head);
+  bytes.set(body, head.byteLength);
+  return bytes;
+}
+
+async function writeAll(conn: ProviderConn, data: Uint8Array) {
+  let offset = 0;
+  while (offset < data.byteLength) {
+    offset += await conn.write(data.subarray(offset));
+  }
+}
+
+class ConnReader {
+  #buffer = new Uint8Array(0);
+  readonly #conn: ProviderConn;
+
+  constructor(conn: ProviderConn) {
+    this.#conn = conn;
+  }
+
+  async #fill() {
+    const chunk = new Uint8Array(16 * 1024);
+    const read = await this.#conn.read(chunk);
+    if (read === null) return false;
+    const next = new Uint8Array(this.#buffer.byteLength + read);
+    next.set(this.#buffer);
+    next.set(chunk.subarray(0, read), this.#buffer.byteLength);
+    this.#buffer = next;
+    return true;
+  }
+
+  async readLine(maxBytes: number) {
+    while (true) {
+      const end = indexOfCRLF(this.#buffer);
+      if (end !== -1) {
+        if (end > maxBytes) break;
+        const line = latin1String(this.#buffer.subarray(0, end));
+        this.#buffer = this.#buffer.subarray(end + 2);
+        return line;
+      }
+      if (this.#buffer.byteLength > maxBytes) break;
+      if (!(await this.#fill())) throw new Error("provider_protocol_error");
+    }
+    throw new Error("provider_response_head_too_large");
+  }
+
+  /** Up to `maxBytes` bytes, or null when the server closed the connection. */
+  async read(maxBytes: number) {
+    if (this.#buffer.byteLength === 0 && !(await this.#fill())) return null;
+    const size = Math.min(maxBytes, this.#buffer.byteLength);
+    const bytes = this.#buffer.slice(0, size);
+    this.#buffer = this.#buffer.subarray(size);
+    return bytes;
+  }
+}
+
+function indexOfCRLF(bytes: Uint8Array) {
+  for (let index = 0; index + 1 < bytes.byteLength; index++) {
+    if (bytes[index] === 13 && bytes[index + 1] === 10) return index;
+  }
+  return -1;
+}
+
+function latin1String(bytes: Uint8Array) {
+  let text = "";
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return text;
+}
+
+function latin1Bytes(text: string) {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code > 0xff) throw new TypeError("Invalid header value");
+    bytes[index] = code;
+  }
+  return bytes;
+}
+
+async function readResponseHead(reader: ConnReader) {
+  let budget = MAX_RESPONSE_HEAD_BYTES;
+  const take = async () => {
+    const line = await reader.readLine(budget);
+    budget -= line.length + 2;
+    return line;
+  };
+
+  const statusLine = /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(await take());
+  if (!statusLine) throw new Error("provider_protocol_error");
+  const status = Number(statusLine[1]);
+  if (status < 100 || status > 599) throw new Error("provider_protocol_error");
+
+  const headers = new Headers();
+  for (let count = 0;; count++) {
+    const line = await take();
+    if (line === "") break;
+    const colon = line.indexOf(":");
+    if (
+      count >= MAX_RESPONSE_HEADERS || colon <= 0 || /^[ \t]/.test(line)
+    ) {
+      throw new Error("provider_protocol_error");
+    }
+    try {
+      headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+    } catch {
+      throw new Error("provider_protocol_error");
+    }
+  }
+  return { status, statusText: statusLine[2] ?? "", headers };
+}
+
+async function* readBody(
+  reader: ConnReader,
+  headers: Headers,
+): AsyncGenerator<Uint8Array> {
+  const transferEncoding = headers.get("transfer-encoding");
+  if (transferEncoding !== null) {
+    if (transferEncoding.trim().toLowerCase() !== "chunked") {
+      throw new Error("provider_protocol_error");
+    }
+    headers.delete("transfer-encoding");
+    yield* readChunked(reader);
+    return;
+  }
+
+  const contentLength = headers.get("content-length");
+  if (contentLength !== null) {
+    if (!/^\d{1,15}$/.test(contentLength.trim())) {
+      throw new Error("provider_protocol_error");
+    }
+    yield* readExactly(reader, Number(contentLength.trim()));
+    return;
+  }
+
+  while (true) {
+    const bytes = await reader.read(64 * 1024);
+    if (bytes === null) return;
+    yield bytes;
+  }
+}
+
+async function* readExactly(reader: ConnReader, length: number) {
+  let remaining = length;
+  while (remaining > 0) {
+    const bytes = await reader.read(Math.min(remaining, 64 * 1024));
+    if (bytes === null) throw new Error("provider_protocol_error");
+    remaining -= bytes.byteLength;
+    yield bytes;
+  }
+}
+
+async function* readChunked(reader: ConnReader) {
+  while (true) {
+    const sizeLine = await reader.readLine(1024);
+    const size = /^([0-9a-fA-F]{1,8})[ \t]*(?:;.*)?$/.exec(sizeLine);
+    if (!size) throw new Error("provider_protocol_error");
+    const length = parseInt(size[1], 16);
+    if (length === 0) break;
+    yield* readExactly(reader, length);
+    if ((await reader.readLine(2)) !== "") {
+      throw new Error("provider_protocol_error");
+    }
+  }
+  let trailers = 0;
+  while ((await reader.readLine(8 * 1024)) !== "") {
+    if (++trailers > MAX_RESPONSE_HEADERS) {
+      throw new Error("provider_protocol_error");
+    }
+  }
+}
+
+function streamFrom(
+  chunks: AsyncGenerator<Uint8Array>,
+  close: () => void,
+  signal: AbortSignal,
+) {
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await chunks.next();
+        if (done) {
+          close();
+          controller.close();
+        } else {
+          controller.enqueue(value);
+        }
+      } catch (error) {
+        close();
+        controller.error(signal.aborted ? signal.reason : error);
+      }
+    },
+    cancel() {
+      close();
+    },
+  });
+}
+
+function decodeContent(
+  stream: ReadableStream<Uint8Array>,
+  headers: Headers,
+) {
+  const encoding = headers.get("content-encoding")?.trim().toLowerCase();
+  if (!encoding || encoding === "identity") return stream;
+  const format = encoding === "gzip" || encoding === "x-gzip"
+    ? "gzip"
+    : encoding === "deflate"
+    ? "deflate"
+    : null;
+  if (!format) {
+    stream.cancel().catch(() => {});
+    throw new Error("provider_protocol_error");
+  }
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  return stream.pipeThrough(
+    new DecompressionStream(format) as unknown as ReadableWritablePair<
+      Uint8Array,
+      Uint8Array
+    >,
+  );
 }
 
 /**

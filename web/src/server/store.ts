@@ -995,7 +995,8 @@ export class SqliteWebDeviceStore implements WebDeviceStore {
         .run(
           sessionId,
           input.userId,
-          input.linkedAccountId ?? null,
+          // Standalone mode has no linked_accounts table to prove ownership against.
+          null,
           input.provider,
           input.providerUserId ?? null,
           input.baseURL,
@@ -2306,6 +2307,22 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     });
   }
 
+  /** Only the caller's own linked account may be referenced by a web session. */
+  private async ownedLinkedAccountId(
+    userId: string,
+    linkedAccountId: string | null | undefined,
+  ): Promise<string | null> {
+    if (typeof linkedAccountId !== "string" || !UUID_PATTERN.test(linkedAccountId)) return null;
+    const { data, error } = await this.supabase
+      .from("linked_accounts")
+      .select("id")
+      .eq("id", linkedAccountId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error || !data?.id) return null;
+    return String(data.id);
+  }
+
   async approveChallengeFromMobile(
     input: ApproveChallengeInput,
     now: Date = new Date(),
@@ -2327,6 +2344,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
     });
     if (secretError || !secretId) throw new Error(secretError?.message ?? "Could not store secret");
 
+    const linkedAccountId = await this.ownedLinkedAccountId(input.userId, input.linkedAccountId);
     const placeholderHash = sha256Hex(`unclaimed:${randomUUID()}:${generateOpaqueToken(32)}`);
     const placeholderCsrf = sha256Hex(`unclaimed-csrf:${randomUUID()}`);
 
@@ -2334,7 +2352,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
       .from("web_sessions")
       .insert({
         user_id: input.userId,
-        linked_account_id: input.linkedAccountId ?? null,
+        linked_account_id: linkedAccountId,
         provider: input.provider,
         provider_user_id: input.providerUserId ?? null,
         base_url: input.baseURL,
@@ -2385,7 +2403,7 @@ export class SupabaseWebDeviceStore implements WebDeviceStore {
 
     await this.supabase.from("account_audit_logs").insert({
       user_id: input.userId,
-      linked_account_id: input.linkedAccountId ?? null,
+      linked_account_id: linkedAccountId,
       event_name: "web_session_linked",
       metadata: {
         web_session_id: sessionRow.id,

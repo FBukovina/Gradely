@@ -56,6 +56,7 @@ final class AppViewModel {
     }
 
     func bootstrap() async {
+        gradeyAuthClient.startRetryingPendingSignOuts()
         if isGuestMode {
             await RevenueCatIdentity.reset()
             IntercomIdentity.reset()
